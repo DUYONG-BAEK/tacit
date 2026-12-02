@@ -9,7 +9,7 @@ import kr.co.snail.tacitq.mobile.model.Verdict
 sealed interface Event {
 
     // ── 세션 ─────────────────────────────────────────
-    data class ShiftStarted(val line: String, val partNo: String, val profile: Profile) : Event
+    data class ShiftStarted(val station: String, val profile: Profile) : Event
     data object ShiftClosed : Event                                                  // R20
 
     // ── Edge ─────────────────────────────────────────
@@ -26,6 +26,13 @@ sealed interface Event {
         val bbox: List<Double>?,
         val capturedEndAt: Long,
         val arrivedAt: Long,
+        // ── AI 서버 제품 구간 요약(2026-11-03 규격) — 모의 엣지는 기본값 ──
+        val aiDecision: String? = null,           // 원판정 OK · NG · REVIEW (합격/불합격과 따로)
+        val defectLabel: String? = null,
+        val threshold: Double? = null,
+        val resultIds: List<String> = emptyList(), // 구간 안 저장된 결함 프레임, 점수 높은 순(첫 번째가 대표)
+        val frames: Int = 0,                       // 받은 inspect 수
+        val defectFrames: Int = 0,                 // 그중 NG·REVIEW
     ) : Event
 
     data class PatternAlert(val level: String, val defectType: String,              // R13
@@ -36,7 +43,7 @@ sealed interface Event {
 
     // ── HMD ──────────────────────────────────────────
     data class HmdConnected(val info: DeviceInfo) : Event
-    data class HmdHeartbeat(val battery: Int, val temp: Int) : Event                // R19
+    data class HmdHeartbeat(val battery: Int, val charging: Boolean = false) : Event // R19 — HELLO 배터리(30초마다)
     data class HmdLost(val gapMs: Long) : Event                                     // R16
     data class Gesture(val kind: String, val repeats: Int, val windowId: String?) : Event // R09·R10
     data class CursorPick(val optionId: String) : Event                            // R11

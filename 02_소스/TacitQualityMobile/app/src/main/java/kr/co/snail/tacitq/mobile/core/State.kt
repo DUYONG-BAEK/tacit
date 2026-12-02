@@ -44,15 +44,15 @@ data class Profile(
     val lateMs: Long = 1_500,             // 결과 지연 경계 → 회수 (R05)
     val confirmWaitMs: Long = 10_000,     // 확인 대기 (R12)
     val commitGraceMs: Long = 1_000,      // 제스처 확정 유예 (R09)
-    /** 판정 화면 전환 — true: 자동(합격 1.5초·불합격 2초 뒤 카메라) / false: 수동(HMD 버튼을 눌러야 카메라). 버튼은 둘 다 됨 */
-    val autoDismiss: Boolean = true,
+    // ── AI 서버(2026-11-06) — 제품 구간·결함 확정은 서버 stream.py 가 정한다(SEGMENT_END_S·CONFIRM_*) ──
+    val markHoldMs: Long = 500,           // 결함 표시 유지 — HMD LiveHold 와 같은 값
+    val liveMarks: Boolean = true,        // HMD 에 결함 원(상자)을 보낸다 — 끄면 판정 글자만
 )
 
 /** 앱 전체 상태. 이 객체 하나가 곧 진실이다. */
 data class AppState(
     val mode: Mode = Mode.INIT,
-    val line: String = "",
-    val partNo: String = "",
+    val station: String = "",             // 스테이션(M-01 입력) — HMD 조준 화면 왼쪽 위 · 폰 알림
     val profile: Profile = Profile(),
     val parts: Map<String, Part> = emptyMap(),
     val lastSeq: Long = 0,                // R06 — 처리한 마지막 판정 순번

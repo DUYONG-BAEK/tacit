@@ -1,5 +1,6 @@
 package kr.co.snail.tacitq.hmd
 
+import kr.co.snail.tacitq.hmd.hud.LiveHold
 import kr.co.snail.tacitq.hmd.hud.Screens
 import kr.co.snail.tacitq.hmd.hud.ShowGate
 import kr.co.snail.tacitq.hmd.hud.ShowGate.Verdict
@@ -33,6 +34,17 @@ class HudLogicTest {
         assertTrue(Wire.parse("{not json".encodeToByteArray()) is Downlink.Unknown)
         assertTrue(Wire.parse("""{"cmd":"OVERLAY"}""".encodeToByteArray()) is Downlink.Unknown)
         assertEquals(Downlink.Ping(3), Wire.parse("""{"cmd":"PING","seq":3}""".encodeToByteArray()))
+    }
+
+    @Test fun `HELLO 는 영상 주소와 카메라 상태를 싣는다`() {
+        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"꺼짐 — HMD 앱이 화면 뒤에 있음"}""",
+            Wire.hello("http://192.168.1.2:8080", "꺼짐 — HMD 앱이 화면 뒤에 있음").decodeToString())
+        assertEquals("""{"type":"HELLO","video_url":null}""", Wire.hello(null).decodeToString())
+    }
+
+    @Test fun `HELLO 는 배터리와 충전 여부를 싣는다`() {
+        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"정상","battery":87,"charging":false}""",
+            Wire.hello("http://192.168.1.2:8080", "정상", 87, false).decodeToString())
     }
 
     @Test fun `ACK 는 계약 필드명 type seq rendered_at`() {
@@ -89,11 +101,97 @@ class HudLogicTest {
         val review = Screens.from(show("H-04", "part_id" to "A_0250", "confidence" to "0.62", "agree_rate" to "0.5"))
         assertEquals(listOf("결함 후보 · 신뢰도 62.0%", "검출 일치율 50.0%"), review.lines)
 
-        assertEquals("검사 대기", Screens.from(show("H-01", "state" to "IDLE")).big)
+        val idle = Screens.from(show("H-01", "state" to "IDLE"))
+        assertEquals("검사 대기", idle.big)
+        assertEquals("대기 화면은 조준 화면(H-01)과 다른 ID", "IDLE", idle.screen)
+        val aim = Screens.from(show("H-01", "part_no" to "PRS-4410", "done_cnt" to "12", "frames_target" to "4"))
+        assertEquals("H-01", aim.screen)
+        assertEquals("● REC · PRS-4410", aim.topLeft)
+        assertTrue("처리 건수·프레임 문구 없음", aim.lines.isEmpty() && aim.keys.isEmpty())
         assertEquals(listOf("과검출 / 결함 아님", "미검출 / 더 있음"),
             Screens.from(show("H-05", "option_1" to "AI_FALSE_POSITIVE", "option_2" to "AI_FALSE_NEGATIVE")).options)
     }
 
+    @Test fun `LIVE 쪽지를 해석한다`() {
+        assertEquals(Downlink.Live("NG", "칩찍힘", listOf(listOf(574, 905, 578, 911))),
+            Wire.parse("""{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[574,905,578,911]]}""".encodeToByteArray()))
+        assertEquals(Downlink.Live("REVIEW", "이물찍힘", null),
+            Wire.parse("""{"cmd":"LIVE","d":"REVIEW","l":"이물찍힘"}""".encodeToByteArray()))   // 결함 원 끔
+        assertEquals(Downlink.Live(null), Wire.parse("""{"cmd":"LIVE","d":null}""".encodeToByteArray()))
+    }
+
+    @Test fun `LIVE 는 0점5초 유지하고 d null 이나 끊김이면 바로 지운다`() {
+        val h = LiveHold()
+        h.onLive(Downlink.Live("NG", "칩찍힘"), 1_000)
+        assertEquals("NG", h.current(1_499)?.d)
+        assertEquals(1L, h.remainingMs(1_499))
+        assertEquals(null, h.current(1_500))
+        h.onLive(Downlink.Live("NG"), 2_000); h.onLive(Downlink.Live(null), 2_100)
+        assertEquals(null, h.current(2_100))
+        h.onLive(Downlink.Live("REVIEW"), 3_000); h.clear()
+        assertEquals(null, h.current(3_000))
+    }
+
+    @Test fun `큰 글자는 조준 화면에서만 LIVE 가 HINT 보다 먼저`() {
+        val h = LiveHold()
+        val aim = Screens.from(show("H-01", "part_no" to "P"))
+        val hint = "검사 중" to Tone.OK
+        assertEquals(hint, h.big(aim, hint, 0))
+        h.onLive(Downlink.Live("NG", "칩찍힘"), 0)
+        assertEquals("✕ 불량 · 칩찍힘" to Tone.BAD, h.big(aim, hint, 100))
+        assertEquals("유지가 끝나면 HINT 로", hint, h.big(aim, hint, 500))
+        h.onLive(Downlink.Live("REVIEW", "이물찍힘"), 1_000)
+        assertEquals("? 애매 · 이물찍힘" to Tone.WARN, h.big(aim, hint, 1_100))
+        val idle = Screens.idle()
+        assertEquals("대기 화면은 LIVE·HINT 를 그리지 않는다", "검사 대기" to Tone.IDLE, h.big(idle, hint, 1_100))
+        val manual = Screens.manual(null)
+        assertEquals("수동 판정", h.big(manual, hint, 1_100).first)
+    }
+
+    @Test fun `결함 원 좌표 - 0~1000 을 화면 비율로 바꾸고 최소 반지름을 지킨다`() {
+        val (cx, cy, r) = LiveHold.circle(listOf(574, 905, 578, 911), 1280, 720, minRadius = 20f, contentAspect = 16f / 9f)
+        assertEquals(737.3f, cx, 0.5f)
+        assertEquals(653.8f, cy, 0.5f)
+        assertEquals("수 px 결함도 지름 40 이상", 20f, r, 0f)
+        val big = LiveHold.circle(listOf(0, 0, 100, 100), 1000, 1000, minRadius = 20f, contentAspect = 1f)
+        assertEquals(75f, big.third, 0f)
+    }
+
+    @Test fun `4대3 영상은 16대9 화면 가운데에 좌우 띠를 두고 맞춘다`() {
+        // 1280×720 화면에 4:3 → 960×720, 왼쪽 띠 160
+        val (cx, cy, _) = LiveHold.circle(listOf(0, 0, 0, 0), 1280, 720, minRadius = 20f, contentAspect = 4f / 3f)
+        assertEquals(160f, cx, 0.01f); assertEquals(0f, cy, 0.01f)
+        val (cx2, cy2, _) = LiveHold.circle(listOf(1000, 1000, 1000, 1000), 1280, 720, minRadius = 20f, contentAspect = 4f / 3f)
+        assertEquals(1120f, cx2, 0.01f); assertEquals(720f, cy2, 0.01f)
+    }
+
     private fun show(screen: String, vararg f: Pair<String, String>) =
         kr.co.snail.tacitq.hmd.protocol.ShowWire(screen = screen, seq = 1, fields = mapOf(*f))
+
+    @Test fun `RESULT 쪽지를 해석한다 - 면 포함`() {
+        assertEquals(Downlink.Result("FAIL", "칩찍힘", "상면"), Wire.parse("""{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}""".encodeToByteArray()))
+        assertEquals(Downlink.Result("PASS", null, null), Wire.parse("""{"cmd":"RESULT","d":"PASS","l":null,"f":null}""".encodeToByteArray()))
+        assertEquals(Downlink.Result("PASS", null, null), Wire.parse("""{"cmd":"RESULT","d":"PASS","l":null}""".encodeToByteArray()))
+        assertTrue(Wire.parse("""{"cmd":"RESULT"}""".encodeToByteArray()) is Downlink.Unknown)
+        assertTrue("FACES 는 더 쓰지 않는다", Wire.parse("""{"cmd":"FACES","s":[],"all":[],"c":false}""".encodeToByteArray()) is Downlink.Unknown)
+    }
+
+    @Test fun `직전 검사 결과는 큰 글자를 가리지 않고 다음 결과까지 남는다`() {
+        val hold = LiveHold()
+        val aim = Screens.from(kr.co.snail.tacitq.hmd.protocol.ShowWire(screen = "H-01", seq = 1))
+        val hint = "하면비닐 검사 중" to Tone.STOP
+        assertEquals(null, hold.result(aim))
+        hold.onResult(Downlink.Result("FAIL", "비닐찍힘", "상면"))
+        assertEquals("상면 ✕ 비닐찍힘" to Tone.BAD, hold.result(aim))
+        assertEquals("큰 글자는 그대로 검사 중", hint, hold.big(aim, hint, 1_000))
+        hold.onLive(Downlink.Live("NG", "칩찍힘"), 1_000); hold.onLive(Downlink.Live(null), 1_100)
+        assertEquals("LIVE 지움(d=null)은 결과를 지우지 않는다", "상면 ✕ 비닐찍힘" to Tone.BAD, hold.result(aim))
+        assertEquals(null, hold.remainingMs(1_100))
+        hold.onResult(Downlink.Result("PASS", null, "엣지"))
+        assertEquals("엣지 ✓ 정상" to Tone.OK, hold.result(aim))
+        assertEquals("대기 화면에는 없다", null, hold.result(Screens.idle()))
+        hold.clear()                                                   // BLE 끊김
+        assertEquals(null, hold.result(aim))
+        assertEquals("✕ 불합격" to Tone.BAD, LiveHold.resultText("FAIL", null, null))
+    }
 }

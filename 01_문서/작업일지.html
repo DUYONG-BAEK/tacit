@@ -151,6 +151,12 @@
     <a class="nav-item s-confirmed" href="#ai-edge-webrtc">실제 AI 서버 연동 (WebRTC)</a>
     <a class="nav-item s-confirmed" href="#auto-connect">연결 자동화 — 주소 · 앱 실행</a>
     <a class="nav-item s-confirmed" href="#hmd-screen-1018">현장 피드백 — 화면 전환 · 버튼 · 순서</a>
+    <a class="nav-item s-confirmed" href="#frame-inspect">AI 서버 11-03 규격 — 프레임 단위 판정</a>
+    <a class="nav-item s-dev" href="#product-feedback">제품 단위 판정 서버 이전 · 피드백 · 사진 저장</a>
+    <a class="nav-item s-dev" href="#measure-1109">실서버 실측 · 송출 간격 · 면 기준 5장</a>
+    <a class="nav-item s-confirmed" href="#measure-1110">HMD 송출 병목 · 패킷 손실 · 1440×1080</a>
+    <a class="nav-item s-dev" href="#check-menu-1111">검사 메뉴 정비 · HMD 배터리 · 스테이션</a>
+    <a class="nav-item s-dev" href="#hmd-standby-1111">HMD 자동 실행 — 대기 서비스 · 설치 스크립트</a>
   </nav>
 </aside>
 
@@ -806,6 +812,270 @@ outbox 순서 = 이벤트 처리 순서.</p>
 
 <div class="warn-box"><strong>결정 (2026-10-07):</strong> 대시보드 기준 체감 화질 차이가 작고 지연이 느껴져 <strong>기본값은 MJPEG 1280×720 · JPEG 품질 80 · 약 22fps · 12~16Mbps</strong>로 확정.
 H.265 1080p 코드는 유지 — HMD <code>VIDEO_MODE</code>를 <code>"hevc"</code>로 바꾸면 재사용(실제 AI의 고해상도 필요 시).</div>
+</section>
+
+  <section id="hmd-standby-1111">
+<div class="section-head">
+  <h3>HMD 자동 실행 — 대기 서비스 · 설치 스크립트</h3>
+  <span class="date-badge">2026-11-11</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>사용 순서가 "HMD 에서 앱 실행 → 폰 앱 실행 → 폰 검사 시작"이 되어 번거로웠다. 부팅 때 화면(MainActivity)을 뒤에서 띄워 BLE 를 들게 하는 구조였는데,
+화면이 정리되면(메모리 정리 · 최근 앱에서 지움 · 앱 업데이트 뒤 재부팅 안 함) BLE 도 사라져 폰이 HMD 를 부를 수 없었다.
+앱이 하나도 떠 있지 않은 HMD 를 폰이 BLE 로 실행시키는 것은 안드로이드가 막으므로, <strong>작은 대기 서비스를 늘 켜 두고 그 서비스가 화면을 띄운다</strong>.</p>
+
+<h4>1. 대기 서비스 (HMD <code>link/LinkService.kt</code>)</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th>내용</th></tr>
+  <tr><td>하는 일</td><td>포그라운드 서비스(connectedDevice)가 BLE GATT 서버(광고 · 연결 · HELLO)를 화면과 따로 들고 있다. 정리돼도 다시 뜬다(START_STICKY)</td></tr>
+  <tr><td>켜지는 때</td><td>HMD 부팅(<code>BOOT_COMPLETED</code>) · 앱 설치/업데이트(<code>MY_PACKAGE_REPLACED</code>, 새로 추가) · 앱 실행. 부팅 때 화면은 띄우지 않는다</td></tr>
+  <tr><td>폰 연결 · 쪽지</td><td>화면을 앞으로 띄운다(3초에 한 번, 꺼진 화면은 깨움 — 전에 화면이 하던 일). 카메라는 화면이 떠 있어야 켜지는 구조 그대로</td></tr>
+  <tr><td>화면이 뜨기 전 1~2초</td><td>폰은 SHOW 뒤 200ms 안에 ACK 가 없으면 BLE 를 끊고 다시 붙는다 → 서비스가 대신 ACK 하고 마지막 화면 지시 · 예외 띠만 들고 있다가
+      화면이 붙으면 순번 순서로 넘긴다(<code>link/HeldShow.kt</code>). 폰은 이미 끝난 순번의 ACK 를 무시한다</td></tr>
+  <tr><td>HELLO</td><td>서비스가 답한다(영상 주소 · 배터리). 카메라 상태만 화면에서 받고, 화면이 없으면 "꺼짐 — HMD 앱 화면이 아직 안 뜸"</td></tr>
+  <tr><td>한계</td><td>설정에서 "강제 종료"하면 서비스도 멈춘다(안드로이드 규칙) — 재부팅하거나 앱을 한 번 실행.
+      영상 서버(MJPEG)는 화면에 있어서 대기에서 깨면 폰 영상 재연결(5초 주기)만큼 늦게 붙는다</td></tr>
+</table>
+
+<h4>2. 권한 — 설치 스크립트 <code>HMD_설치.bat</code></h4>
+<p>앱이 스스로 권한을 줄 수는 없다(안드로이드 보안). 대신 USB 로 한 번에: <code>adb install -r -g</code>(카메라) ·
+<code>appops set … SYSTEM_ALERT_WINDOW allow</code>(다른 앱 위에 표시) · 앱 한 번 실행(대기 시작). <code>release</code> · <code>grant</code>(설치 없이 권한만) 인자.
+adb 가 PATH 에 없으면 Android Studio 기본 SDK 위치를 쓴다. 디버그·릴리스가 같이 깔려 있으면 경고.
+권한은 업데이트로 덮어써도 남는다 — 지우고 새로 깔 때만 다시 한다. adb 가 없으면 앱이 "다른 앱 위에 표시" 설정 화면을 직접 열고, 상태줄에 경고를 띄운다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM: <code>HeldShowTest</code> 4건(대리 ACK 순번 · 마지막 화면 지시와 예외 띠만 순번 순서로 · 늦은 작은 순번 · 끊기면 버림) — HMD 31건 · 모바일 70건 통과</li>
+  <li>안드로이드 빌드(서비스 · MainActivity · BootReceiver) — 작성 환경에 Android SDK 가 없어 Android Studio 에서 확인</li>
+  <li>실기기: <code>HMD_설치.bat</code> → HMD 화면 끄기·최근 앱에서 지우기·재부팅 각각 뒤 폰 '검사 시작'으로 화면이 뜨는지 · 끊김 반복 없는지(통신 로그 "ACK 없음") · 앱 업데이트 뒤 재부팅 없이 되는지</li>
+</ul>
+</section>
+
+  <section id="check-menu-1111">
+<div class="section-head">
+  <h3>검사 메뉴(M-01) 정비 · HMD 배터리 · 스테이션 표시</h3>
+  <span class="date-badge">2026-11-11</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>M-01의 점검 6항목·"HMD" 줄·"모델 · 임계값" 줄은 모두 <code>SampleData</code> 고정 글자였고, 항목을 누르면 무조건 "재점검 — 통과"가 됐다.
+HMD 배터리는 HMD 앱·폰 앱 어디에도 읽는 코드가 없었다(상태기계 R19는 있었지만 이벤트를 보내는 곳이 없음). 지금 시나리오(AI 서버 판정)에 맞게 실제로 재는 값만 남겼다.</p>
+
+<h4>1. 점검 항목 정리</h4>
+<table class="col-table">
+  <tr><th style="width:24%">이전 항목</th><th>처리</th></tr>
+  <tr><td>제스처 캘리브레이션 (끄덕임 · 가로젓기)</td><td>삭제 — 서버 <code>POST /decision</code> 없어짐(11-03), HMD 제스처 인식 없음</td></tr>
+  <tr><td>프레임 게이팅 시험</td><td>삭제 — 서버가 프레임마다 PD로 제품을 찾는다</td></tr>
+  <tr><td>트레이 개설</td><td>삭제 — AI 서버 흐름에 트레이 없음</td></tr>
+  <tr><td>모델 · 임계값</td><td>삭제 — 서버가 정한다(앱은 <code>decision</code>만 씀)</td></tr>
+  <tr><td>HMD 페어링 · 스트림 대역폭 · "HMD" 줄</td><td>실제 값으로 교체 — 아래 '검사 중 상태'</td></tr>
+  <tr><td>작업자 · 라인 · 품번</td><td>삭제 → <strong>스테이션</strong>(입력·표시). 품번은 HMD 왼쪽 위 글자로만 쓰였다 → 이제 "● REC · ST-02"</td></tr>
+</table>
+
+<h4>2. 새 M-01</h4>
+<table class="col-table">
+  <tr><th style="width:24%">구분</th><th>내용</th></tr>
+  <tr><td>시작 전 확인 (필수)</td><td>스테이션 · AI 서버 주소 입력 / 폰 블루투스 켜짐 / AI 서버 응답(<code>GET /storage</code> 200, 남은 디스크 표시) — 5초마다 다시 확인.
+      하나라도 안 되면 '검사 시작'이 막힌다. 블루투스 권한은 시작 때 묻고 거부하면 시작하지 않는다(HMD 는 폰 BLE 쪽지가 와야 카메라를 켬). 알림 권한도 함께 묻는다(선택)</td></tr>
+  <tr><td>검사 중 상태 (막지 않음)</td><td>HMD 연결(BLE) · HMD 영상 · HMD 카메라(HELLO) · HMD 배터리 · AI 서버(연결 · 보낸 장수, 403 설정 오류) · 서버 진행 · 마지막 제품</td></tr>
+  <tr><td>연결 설정</td><td>AI 서버 주소 · HMD 영상 주소(BLE 로 자동, 비상용) · HMD 결함 원 · 모드. <strong>모의 엣지 선택지 제거</strong>(<code>DevSettings.edgeKind·edgeUrl</code>, 서비스 분기)</td></tr>
+</table>
+
+<h4>3. HMD 배터리</h4>
+<ul>
+  <li>HMD: HELLO 에 <code>battery</code>(%) · <code>charging</code> 추가 (<code>BatteryManager</code>)</li>
+  <li>폰: HELLO 를 연결 직후 · 영상 끊김 · <strong>30초마다</strong> 읽는다(<code>GattBleLink</code>) → 해석 <code>HmdHello</code> → M-01 · M-07 표시,
+      <code>Event.HmdHeartbeat</code> → R19(15% 미만 · 충전 중 아님이면 반장 알림 기록), 부족해질 때 토스트 1번, 통신 로그는 10% 단위로</li>
+  <li>옛 HMD 앱은 배터리가 없다 → "알 수 없음 (HMD 앱 업데이트 필요)"</li>
+</ul>
+
+<h4>4. 하단 탭</h4>
+<p>수거(M-03 · M-04) · 관리(M-06) 탭 숨김 — 샘플 데이터 화면. 화면 코드는 남겨 둠(<code>AppShell.TABS</code>). 탭: 검사 · 영상 · 이력.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM(안드로이드 없는 코드): 모바일 70건 · HMD 27건 통과 — 새 시험 <code>HmdHelloTest</code> 4건, R19 충전 중 1건, HMD <code>Wire.hello</code> 배터리 1건</li>
+  <li>안드로이드 빌드(화면 · 서비스 · BLE · HMD MainActivity) — 작성 환경에 Android SDK 가 없어 Android Studio 에서 확인</li>
+  <li>실기기: M-01 시작 전 확인(블루투스 끄기 · 서버 주소 틀리게) · 검사 중 상태 · HMD 배터리 값이 HMD 설정 화면과 같은지 · HMD 왼쪽 위 스테이션</li>
+</ul>
+</section>
+
+  <section id="measure-1110">
+<div class="section-head">
+  <h3>HMD 송출 병목 · 폰 → 서버 패킷 손실 · 1440×1080 결정</h3>
+  <span class="date-badge">2026-11-10</span>
+  <span class="status confirmed">실기기 확인 완료 (1440×1080 · 품질 80 · 초당 10장)</span>
+</div>
+
+<p>11-09 "받는 대로 송출" 뒤에도 서버 도착이 초당 약 7장이었다. 구간마다 장수를 세는 로그를 넣어 HMD → 폰 → 게이트웨이 → API 순서로 원인을 찾았다.
+HMD·폰·서버는 같은 사내 Wi-Fi(5GHz). 근거: <code>server/DEPLOY.md</code> §8 "실기기 영상 경로 (2026-11-10 오후)".</p>
+
+<h4>1. HMD 송출 — 초당 7.2장 → 12.0장</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>카메라 (dumpsys)</td><td>HAL <strong>LEVEL_3</strong>(구형 HAL 아님). YUV·JPEG 1920×1440·1440×1080 모두 초당 30장까지. 자동 노출 고정 범위 [15,15]·[24,24]·[30,30]</td></tr>
+  <tr><td>원인</td><td>분석 스레드 하나가 한 장마다 NV21 복사(화소마다 <code>ByteBuffer.get</code>, 약 415만 번) + JPEG 압축 — 한 장 약 140ms(추정)라 초당 약 7장</td></tr>
+  <tr><td>변경</td><td><code>Nv21</code> 줄 단위 복사(옛 방식과 바이트 동일 — <code>Nv21Test</code>), NV21 버퍼 재사용, 품질 95 → 90, 자동 노출 [30,30] 고정(<code>--ei fps 24|15</code>),
+      5초 측정 로그 <code>FrameStats</code>(센서·분석·송출 장수, NV21·JPEG ms, 평균 KB, 노출·ISO·AE — logcat <code>TacitQ.Hmd</code>·상태줄)</td></tr>
+  <tr><td>결과</td><td class="ok">센서 초당 26.7장 · 송출 <strong>12.0장</strong> · NV21 13ms + JPEG 37ms · 평균 약 280KB · 변환 점유 약 60% · ISO 600~3000</td></tr>
+</table>
+
+<h4>2. 폰 → 서버 — 패킷 손실 27%</h4>
+<table class="col-table">
+  <tr><th style="width:22%">구간</th><th>1920×1440 · 품질 90 · 12장</th><th>960×720 (진단)</th></tr>
+  <tr><td>폰 넣음 → 인코딩 → 전송</td><td>730 = 730 = 730 (VP8 제한 none)</td><td>—</td></tr>
+  <tr><td>게이트웨이 패킷 손실</td><td><strong>약 27%</strong> (받음 22,065 · 손실 8,206) · jitter 40~113ms · 폰 PLI 77번/약 70초</td><td class="ok">약 2.8% · jitter 5~14ms</td></tr>
+  <tr><td>디코딩 (게이트웨이)</td><td>폰이 보낸 것의 약 87% · 디코딩 실패 0</td><td class="ok">5초에 60장 (빠짐 없음)</td></tr>
+  <tr><td>API 처리</td><td>받은 만큼 처리 (1675장 중 1674장, decode 2 + PD 11 + QI 25ms)</td><td>—</td></tr>
+</table>
+<p>폰 인코더·게이트웨이 디코더는 정상이고, 빠지는 곳은 무선 구간이다. HMD → 폰 JPEG(약 27Mbps)가 같은 Wi-Fi 무선 시간을 차지해 폰 → 서버 UDP가 손실된 것으로 본다.
+측정용으로 폰 통신 로그에 WebRTC 송신 통계(넣음·인코딩·전송·패킷·재전송·NACK·PLI·서버 보고 손실), 게이트웨이에 <code>video_stats</code>(디코딩·/ws 장수, 패킷 수신·손실, jitter)를 더했다.</p>
+
+<div class="warn-box"><strong>결정 (2026-11-10):</strong> HMD 영상을 <strong>4:3 1440×1080 · JPEG 품질 80 · 초당 10장</strong>(약 8Mbps 추정)으로 바꾼다.
+1080p 이상(API §5.5)은 지킨다. 서버가 보는 화질은 폰 VP8(한 장 약 25~40KB)이 정하므로 품질 80은 서버 쪽 화질에 거의 영향이 없다.
+초당 10장이면 같은 장수 규칙(확정 5장 · 면 5장)이 약 0.5초가 된다.</div>
+
+<h4>결과 (1440×1080 · 품질 80 · 초당 10장, 약 4분 20초)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>1920×1440 · 90 · 12장</th><th>1440×1080 · 80 · 10장</th></tr>
+  <tr><td>HMD 송출 · 변환</td><td>12.0장 · 13 + 37ms (점유 60%)</td><td class="ok">10.0장 · 9.6 + 24ms (점유 33%)</td></tr>
+  <tr><td>JPEG · HMD 영상량</td><td>약 280KB · 약 27Mbps</td><td class="ok">약 90KB · 약 7Mbps</td></tr>
+  <tr><td>패킷 손실</td><td>약 27%</td><td class="ok"><strong>3.2%</strong> (재전송으로 메워짐)</td></tr>
+  <tr><td>서버 도착 (게이트웨이 디코딩)</td><td>폰이 보낸 것의 약 87%</td><td class="ok"><strong>초당 10.0장 — 빠짐 없음</strong> · 디코딩 실패 0</td></tr>
+</table>
+
+<h4>3. 다음 과제 — 제품 구간</h4>
+<p>1920×1440 시험은 약 2분 30초에 제품 39개(9개는 1~4장, 쪼개짐), 1440×1080 시험은 프레임 손실 없이도 36초·47초짜리 제품(합쳐짐)과 1~3장 조각이 나왔다.
+영상 경로 문제가 아니라 PD 정확도(가모델)와 제품 구간 규칙(1초 무소식으로 끝 · 한 장으로 시작)의 문제다. PD는 한 장 11ms로 모든 프레임에 돌았다(속도 문제 아님).</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM: <code>Nv21Test</code> 7건(옛 방식과 바이트 비교 — 줄 여백·pixelStride 1·2·실제 크기) · <code>FrameStatsTest</code> 2건</li>
+  <li class="done">게이트웨이 <code>video_stats</code>: 작성 환경에서 가짜 A4 <code>/ws</code> + <code>webrtc_client.py</code> — 디코딩 143 · /ws 143 · A4 수신 143</li>
+  <li class="done">실기기: HMD 송출 12.0장, 폰 → 서버 손실 위치(무선 구간), 960×720 비교</li>
+  <li class="done">1440×1080 · 품질 80 · 초당 10장 실기기: 송출 10.0장 · JPEG 약 90KB · 손실 3.2% · 서버 도착 10.0장</li>
+</ul>
+</section>
+
+  <section id="measure-1109">
+<div class="section-head">
+  <h3>실서버 실측 · 영상 송출 간격 · 면 기준 5장</h3>
+  <span class="date-badge">2026-11-09</span>
+  <span class="status dev">구현 · 서버 로직 시험 완료 · 앱 빌드·실기기 확인 전</span>
+</div>
+
+<p>11-06 코드(제품 단위 판정·피드백)를 개발 서버(gpudev)에 배포한 뒤, 앱(ST-02) 연결의 서버 로그로 프레임 처리 속도를 쟀다.
+서버는 여유가 있는데 서버에 도착하는 프레임이 설계값(초당 10장)보다 적었고, 원인은 폰의 송출 간격이었다.
+근거: <code>server/DEPLOY.md</code> §8 "실서버 (gpudev, 2026-11-09)".</p>
+
+<h4>실측 (1920×1440, 서버 로그)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>값</th></tr>
+  <tr><td>서버 1장 처리</td><td>decode 2ms(I420 원본 — 11-05 JPEG 때 34ms) + PD 11ms + QI 24ms = <strong>약 37ms</strong> → 서버만으로는 초당 약 27장. 밀림 0</td></tr>
+  <tr><td>서버 도착</td><td><strong>초당 6.9장</strong>(6.0~7.3) — 결함 저장 로그의 <code>seq</code> 간격으로 잼</td></tr>
+  <tr><td>제품이 잡힌 프레임</td><td>초당 약 5장 (PD가 도착 프레임의 약 70%에서 제품을 잡음)</td></tr>
+</table>
+
+<h4>원인과 변경</h4>
+<table class="col-table">
+  <tr><th style="width:18%">위치</th><th>내용</th></tr>
+  <tr><td>모바일 송출</td><td>이전: 최신 JPEG를 넣은 뒤 100ms 쉼 → 주기가 100ms + 변환 시간(약 145ms). 11-06에 게이트웨이 간격 제한을 없앤 뒤에도 초당 약 7장이 그대로였던 이유.
+      이후: HMD 프레임이 오는 대로 바로 변환해 넣는다(<code>AiEdgeLink.pumpLoop</code>, 최신 1장만 담는 통로). 쉬는 간격 없음, 프레임이 없으면 잠들어 기다림.
+      HMD 송출 초당 12장이 상한. 폰은 계산하지 않고 받은 것을 넘기기만 한다</td></tr>
+  <tr><td>서버 면 기준</td><td>한 면(PD 라벨)을 본 것으로 치는 장수 3 → <strong>5장</strong> (<code>stream.FACE_MIN_FRAMES</code>) — 결함 확정 창(최근 5장 중 2장)과 맞춤.
+      판정(합격/불합격)에는 영향 없음. HMD 면 칩·"검사 완료"·DB <code>faces_seen</code>·<code>complete</code>만 바뀐다. 앱은 고칠 것 없음(서버 값을 그대로 씀)</td></tr>
+  <tr><td>QI</td><td>그대로 — PD가 제품을 잡은 프레임 전체를 640 타일로 본다. "PD 상자와 겹치는 타일만 QI"는 서버 여유(37ms)가 있어 보류
+      (다시 볼 때: 4K, GPU 한 장에 스테이션 3개 이상, 더 무거운 QI)</td></tr>
+  <tr><td>문서</td><td>API 규격·배포 문서의 "배포 전" 문구, <code>PD_CONF</code>·<code>QI_CONF</code> 표기 0.25 → 실제 코드 값 0.4, "초당 10장" → 앱이 보내는 만큼(지금 약 12장)</td></tr>
+</table>
+
+<div class="warn-box"><strong>영향:</strong> 서버 도착이 초당 약 7장 → 약 12장이 되면 제품 프레임 사진도 그만큼 늘어난다(추정 시간당 13~22GB/스테이션, 자동 삭제 없음 — M-06에서 본다).
+같은 장수 규칙(확정 5장, 면 5장)이 차지하는 시간은 짧아진다(5장 ≈ 0.4~0.6초).</div>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 면 기준(작성 환경, 가짜 <code>detect</code>): 4장째 미확인 · 5장째 확인 · 세 면 모두 5장이면 <code>complete</code> · <code>product_end</code> 정상</li>
+  <li>모바일 빌드 (Android Studio — 작성 환경에서는 빌드하지 못함)</li>
+  <li>실기기: 폰 통신 로그 "보냄 … fps"와 서버 도착 fps가 12 가까이 나오는지, VP8 "제한" 사유(cpu·bandwidth)</li>
+  <li>서버 재배포(DEPLOY §6.1) 뒤 HMD 면 칩이 5장 기준으로 켜지는지</li>
+</ul>
+</section>
+
+  <section id="product-feedback">
+<div class="section-head">
+  <h3>제품 단위 판정을 서버로 · 작업자 피드백 · 사진 저장</h3>
+  <span class="date-badge">2026-11-06</span>
+  <span class="status dev">구현 · 작성 환경 시험 완료 · 실서버·실기기 확인 전</span>
+</div>
+
+<p>앱이 하던 제품 구간·결함 확정·제품 판정을 AI 서버로 옮기고, 수동 모드에서 작업자가 폰 화면으로 피드백(맞음·틀림·확인필요)을 넣게 했다.
+서버는 제품이 보인 프레임 전부를 사진(JPEG 품질 90)으로 남기고, 이력·사진·디스크 사용량을 조회하게 한다.
+근거: <code>server/PLAN_product_feedback.md</code>, 앱 규격 <code>server/A4_WEBRTC_API.md</code>(2026-11-06), 배포 <code>server/DEPLOY.md</code> §5.B.</p>
+
+<h4>결정</h4>
+<table class="col-table">
+  <tr><th style="width:18%">항목</th><th>내용</th></tr>
+  <tr><td>판정 위치</td><td>계산·판정은 모두 서버. 폰은 영상 중계·표시·피드백 전달만. 규칙은 그대로(1초 무소식이면 제품 끝, 최근 5장 중 2장 결함이면 확정)</td></tr>
+  <tr><td>모드</td><td>폰은 작업자 옆 삼각대. 수동 = 제품마다 폰에서 맞음·틀림·확인필요, 자동 = 피드백 건너뜀. 음성·모션 입력은 쓰지 않는다</td></tr>
+  <tr><td>피드백 값</td><td>맞음 · 틀림 · 확인필요(그대로 남김) + 미입력(누르기 전에 다음 제품이 끝남) · 피드백 없음(자동 모드). 이력에서 누구나 바꿀 수 있고 변경 기록이 남는다(인증 없음)</td></tr>
+  <tr><td>사진</td><td>제품 프레임 전부를 JPEG 품질 90으로 서버에 저장. 영상 파일로는 저장하지 않는다. 자동 삭제 없음 — 디스크 사용량은 M-06에서 본다</td></tr>
+  <tr><td>영상 화질</td><td>WebRTC 유지. 게이트웨이 JPEG 재압축 삭제(원본 I420 전달), 게이트웨이 초당 10장 간격 제한 삭제, 폰 VP8 6→12Mbps, HMD JPEG 80→95·송출 초당 12장</td></tr>
+</table>
+
+<h4>변경</h4>
+<table class="col-table">
+  <tr><th style="width:18%">위치</th><th>내용</th></tr>
+  <tr><td>서버</td><td><code>product_end</code> 메시지, <code>inspect</code>에 product_id·면 진행·rx_at, <code>/offer</code> feedback_mode, 피드백·이력·프레임·사진·디스크 API, DB products·frames·feedback_log</td></tr>
+  <tr><td>모바일</td><td>M-01 모드, M-07 제품 결과 카드 + 버튼 3개, M-05 서버 이력(미입력·확인필요·불합격 필터, 프레임 사진 넘겨 보기, 피드백 수정, 변경 기록), M-06 서버 디스크, BLE FACES·RESULT</td></tr>
+  <tr><td>HMD</td><td>조준 화면 면 칩 줄(■ 상면 □ 엣지 □ 하면비닐, 모두 보면 검사 완료), 제품 결과 2초(합격·불합격), JPEG 95·초당 12장</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버(작성 환경 — 실제 FastAPI·websockets·aiortc·PostgreSQL 16 + 가짜 YOLO): /ws·HTTP 42건, WebRTC 게이트웨이 종단(버린 프레임 없음)</li>
+  <li class="done">모바일 JVM 단위 시험 52건, HMD 17건</li>
+  <li>안드로이드 화면·서비스 빌드 (Android Studio)</li>
+  <li>실서버 배포(DEPLOY §5.B — <code>product_frames</code> 마운트 필수)·실기기 종단·지연 물리 측정</li>
+</ul>
+</section>
+
+  <section id="frame-inspect">
+<div class="section-head">
+  <h3>AI 서버 2026-11-03 규격 — 프레임 단위 판정 대응</h3>
+  <span class="date-badge">2026-11-04 ~ 11-05</span>
+  <span class="status confirmed">1~4단계 완료 · 개발 서버 실장비 연동 확인</span>
+</div>
+
+<p>AI 서버가 제품 단위 판정(<code>hold → captured → result</code>)을 버리고 프레임마다 <code>inspect</code>를 보내도록 바뀌어 모바일·HMD 앱을 고쳤다.
+근거: 「제품 불량 판정 — 모바일 앱 연동 API」 2026-11-03 규격, 앱 수정 계획 개정 2판. 브랜치 <code>claude/zealous-dirac-xntfgb</code>.
+자세한 규칙은 설계서 9장.</p>
+
+<h4>단계별 변경</h4>
+<table class="col-table">
+  <tr><th style="width:16%">단계</th><th>내용</th></tr>
+  <tr><td>1 메시지·재연결</td><td><code>searching</code>·<code>inspect</code> 해석, 재연결 1→2→4→5초 + 시도 마감 10초(<code>Reconnect</code>), 닫힌 연결의 늦은 콜백 무시, 끊긴 사이 조회·<code>decision</code> API 삭제, 모의 AI 서버 자동 전환 삭제</td></tr>
+  <tr><td>2 구간·이력</td><td>제품 구간(1초 무소식·끊김이면 끝) · 결함 확정(5장 중 2장) · 진동 제품당 1회 · 이력 1건에 원판정·결함 종류·result_id 목록. 판정 화면·확인 타이머 제거. DB v2</td></tr>
+  <tr><td>3 HMD 실시간</td><td>BLE <code>LIVE</code> 쪽지(응답 없는 쓰기, 최신 1개) · HMD 판정 글자·결함 원 0.5초 유지 · 대기 화면 <code>IDLE</code> 분리 · 조준 화면 처리 건수·면 수 문구 삭제</td></tr>
+  <tr><td>4 확대 보기</td><td>M-07 결함 원·최근 결함 확대 · M-05 원판정 배지(합격 / 불합격 NG / 불합격 REVIEW)·결함 이미지 다시 보기 · 핀치 확대·이동</td></tr>
+  <tr><td>통신 로그</td><td>상단 바 "로그" 창(모바일 ↔ AI 서버 / 모바일 ↔ HMD) · 복사·지우기 · HMD 카메라 상태를 BLE HELLO 로 받아 기록</td></tr>
+  <tr><td>11-05 현장 피드백</td><td>① M-07 에 HMD 와 같은 글자·결함 원(HudMirror) ② HMD 화각 4:3·FIT_CENTER·줌 최소 — 16:9 크롭으로 기본 카메라 앱보다 약 1.33배 확대돼 보이던 문제 ③ (앱 쪽 보수 기준 필터를 넣었다가 되돌림 — PD·QI 임곗값은 서버가 정하고 앱 몫이 아님)</td></tr>
+</table>
+
+<h4>실장비 확인 (2026-11-05, 개발 서버)</h4>
+<ul class="checklist">
+  <li class="done">폰 → AI 서버: offer 수락 → CONNECTED 0.2초, 데이터 채널 OPEN</li>
+  <li class="done">HMD 영상 0장 문제 — 통신 로그로 "영상 서버 연결 OK · 프레임 0장 · HMD 카메라 켜는 중" 확인 → 원인은 <strong>HMD 앱 카메라 권한</strong>. 허용 후 정상</li>
+  <li class="done">기능 대체로 의도대로 동작(사용자 확인)</li>
+  <li>4:3 화각이 기본 카메라 앱과 같은지 · M-07 따라 그리기 일치</li>
+</ul>
+
+<h4>메모</h4>
+<ul>
+  <li>이 개발 환경(클라우드)은 Android SDK 를 받을 수 없어, 안드로이드와 무관한 코드만 JVM 으로 컴파일·시험(70건)했다. 앱 빌드는 Android Studio 에서 확인.</li>
+  <li>HMD 에 디버그(<code>kr.co.snail.tacitq.hmd.debug</code>)·릴리스 앱이 같이 깔리면 둘 다 BLE 광고·카메라를 쓰려 한다 — 하나만 남긴다.</li>
+  <li>CRLF 줄바꿈 파일(서비스·HMD MainActivity 등)은 줄바꿈을 유지해 고쳤다.</li>
+</ul>
 </section>
 
   <section id="hmd-screen-1018">

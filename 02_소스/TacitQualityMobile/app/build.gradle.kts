@@ -1,3 +1,5 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 plugins {
@@ -33,6 +35,11 @@ android {
         buildConfigField("int",    "DEFAULT_STORE_DAYS",    "30")
         buildConfigField("int",    "BITRATE_MIN_KBPS",      "6000")
         buildConfigField("String", "EDGE_BASE_URL",         "\"http://10.42.1.10:8080\"")
+        // 빌드 시각 — 통신 로그 화면·복사 맨 위에 찍어 폰에 어떤 빌드가 깔렸는지 안다 (versionName 은 0.1.0 고정).
+        // git 커밋이 아니라 시각인 것은 Android Studio 로 여는 사본 폴더(C:\dev\TacitQualityMobile)가 git 저장소가 아니기 때문
+        //   java.time 은 맨 위에서 import 한다 — 이 스크립트 안에서 java.… 는 Gradle 의 java { } 설정으로 읽혀 Unresolved reference 가 난다
+        buildConfigField("String", "BUILD_TIME",
+            "\"${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}\"")
     }
 
     signingConfigs {
@@ -94,7 +101,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)              // C2 엣지 WebSocket
-    implementation(libs.webrtc)              // 실제 AI 엣지 WebRTC (설계서 §9)
+    implementation(libs.webrtc)              // 실제 AI 엣지 WebRTC (설계서 §3)
     debugImplementation(libs.androidx.compose.tooling)
 
     // C5 LocalStore — Room(로컬 이력 + 전송 큐). 강제 종료 후 복구가 목적.

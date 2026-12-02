@@ -16,7 +16,6 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
-import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +29,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kr.co.snail.tacitq.mobile.log.CommLog
+import kr.co.snail.tacitq.mobile.log.CommLog.Ch.HMD
 import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
@@ -54,6 +55,8 @@ class GattBleLink(
     private val onReady: () -> Unit = {},
     /** HMD 가 알려 준 영상 주소(HELLO) — IP 수동 입력 없이 자동으로 맞춘다 */
     private val onVideoUrl: (String) -> Unit = {},
+    /** HELLO 전체(카메라 상태·배터리) — 읽을 때마다(연결 직후 · 영상 끊김 · [HELLO_MS]마다) */
+    private val onHello: (HmdHello) -> Unit = {},
 ) : BleLink {
 
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -67,8 +70,13 @@ class GattBleLink(
     @Volatile private var pendingRead: CompletableDeferred<ByteArray?>? = null
     @Volatile private var up: BluetoothGattCharacteristic? = null
     @Volatile private var needHello = true
+    private var lastHelloAt = 0L                       // 배터리 갱신 — HELLO 를 [HELLO_MS]마다 다시 읽는다
     private var pingSeq = 0L
     @Volatile private var connectStartedAt = 0L
+    private var pingFailing = false                    // 통신 로그 — PING 실패는 바뀔 때만 남긴다
+    private var lastHelloUrl: String? = null           // 통신 로그 — HELLO 는 영상이 끊길 때마다 다시 읽으므로 바뀔 때만
+    private var lastHelloCamera: String? = null
+    private var lastHelloBattery: String? = null
 
     private val _state = MutableStateFlow("BLE 준비")
     val state: StateFlow<String> = _state
@@ -79,20 +87,24 @@ class GattBleLink(
             while (coroutineContext.isActive) {
                 if (gatt == null) {
                     if (adapter == null || !adapter.isEnabled) {
-                        _state.value = "폰 블루투스 꺼짐"
+                        state("폰 블루투스 꺼짐", warn = true)
                     } else {
                         _state.value = "HMD 찾는 중"
                         val device = scanOnce(SCAN_MS)
-                        if (device != null) connect(device) else _state.value = "HMD 못 찾음 — 5초 뒤 재시도"
+                        if (device != null) connect(device)
+                        else state("HMD 못 찾음(${SCAN_MS / 1000}초 스캔) — HMD 앱·블루투스 확인, 5초 뒤 재시도", warn = true)
                     }
                     delay(RECONNECT_MS)
                     continue
                 }
                 if (ready) {
-                    if (needHello) readHello()
-                    runCatching { write("""{"cmd":"PING","seq":${++pingSeq}}""".toByteArray()) }
+                    if (needHello || System.currentTimeMillis() - lastHelloAt >= HELLO_MS) readHello()
+                    val ok = runCatching { write("""{"cmd":"PING","seq":${++pingSeq}}""".toByteArray()) }
+                        .onFailure { if (!pingFailing) CommLog.w(HMD, TAG, "PING 쓰기 실패: ${it.message}") }.isSuccess
+                    if (ok && pingFailing) CommLog.i(HMD, TAG, "PING 쓰기 다시 성공")
+                    pingFailing = !ok
                 } else if (System.currentTimeMillis() - connectStartedAt > CONNECT_TIMEOUT_MS) {
-                    Log.w(TAG, "연결 준비가 ${CONNECT_TIMEOUT_MS}ms 안에 끝나지 않음 — 다시 시도")
+                    CommLog.w(HMD, TAG, "연결 준비가 ${CONNECT_TIMEOUT_MS}ms 안에 끝나지 않음 — 다시 시도")
                     close()
                     continue
                 }
@@ -103,7 +115,15 @@ class GattBleLink(
         }
     }
 
-    override suspend fun write(bytes: ByteArray) {
+    override suspend fun write(bytes: ByteArray) = write(bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+
+    /**
+     * 응답 없는 쓰기 — 실시간 결함 쪽지(LIVE)처럼 최신 것만 의미 있는 쪽지. HMD 의 쓰기 응답을 기다리지 않는다.
+     * 안드로이드는 응답 없는 쓰기도 [BluetoothGattCallback.onCharacteristicWrite] 가 와야 다음 쓰기를 받으므로 같은 잠금을 쓴다.
+     */
+    suspend fun writeNoResponse(bytes: ByteArray) = write(bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+
+    private suspend fun write(bytes: ByteArray, writeType: Int) {
         val g = gatt
         val ch = down
         if (!ready || g == null || ch == null) throw IOException("BLE 미연결")
@@ -111,11 +131,11 @@ class GattBleLink(
             val done = CompletableDeferred<Boolean>()
             pendingWrite = done
             val started = if (Build.VERSION.SDK_INT >= 33) {
-                g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
+                g.writeCharacteristic(ch, bytes, writeType) == BluetoothStatusCodes.SUCCESS
             } else {
                 @Suppress("DEPRECATION")
                 ch.value = bytes
-                ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                ch.writeType = writeType
                 @Suppress("DEPRECATION")
                 g.writeCharacteristic(ch)
             }
@@ -124,10 +144,19 @@ class GattBleLink(
         }
     }
 
+    /** 상태 표시 + 통신 로그(같은 문구가 이어지면 한 번만) */
+    private fun state(text: String, warn: Boolean = false) {
+        if (_state.value != text) { if (warn) CommLog.w(HMD, TAG, text) else CommLog.i(HMD, TAG, text) }
+        _state.value = text
+    }
+
     /** 영상이 끊겼을 때 — HMD IP 가 바뀌었을 수 있으니 다음 주기에 HELLO 를 다시 읽는다. */
     fun refreshVideoUrl() { needHello = true }
 
-    /** UP 특성 읽기 = HMD HELLO {"type":"HELLO","video_url":"http://IP:8080"}. 옛 HMD 앱은 빈 값 → 수동 주소 유지. */
+    /**
+     * UP 특성 읽기 = HMD HELLO([HmdHello] — 영상 주소 · 카메라 상태 · 배터리). 옛 HMD 앱은 빈 값 → 수동 주소 유지.
+     * 연결 직후 · 영상이 끊겼을 때 · [HELLO_MS]마다(배터리 갱신) 읽는다.
+     */
     private suspend fun readHello() {
         val g = gatt ?: return
         val ch = up ?: return
@@ -137,15 +166,33 @@ class GattBleLink(
             if (!g.readCharacteristic(ch)) return
             withTimeoutOrNull(WRITE_TIMEOUT_MS) { done.await() }
         } ?: return
+        val periodic = !needHello                      // 배터리 갱신용 30초 읽기 — 옛 HMD 앱이면 "HELLO 없음" 을 매번 남기지 않는다
         needHello = false
-        runCatching {
-            val o = json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            val url = o["video_url"]?.jsonPrimitive?.takeIf { it.isString }?.content
-            if (o["type"]?.jsonPrimitive?.content == "HELLO" && !url.isNullOrBlank()) {
-                Log.i(TAG, "HMD 영상 주소 $url")
-                onVideoUrl(url)
+        lastHelloAt = System.currentTimeMillis()
+        val h = HmdHello.parse(bytes)
+        if (h == null) { if (!periodic) CommLog.i(HMD, TAG, "HELLO 없음 — 수동 HMD 주소 사용"); return }
+        h.videoUrl?.let { url ->
+            if (url != lastHelloUrl) CommLog.i(HMD, TAG, "HMD 영상 주소 $url")
+            lastHelloUrl = url
+            onVideoUrl(url)
+        }
+        // HMD 카메라 상태 — 영상 서버에 붙어도 프레임이 안 올 때 원인(앱이 화면 뒤 · 카메라 시작 실패 등). 바뀔 때만 남긴다
+        h.camera?.let { cam ->
+            if (cam != lastHelloCamera) {
+                if (cam.startsWith("정상")) CommLog.i(HMD, TAG, "HMD 카메라 $cam") else CommLog.w(HMD, TAG, "HMD 카메라 $cam")
             }
-        }.onFailure { Log.i(TAG, "HELLO 없음 — 수동 HMD 주소 사용") }
+            lastHelloCamera = cam
+        }
+        // HMD 배터리 — 처음 · 10% 단위가 바뀔 때 · 충전 여부가 바뀔 때만 남긴다
+        h.battery?.let { b ->
+            val key = "${b / 10}:${h.charging}"
+            if (key != lastHelloBattery) {
+                val text = "HMD 배터리 $b%" + if (h.charging == true) " (충전 중)" else ""
+                if (h.batteryLow) CommLog.w(HMD, TAG, "$text — 충전 필요") else CommLog.i(HMD, TAG, text)
+            }
+            lastHelloBattery = key
+        }
+        onHello(h)
     }
 
     private suspend fun scanOnce(timeoutMs: Long): BluetoothDevice? {
@@ -158,7 +205,7 @@ class GattBleLink(
                         if (cont.isActive) cont.resume(result.device)
                     }
                     override fun onScanFailed(errorCode: Int) {
-                        Log.w(TAG, "스캔 실패 code=$errorCode")
+                        CommLog.w(HMD, TAG, "스캔 실패 code=$errorCode")
                         if (cont.isActive) cont.resume(null)
                     }
                 }
@@ -171,7 +218,7 @@ class GattBleLink(
     }
 
     private fun connect(device: BluetoothDevice) {
-        Log.i(TAG, "HMD 발견 ${device.address} — 연결")
+        CommLog.i(HMD, TAG, "HMD 발견 ${device.address} — 연결")
         _state.value = "HMD 연결 중"
         connectStartedAt = System.currentTimeMillis()
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
@@ -179,7 +226,7 @@ class GattBleLink(
 
     /** ACK 가 안 오는 등 연결이 이상할 때 — 끊고 처음(스캔)부터 다시 붙는다. */
     fun reset() {
-        Log.w(TAG, "BLE 재설정 — 다시 연결")
+        CommLog.w(HMD, TAG, "BLE 재설정 — 다시 연결")
         _state.value = "HMD 재연결 중"
         close()
     }
@@ -197,11 +244,11 @@ class GattBleLink(
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                Log.i(TAG, "GATT 연결 — MTU 요청")
+                CommLog.i(HMD, TAG, "GATT 연결 — MTU 요청")
                 g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)   // 15~30ms 간격(설계 B3)
                 g.requestMtu(MTU)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                Log.w(TAG, "GATT 끊김 status=$status")
+                CommLog.w(HMD, TAG, "GATT 끊김 status=$status")
                 pendingWrite?.complete(false)
                 close()
                 _state.value = "HMD 끊김 — 재연결 대기"
@@ -209,7 +256,7 @@ class GattBleLink(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            Log.i(TAG, "MTU=$mtu status=$status")
+            CommLog.i(HMD, TAG, "MTU=$mtu status=$status")
             g.discoverServices()
         }
 
@@ -218,7 +265,7 @@ class GattBleLink(
             val dn = svc?.getCharacteristic(DOWN)
             val up = svc?.getCharacteristic(UP)
             if (dn == null || up == null) {
-                Log.e(TAG, "TacitQ 서비스/특성 없음 — HMD 앱 버전 확인")
+                CommLog.w(HMD, TAG, "TacitQ 서비스/특성 없음 — HMD 앱 버전 확인")
                 g.disconnect()
                 return
             }
@@ -239,7 +286,7 @@ class GattBleLink(
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (descriptor.uuid == CCCD && status == BluetoothGatt.GATT_SUCCESS) {
                 ready = true
-                Log.i(TAG, "HMD 준비 완료 (notify 켜짐)")
+                CommLog.i(HMD, TAG, "HMD 준비 완료 (notify 켜짐)")
                 _state.value = "HMD 연결됨"
                 onReady()
             }
@@ -279,7 +326,7 @@ class GattBleLink(
             if (o["type"]?.jsonPrimitive?.content == "ACK") {
                 o["seq"]?.jsonPrimitive?.longOrNull?.let(onAck)
             }
-        }.onFailure { Log.w(TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
+        }.onFailure { CommLog.w(HMD, TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
     }
 
     companion object {
@@ -295,5 +342,6 @@ class GattBleLink(
         private const val PING_MS = 1_000L
         private const val WRITE_TIMEOUT_MS = 1_000L
         private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val HELLO_MS = 30_000L
     }
 }
