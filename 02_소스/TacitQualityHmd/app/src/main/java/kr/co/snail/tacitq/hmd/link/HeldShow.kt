@@ -9,7 +9,7 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
  * 폰은 SHOW 를 보내고 200ms 안에 ACK 가 없으면 BLE 를 끊고 다시 붙는다(HmdRenderer). 서비스가 화면을 띄우는 1~2초 동안
  * 그러지 않게 서비스가 먼저 ACK 하고, 마지막 화면 지시와 마지막 예외 띠(OVERLAY)만 들고 있다가 화면이 뜨면 넘긴다.
  * 넘긴 SHOW 는 화면이 다시 ACK 하지만 폰은 이미 끝난 순번의 ACK 를 무시한다.
- * PING·HINT·LIVE·FACES·RESULT 는 최신 것만 의미가 있고 계속 다시 오므로 보관하지 않는다.
+ * PING·HINT·LIVE·RESULT 는 최신 것만 의미가 있고 계속 다시 오므로 보관하지 않는다.
  */
 class HeldShow {
     private var screen: Pair<Long, ByteArray>? = null

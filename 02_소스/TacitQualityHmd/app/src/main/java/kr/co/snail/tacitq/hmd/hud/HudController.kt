@@ -3,9 +3,6 @@ package kr.co.snail.tacitq.hmd.hud
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.LinearLayout
 import android.widget.TextView
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
 import kr.co.snail.tacitq.hmd.protocol.Downlink
@@ -22,6 +19,8 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
 class HudController(
     private val b: ActivityMainBinding,
     private val sendUp: (ByteArray) -> Boolean,
+    /** 모바일이 교대를 마감함(H-01 IDLE) — ACK 를 보낸 뒤 부른다 */
+    private val onShiftClosed: () -> Unit = {},
     private val play: (Cue) -> Unit = {},
 ) {
     private val gate = ShowGate()
@@ -92,6 +91,7 @@ class HudController(
         val acked = sendUp(Wire.ack(w.seq, renderedAt))
         lastInfo = "seq=${w.seq} ${w.screen} ack=${if (acked) "보냄" else "못보냄"} ${renderedAt - now}ms"
         Log.i(TAG, "SHOW $lastInfo")
+        if (shiftClosed && w.screen == "H-01") main.post { onShiftClosed() }
     }
 
     /** ttl 만료(합격 1.5초 · 불합격 2초) → 마지막 조준 화면(카메라)으로 */
@@ -167,31 +167,12 @@ class HudController(
         b.lines.set(spec.lines.joinToString("\n"), Tone.STOP)
         drawLive()                                            // 큰 글자(LIVE > HINT > 기본값)·직전 검사 결과 칸 — 한 곳에서 정한다
         b.keys.text = spec.keys.joinToString("      ")
-
-        b.options.removeAllViews()
-        spec.options.forEach { label ->
-            b.options.addView(
-                TextView(b.root.context).apply {
-                    text = label
-                    gravity = Gravity.CENTER
-                    setTextColor(Tone.STOP.argb)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                    setBackgroundColor(0x33FFFFFF)
-                    setPadding(dp(18), dp(14), dp(18), dp(14))
-                },
-                LinearLayout.LayoutParams(dp(216), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(12); marginEnd = dp(12)
-                },
-            )
-        }
     }
 
     private fun TextView.set(text: String, tone: Tone) {
         this.text = text
         setTextColor(tone.argb)
     }
-
-    private fun dp(v: Int) = (v * b.root.resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAG = "TacitQ.Hud"

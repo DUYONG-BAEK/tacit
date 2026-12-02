@@ -18,7 +18,7 @@ import java.util.UUID
  *
  * HMD = GATT 서버(광고), 모바일 = 클라이언트.
  *  - [DOWN] 모바일 → HMD 쪽지(SHOW·PING·HINT·LIVE·RESULT). write / write-no-response(LIVE).
- *  - [UP]   HMD → 모바일 쪽지(ACK, 이후 HELLO·HEARTBEAT·GESTURE). notify.
+ *  - [UP]   HMD → 모바일 쪽지 ACK(notify) · HELLO(읽기).
  */
 object BleUuids {
     val SERVICE: UUID = UUID.fromString("9e7a1000-3c5b-4f0e-8d21-5a7c0d4e6b01")
@@ -39,8 +39,6 @@ data class ShowWire(
     val seq: Long,
     @SerialName("ttl_ms") val ttlMs: Long = 0,           // 0 = 자동 소거 안 함
     val vibrate: Int = 0,                                 // 모바일이 동시에 울리는 횟수 — HMD 는 쓰지 않음
-    @SerialName("gesture_window") val gestureWindow: String = "NONE",
-    @SerialName("window_id") val windowId: String? = null,
     val fields: Map<String, String> = emptyMap(),
 )
 
@@ -72,6 +70,13 @@ sealed interface Downlink {
 }
 
 object Wire {
+    /**
+     * 쪽지 규격 번호 — 모바일 `hmd/HmdProtocol.kt` VERSION 과 같아야 한다. 쪽지 종류·필드 이름·뜻을 바꾸면 양쪽을 함께 올린다
+     * (있으면 쓰고 없어도 되는 필드 추가는 올리지 않아도 된다). HELLO `proto` 로 폰에 알린다 — 번호가 없는 옛 앱은 1.
+     * 규격표: 설계서 3장 "BLE 쪽지 규격". 2 = 2026-12-02(SHOW 의 gesture_window·window_id 삭제, HELLO proto·app·hmd_name·hmd_id).
+     */
+    const val PROTOCOL = 2
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** 바이트 → 쪽지. 깨진 쪽지는 예외 대신 [Downlink.Unknown] 으로 돌려 수신 루프를 지킨다. */
@@ -98,13 +103,22 @@ object Wire {
     /** UP 특성 읽기 응답 — 모바일이 연결 직후 읽어 HMD 영상 주소를 자동으로 맞춘다(IP 수동 입력 제거). */
     /** [camera]: 카메라 상태 한 줄(정상 · 꺼짐 — 사유 · 시작 실패 — 사유) — 폰 통신 로그에 그대로 남는다 */
     /** [battery]: HMD 배터리 %, [charging]: 충전 중 — 폰 M-01·M-07 에 표시(폰이 30초마다 다시 읽는다) */
-    fun hello(videoUrl: String?, camera: String? = null, battery: Int? = null, charging: Boolean? = null): ByteArray =
+    /** [name]: HMD 블루투스 이름(HMD 설정에서 바꿀 수 있음), [id]: HMD 고유 값(ANDROID_ID) — 폰이 어느 HMD 에 붙었는지 보인다 */
+    /** [app]: HMD 앱 버전 "0.3.0(3)". `proto`([PROTOCOL])는 늘 넣는다 — 폰이 연결할 때마다 자기 규격 번호와 비교한다 */
+    fun hello(
+        videoUrl: String?, camera: String? = null, battery: Int? = null, charging: Boolean? = null,
+        name: String? = null, id: String? = null, app: String? = null,
+    ): ByteArray =
         kotlinx.serialization.json.buildJsonObject {
             put("type", JsonPrimitive("HELLO"))
+            put("proto", JsonPrimitive(PROTOCOL))
+            if (app != null) put("app", JsonPrimitive(app))
             put("video_url", JsonPrimitive(videoUrl))
             if (camera != null) put("camera", JsonPrimitive(camera))
             if (battery != null) put("battery", JsonPrimitive(battery))
             if (charging != null) put("charging", JsonPrimitive(charging))
+            if (name != null) put("hmd_name", JsonPrimitive(name))
+            if (id != null) put("hmd_id", JsonPrimitive(id))
         }.toString().encodeToByteArray()
 
     fun ack(seq: Long, renderedAt: Long): ByteArray =

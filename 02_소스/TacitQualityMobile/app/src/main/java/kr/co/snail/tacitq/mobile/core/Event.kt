@@ -45,15 +45,9 @@ sealed interface Event {
     data class HmdConnected(val info: DeviceInfo) : Event
     data class HmdHeartbeat(val battery: Int, val charging: Boolean = false) : Event // R19 — HELLO 배터리(30초마다)
     data class HmdLost(val gapMs: Long) : Event                                     // R16
-    data class Gesture(val kind: String, val repeats: Int, val windowId: String?) : Event // R09·R10
-    data class CursorPick(val optionId: String) : Event                            // R11
     data class ShowAck(val seq: Long) : Event
 
     // ── 현장 ─────────────────────────────────────────
     data class TrayDetected(val partId: String, val kind: String, val at: Long) : Event // R08
-    data class TimerFired(val key: String, val partId: String?) : Event            // R12·확정
-
-    // ── 설비 ─────────────────────────────────────────
-    data class StopApproved(val reason: String, val at: Long) : Event              // R14
-    data class ResumeApproved(val at: Long) : Event                                // R15
+    data class TimerFired(val key: String, val partId: String?) : Event            // R12
 }

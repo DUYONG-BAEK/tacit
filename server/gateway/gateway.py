@@ -25,8 +25,9 @@
 
 로그: 연결마다 ID(peer)를 만들어 모든 출력에 붙이고, /ws에 ?client=<ID>로 넘겨 A4 API 로그와 맞춘다.
 출력(print)과 같은 내용을 logs/<날짜>.jsonl에도 남긴다. 날짜가 바뀌면 새 파일에 쓰고, 지우지 않는다.
-decision이 OK인 inspect는 초당 10여 개라 한 줄씩 남기지 않고, 연결이 끝날 때 개수만
-relay_summary 한 줄로 남긴다.
+메시지 흐름(searching, NG·REVIEW inspect, product_end)과 5초 처리 통계는 A4 API가 모든 연결에 같은 항목으로 남긴다
+(ws_message·ws_stats·ws_close, 2026-12-02). 게이트웨이는 연결이 끝날 때 relay_summary(판정별 개수·앱에 못 보낸 수)와
+앱에 못 보낸 메시지(a4_undelivered)만 남긴다.
 영상 수신 통계(video_stats)는 STATS_S초마다와 연결이 끝날 때 한 줄 — 앱이 보낸 프레임이 어디서 빠지는지
 (네트워크 패킷 손실 · aiortc 조립·디코딩) 앱 통신 로그와 맞춰 본다 (2026-11-10: 앱 초당 12장 → A4 API 10.7장).
 """
@@ -271,7 +272,8 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
     """/ws 메시지를 데이터 채널로 그대로 전달한다. 채널이 없어도 계속 읽는다 —
     읽지 않으면 /ws 쪽 전송이 막혀 판정 세션이 멈춘다.
     summary: inspect 수, decision별 수, 데이터 채널이 닫혀 앱에 못 보낸 메시지 수 (forward가 연결 끝에 남긴다).
-    OK inspect는 파일 로그에 한 줄씩 남기지 않는다 — summary의 개수로만 남는다."""
+    메시지 흐름(searching, NG·REVIEW inspect, product_end)은 A4 API가 모든 연결에 ws_message로 남긴다 (2026-12-02 — 직접 연결과
+    같은 기록). 게이트웨이는 자기만 아는 것 — 데이터 채널이 닫혀 앱에 못 보낸 메시지(a4_undelivered)만 한 줄씩 남긴다."""
     async for text in ws:
         message = json.loads(text)
         ch = channel.result() if channel.done() else None
@@ -281,9 +283,8 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
         if message["state"] == "inspect":
             summary["inspect"] += 1
             summary[message["decision"]] += 1
-        if message["state"] != "inspect" or message["decision"] != "OK":
-            log_event(f"[a4 {peer}] {message}" + ("" if delivered else " (데이터 채널 닫힘 — 앱에 못 보냄)"),
-                      "a4_message", peer=peer, message=message, delivered=delivered)
+        if not delivered:
+            log_event(f"[a4 {peer}] {message} (데이터 채널 닫힘 — 앱에 못 보냄)", "a4_undelivered", peer=peer, message=message)
         if delivered:
             ch.send(json.dumps(message))
 

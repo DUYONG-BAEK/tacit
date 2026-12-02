@@ -17,15 +17,20 @@ import kotlin.concurrent.thread
  * 파트마다 `X-Seq`·`X-Captured-At`·`X-Key` 헤더. 폰 중계기(C2)가 그대로 엣지로 넘긴다.
  * **수신자마다 큐**를 둬서 프레임을 빠짐없이 순서대로 보낸다 — H.265 는 한 장만 빠져도 다음 키프레임까지 화면이 깨진다.
  * 수신자가 느려 큐가 차면 비우고 다음 키프레임부터 다시 보낸다. 새 수신자도 키프레임부터 받는다([onClientJoined]).
+ *
+ * JPEG 는 장마다 따로 풀리므로 빠짐없이 보낼 까닭이 없다 — 큐를 [JPEG_QUEUE]장으로 두고, 차면 가장 오래된 장을 버린다.
+ * (2026-12-02: 전에는 JPEG 도 90장 — 초당 8장이면 Wi-Fi 가 잠깐 막혔을 때 최대 약 11초 전 영상이 밀려 나갔다)
  */
 class MjpegServer(private val port: Int = 8080, val contentType: String = "image/jpeg") {
 
     private class Frame(val seq: Long, val capturedAt: Long, val data: ByteArray, val key: Boolean)
 
-    private class Client(val socket: Socket) {
-        val queue = ArrayBlockingQueue<Frame>(90)             // 30fps 기준 3초
+    private class Client(val socket: Socket, capacity: Int) {
+        val queue = ArrayBlockingQueue<Frame>(capacity)
         @Volatile var needKey = true
     }
+
+    private val jpeg = contentType == "image/jpeg"
 
     @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
@@ -35,7 +40,7 @@ class MjpegServer(private val port: Int = 8080, val contentType: String = "image
     /** 새 수신자가 붙었을 때 — HEVC 면 인코더에 키프레임을 요청한다. */
     var onClientJoined: () -> Unit = {}
 
-    /** 지금 접속한 뷰어 수 — 화면 표시용. */
+    /** 지금 접속한 뷰어 수 — 화면 표시용, 0 이면 MainActivity 가 JPEG 를 만들지 않는다. */
     val viewerCount: Int get() = clients.size
 
     @Synchronized
@@ -44,8 +49,13 @@ class MjpegServer(private val port: Int = 8080, val contentType: String = "image
         for (c in clients) {
             if (c.needKey && !key) continue
             c.needKey = false
-            if (!c.queue.offer(f)) {                          // 수신자가 너무 느림 — 비우고 다음 키프레임부터
-                c.queue.clear()
+            if (!c.queue.offer(f)) {
+                if (jpeg) {                                   // JPEG — 가장 오래된 장을 버리고 최신 장을 넣는다
+                    c.queue.poll()
+                    c.queue.offer(f)
+                    continue
+                }
+                c.queue.clear()                               // H.265 — 수신자가 너무 느림, 비우고 다음 키프레임부터
                 c.needKey = true
                 Log.w(TAG, "수신자 지연 — 큐 비우고 다음 키프레임부터")
             }
@@ -60,7 +70,7 @@ class MjpegServer(private val port: Int = 8080, val contentType: String = "image
                 serverSocket = ServerSocket(port)
                 Log.i(TAG, "프레임 서버 시작 :$port ($contentType)")
                 while (running) {
-                    val c = Client(serverSocket!!.accept())
+                    val c = Client(serverSocket!!.accept(), if (jpeg) JPEG_QUEUE else HEVC_QUEUE)
                     clients.add(c)
                     onClientJoined()
                     thread(name = "frame-client") { serve(c) }
@@ -112,5 +122,9 @@ class MjpegServer(private val port: Int = 8080, val contentType: String = "image
     companion object {
         private const val TAG = "TacitQ.Hmd.Stream"
         private const val BOUNDARY = "tacitqframe"
+        /** JPEG — 보내는 중인 장 다음에 기다리는 장 하나 */
+        private const val JPEG_QUEUE = 2
+        /** H.265 — 30fps 기준 3초 */
+        private const val HEVC_QUEUE = 90
     }
 }

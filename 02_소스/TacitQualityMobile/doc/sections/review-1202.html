@@ -1,0 +1,58 @@
+<div class="section-head">
+  <h3>HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 안 쓰는 흐름 삭제</h3>
+  <span class="date-badge">2026-12-02</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>HMD·모바일 앱을 검토해 고칠 것을 골랐다. 전제 정정: <strong>폰은 작업자 옆 거치대(삼각대 등)에 두고 핸즈프리로 쓰다가 필요할 때 버튼을 누른다</strong>
+(작업자 주머니에 넣지 않는다 — 개요·V-M02/03·코드 주석의 "주머니" 문구를 고쳤다). 서버 코드는 바꾸지 않았다.</p>
+
+<h4>1. 고친 것</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th><th style="width:24%">파일</th></tr>
+  <tr><td>HMD 송출 절약</td><td>폰(뷰어)이 없으면 JPEG 를 만들지 않는다. 폰이 교대를 마감하면(H-01 IDLE) HMD 화면이 뒤로 가 카메라를 끈다 —
+      마감 뒤 PING 으로 다시 불리지 않고, 다음 BLE 연결 때 앞으로 나온다(이때 카메라를 새로 묶으므로 카메라 연결 실패도 폰 검사 중지 → 시작으로 풀린다)</td>
+      <td>HMD MainActivity · HudController · LinkService</td></tr>
+  <tr><td>HMD 송출 큐</td><td>JPEG 큐 90장 → 2장, 차면 가장 오래된 장을 버린다. 초당 8장이면 Wi-Fi 가 잠깐 막힌 뒤 최대 약 11초 전 영상이 밀려 나갔다. H.265 는 그대로(90장)</td>
+      <td>HMD MjpegServer</td></tr>
+  <tr><td>HMD 블루투스</td><td>블루투스가 꺼진 채 대기 서비스가 켜지면(또는 광고 실패) 다시 시작하지 않아 HMD 재부팅·강제 중지 전까지 폰이 찾지 못했다 →
+      블루투스 켜짐을 받아 다시 광고하고, 앱 실행 때도 꺼진 상태면 다시 시작한다</td><td>HMD LinkService</td></tr>
+  <tr><td>교대 이어 가기</td><td>앱 프로세스가 죽었다가 서비스가 다시 뜨면(START_STICKY, intent 없음) 마감하지 않은 교대를 이어 간다(<code>DevSettings.shiftActive</code>).
+      교대가 없으면 바로 끝낸다 — 전에는 CPU·Wi-Fi 잠금만 쥔 채 "검사 대기 중"으로 남았다. 폰 재부팅·"강제 중지" 뒤에는 이어 가지 않는다</td>
+      <td>모바일 InspectionService · DevSettings</td></tr>
+  <tr><td>어느 HMD 에 붙었나</td><td>HMD 를 기억하지 않는다(HMD 1대 + 폰 1대면 설정 없이 쓴다). 첫 HMD 를 본 뒤 1초 더 스캔해 신호가 가장 센 HMD 에 연결,
+      여러 대면 통신 로그에 모두 남긴다. HELLO 에 <code>hmd_name</code>(블루투스 이름) · <code>hmd_id</code>(ANDROID_ID) 추가 →
+      M-01 · M-07 "연결된 HMD"(이름(BLE 주소) · ID 끝 6자리)</td><td>모바일 GattBleLink · HmdHello · M-01 · M-07, HMD Wire · LinkService</td></tr>
+  <tr><td>폰 변환</td><td>JPEG 풀기에 그림 버퍼 재사용(<code>inBitmap</code>). 통신 로그 5초 요약에 "폰 변환 평균"</td><td>모바일 AiEdgeLink</td></tr>
+  <tr><td>구간 지연</td><td>통신 로그 5초 요약에 "폰 수신 → 판정 도착"(폰 시계) · "HMD 촬영 → 폰 수신"(두 기기 시계 차 포함).
+      폰이 넣은 k번째 장 = 서버 inspect <code>seq</code> k 로 맞춘다 — WebRTC 가 장을 버리면 버린 장마다 약 125ms 크게 나온다. 판정 도착 → HMD 표시(BLE)는 들어 있지 않다</td>
+      <td>모바일 LatencyMeter · AiEdgeLink</td></tr>
+  <tr><td>제스처 안내</td><td>H-09 수동 판정의 "끄덕임 = 합격 · 가로젓기 = 불합격" 안내를 지우고 "폰 연결이 돌아오면 자동으로 이어집니다"</td><td>HMD hud/Screens</td></tr>
+</table>
+
+<h4>2. 안 쓰는 흐름 삭제</h4>
+<p>아무 데서도 일어나지 않는 흐름을 지웠다 — 고개 동작 입력이 HMD 에 없고, 라인 정지 요청·승인을 만드는 곳이 없었다.</p>
+<table class="col-table">
+  <tr><th style="width:22%">지운 것</th><th>내용</th></tr>
+  <tr><td>제스처 (R09·R10·R11)</td><td>상태 기계 끄덕임·가로젓기·헤드 커서 이의, 확정 유예 타이머(<code>commit:</code>), 제스처 창(<code>openWindowId</code>),
+      이벤트 <code>Gesture</code>·<code>CursorPick</code>, 기록 <code>reviewDecided</code>·<code>objection</code>, <code>Profile.commitGraceMs</code></td></tr>
+  <tr><td>라인 정지 (R14·R15)</td><td>이벤트 <code>StopApproved</code>·<code>ResumeApproved</code>, <code>Mode.LINE_STOPPED</code>, 알림 문구 "라인 정지 중"</td></tr>
+  <tr><td>HMD 화면 H-04~H-08</td><td>확인 요청·카운트다운(H-04) · 이의 사유(H-05) · 연속 불량(H-06) · 라인 정지(H-07) · 회수(H-08) — 폰 화면 쪽지와 HMD 그리기 모두.
+      HMD 선택지 칸(<code>options</code>)도 이 화면들만 써서 지웠다. 이 번호가 오면 HMD 는 "알 수 없는 화면"으로 그린다.
+      회수(H-08)와 이의(H-05)에만 쓰던 <code>Profile.lateMs</code> · <code>PartPhase.OBJECTED·RECOVERED</code></td></tr>
+  <tr><td>SHOW 쪽지 필드</td><td><code>gesture_window</code> · <code>window_id</code> 삭제. HMD 는 모르는 필드를 무시하고 두 필드 모두 기본값이 있어
+      옛 폰 ↔ 새 HMD, 새 폰 ↔ 옛 HMD 모두 그대로 동작한다</td></tr>
+</table>
+<div class="note-box"><strong>남긴 것:</strong> 트레이 투입 확인(R08) · 확인 시간 초과(R12) · 판정 화면 H-02·H-03 · 면 회전 화면 H-1b — 지금 흐름에서는 쓰지 않지만 이번 범위가 아니다.
+검사 기록의 입력 방식 코드(<code>GESTURE</code> · <code>HEAD_CURSOR</code>)와 M-06 제스처 지표는 저장 데이터 형식이라 그대로 둔다.</div>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM 단위 시험 — HMD 32건 · 모바일 75건 통과(<code>LatencyMeterTest</code> 4건 · HELLO 이름·고유 값 · 고개 동작 안내 없음 · 지운 화면은 "알 수 없는 화면" 추가).
+      작성 환경에 Android SDK 가 없어 Android Studio 밖에서 kotlinc 로 돌렸다. Room 이 필요한 <code>LocalStoreTest</code> 는 돌리지 못했다</li>
+  <li class="done">타입 검사 — 안드로이드 프레임워크 jar(Robolectric android-all) + WebRTC 로 모바일 ai·core·hmd·relay·service, HMD LinkService·HudController·MjpegServer 오류 없음(AndroidX 는 대역)</li>
+  <li>안드로이드 빌드 — HMD MainActivity · 레이아웃(<code>options</code> 삭제), 모바일 M-01 · M-07 은 Android Studio 에서 확인</li>
+  <li>실기기: 폰 앱 프로세스 죽이기(<code>adb shell am kill</code>) 뒤 교대가 이어지는지(삼성 · Android 12+ 백그라운드 제한) ·
+      교대 마감 때 HMD 가 홈으로 가고 다음 시작 때 카메라가 켜지는지 · HMD 블루투스를 끈 채 재부팅 → 블루투스 켜기 → 폰이 찾는지 ·
+      통신 로그 "폰 변환 평균" · "지연(…)" 값</li>
+</ul>

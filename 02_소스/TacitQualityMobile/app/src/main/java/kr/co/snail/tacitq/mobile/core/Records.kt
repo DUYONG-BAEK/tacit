@@ -58,25 +58,6 @@ object Records {
         at = p.judgedAt ?: 0,
         aiScore = p.confidence,
     )
-
-    /** R09 — REVIEW 를 제스처로 판정 확정 */
-    fun reviewDecided(p: Part) = InspectionRecord(
-        partId = p.id,
-        aiVerdict = p.verdict?.code,
-        workerAction = WorkerAct.REVIEW_DECIDED.code,
-        confirmTrigger = ConfirmTrigger.REVIEW.code,
-        inputMethod = InputMethod.GESTURE.code,
-        at = p.judgedAt ?: 0,
-    )
-
-    /** R11 — 이의 제기. 사유는 A-03 명장 리뷰 큐로 간다("이의가 자산이다"). */
-    fun objection(partId: String, optionId: String) = InspectionRecord(
-        partId = partId,
-        aiVerdict = null,
-        workerAction = WorkerAct.OBJECTED.code,
-        inputMethod = InputMethod.HEAD_CURSOR.code,
-        objectionReason = optionId,
-    )
 }
 
 /**

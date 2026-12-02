@@ -51,6 +51,9 @@ class AiResultsApi(
 
     fun storage(): Reply = get("/storage")
 
+    /** 서버 프로그램 이름 확인용 — info.title 로 게이트웨이(:8080)·판정 서버(:8000)를 가른다([VideoTransport.server]) */
+    fun openApi(): Reply = get("/openapi.json")
+
     fun result(resultId: String): Reply = get("/results/$resultId")
 
     /** 오버레이 JPEG — [path] 는 서버가 준 overlay_url(예: /results/{id}/overlay) */

@@ -43,12 +43,14 @@ import kr.co.snail.tacitq.mobile.ai.FeedbackMode
 import kr.co.snail.tacitq.mobile.ai.DefectCrop
 import kr.co.snail.tacitq.mobile.ai.LiveMark
 import kr.co.snail.tacitq.mobile.core.Profile
+import kr.co.snail.tacitq.mobile.hmd.HmdProtocol
 import kr.co.snail.tacitq.mobile.hmd.HudMirror
 import kr.co.snail.tacitq.mobile.hmd.LiveWire
 import kr.co.snail.tacitq.mobile.relay.DevSettings
 import kr.co.snail.tacitq.mobile.service.InspectionService
 import kr.co.snail.tacitq.mobile.ui.components.Field
 import kr.co.snail.tacitq.mobile.ui.components.NoteBox
+import kr.co.snail.tacitq.mobile.ui.components.PrimaryButton
 import kr.co.snail.tacitq.mobile.ui.components.SectionTitle
 import kr.co.snail.tacitq.mobile.ui.theme.T
 import kr.co.snail.tacitq.mobile.vm.AppViewModel
@@ -58,7 +60,7 @@ import kr.co.snail.tacitq.mobile.vm.AppViewModel
  * 똑같이 그려(HudMirror) HMD 를 쓴 작업자가 보는 화면을 폰에서 그대로 본다.
  *
  * HMD 에 따로 붙지 않고 서비스가 이미 받는 프레임 중 마지막 1장([InspectionService.liveFrame])만 쓴다.
- * 화면이 보일 때만, 초당 최대 10장만 그림으로 바꾼다 — 주머니 속(화면 꺼짐)에서는 비용 없음.
+ * 화면이 보일 때만, 초당 최대 10장만 그림으로 바꾼다 — 화면이 꺼져 있거나 다른 메뉴에 있으면 비용 없음.
  */
 @OptIn(FlowPreview::class)
 @Composable
@@ -67,6 +69,7 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
     val hmdInfo by InspectionService.hmdInfo.collectAsStateWithLifecycle()
+    val hmdPeer by InspectionService.hmdPeer.collectAsStateWithLifecycle()
     val status by InspectionService.relayStatus.collectAsStateWithLifecycle()
     val liveMark by InspectionService.liveMark.collectAsStateWithLifecycle()
     val lastDefectId by InspectionService.lastDefectId.collectAsStateWithLifecycle()
@@ -156,7 +159,23 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
             Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
             Field("HMD 화면(BLE)", hmdBle, modifier = Modifier.weight(1f))
         }
-        Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null)
+        Row {
+            Field("연결된 HMD", hmdPeerText(hmdPeer, hmdInfo), modifier = Modifier.weight(1f))
+            Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null, modifier = Modifier.weight(1f))
+        }
+        Field("쪽지 규격", HmdProtocol.text(hmdInfo), accent = if (hmdInfo?.let { HmdProtocol.mismatch(it) } != null) T.Red else null)
+        // HMD 표시 점검 — 견본 쪽지를 HMD 에 보내 안내 글자·가운데 결함 원·직전 결과 칸·예외 띠가 보이는지 본다(위 따라 그리기와 비교)
+        val checking by InspectionService.displayCheckRunning.collectAsStateWithLifecycle()
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton(
+            text = if (checking) "HMD 표시 점검 중…" else "HMD 표시 점검",
+            color = T.Teal, enabled = !checking && hmdBle == "HMD 연결됨",
+        ) { InspectionService.checkHmdDisplay(ctx) }
+        Text(
+            "제품을 내려놓고 누르세요. 약 7초 동안 안내 글자 → 가운데 결함 원 → 직전 결과 칸 → 예외 띠를 차례로 띄웁니다. " +
+                "결과 칸의 '점검'은 첫 검사 결과로 바뀝니다.",
+            fontSize = 11.sp, color = T.Muted, modifier = Modifier.padding(top = 4.dp),
+        )
         Row {
             Field("엣지", if (s?.edgeConnected == true) "연결" else "끊김", accent = if (s?.edgeConnected == true) null else T.Red, modifier = Modifier.weight(1f))
             Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-", modifier = Modifier.weight(1f))

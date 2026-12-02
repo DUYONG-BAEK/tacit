@@ -21,26 +21,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kr.co.snail.tacitq.mobile.log.CommLog
 import kr.co.snail.tacitq.mobile.log.CommLog.Ch.HMD
 import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
-import kotlin.coroutines.resume
 
 /**
  * C1 BLE 가는 선 — 폰(GATT 클라이언트) → HMD(GATT 서버) 화면 지시. [BleLink] 실물.
  *
  * HMD 앱 `protocol/Wire.kt` 의 UUID 와 **같아야** 한다:
- *  - SERVICE 로 스캔 → 처음 보이는 HMD 에 연결 → MTU 512 → UP notify 켜기 → 준비 완료
+ *  - SERVICE 로 스캔 → 첫 HMD 가 보이면 [SETTLE_MS] 더 보고 신호가 가장 센(가까운) HMD 에 연결 → MTU 512 → UP notify 켜기 → 준비 완료
+ *    HMD 를 기억해 두지 않는다 — HMD 1대와 폰 1대만 있으면 설정 없이 쓴다. 어느 HMD 에 붙었는지는 [peer]·통신 로그로 보인다.
  *  - [write] = DOWN 특성 write(응답 있음). GATT 는 동시 쓰기가 안 되므로 한 번에 하나씩.
  *  - UP notify 의 ACK → [onAck] (HmdRenderer 가 200ms 기다리는 그것)
  *  - 1초마다 PING — HMD 가 폰 끊김 3초를 감지해 H-09 를 스스로 띄운다(R16)
@@ -60,7 +55,6 @@ class GattBleLink(
 ) : BleLink {
 
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-    private val json = Json { ignoreUnknownKeys = true }
     private val writeLock = Mutex()
 
     @Volatile private var gatt: BluetoothGatt? = null
@@ -77,9 +71,19 @@ class GattBleLink(
     private var lastHelloUrl: String? = null           // 통신 로그 — HELLO 는 영상이 끊길 때마다 다시 읽으므로 바뀔 때만
     private var lastHelloCamera: String? = null
     private var lastHelloBattery: String? = null
+    private var lastHelloId: String? = null
+
+    /** 스캔에서 본 HMD 한 대 — [name] 은 HMD 가 광고(스캔 응답)에 싣는 블루투스 이름 */
+    private class Found(val device: BluetoothDevice, val rssi: Int, val name: String?) {
+        override fun toString() = "${name ?: "이름 없음"}(${device.address}) ${rssi}dBm"
+    }
 
     private val _state = MutableStateFlow("BLE 준비")
     val state: StateFlow<String> = _state
+
+    /** 지금 붙은(또는 붙는 중인) HMD — "이름(BLE 주소)". 끊기면 null */
+    private val _peer = MutableStateFlow<String?>(null)
+    val peer: StateFlow<String?> = _peer
 
     /** 취소될 때까지: 찾기 → 연결 → PING. 끊기면 5초 뒤 다시. */
     suspend fun run() {
@@ -90,8 +94,8 @@ class GattBleLink(
                         state("폰 블루투스 꺼짐", warn = true)
                     } else {
                         _state.value = "HMD 찾는 중"
-                        val device = scanOnce(SCAN_MS)
-                        if (device != null) connect(device)
+                        val found = scanOnce(SCAN_MS)
+                        if (found != null) connect(found)
                         else state("HMD 못 찾음(${SCAN_MS / 1000}초 스캔) — HMD 앱·블루투스 확인, 5초 뒤 재시도", warn = true)
                     }
                     delay(RECONNECT_MS)
@@ -99,7 +103,7 @@ class GattBleLink(
                 }
                 if (ready) {
                     if (needHello || System.currentTimeMillis() - lastHelloAt >= HELLO_MS) readHello()
-                    val ok = runCatching { write("""{"cmd":"PING","seq":${++pingSeq}}""".toByteArray()) }
+                    val ok = runCatching { write(PingWire.encode(++pingSeq)) }
                         .onFailure { if (!pingFailing) CommLog.w(HMD, TAG, "PING 쓰기 실패: ${it.message}") }.isSuccess
                     if (ok && pingFailing) CommLog.i(HMD, TAG, "PING 쓰기 다시 성공")
                     pingFailing = !ok
@@ -183,6 +187,9 @@ class GattBleLink(
             }
             lastHelloCamera = cam
         }
+        // 어느 HMD 인지 — 이름·고유 값이 바뀔 때만 남긴다
+        if (h.id != null && h.id != lastHelloId) CommLog.i(HMD, TAG, "HMD 이름 ${h.name ?: "-"} · 고유 값 ${h.id} · 앱 ${h.app ?: "-"} · 쪽지 규격 ${h.proto ?: 1}")
+        lastHelloId = h.id
         // HMD 배터리 — 처음 · 10% 단위가 바뀔 때 · 충전 여부가 바뀔 때만 남긴다
         h.battery?.let { b ->
             val key = "${b / 10}:${h.charging}"
@@ -195,33 +202,45 @@ class GattBleLink(
         onHello(h)
     }
 
-    private suspend fun scanOnce(timeoutMs: Long): BluetoothDevice? {
+    /**
+     * 첫 HMD 가 보이면 [SETTLE_MS] 더 스캔해 근처의 다른 HMD 도 모은 뒤 신호가 가장 센 것을 고른다.
+     * 여러 대가 보이면 통신 로그에 모두 남긴다(옆 스테이션 HMD 에 붙는 것을 알아채도록).
+     */
+    private suspend fun scanOnce(timeoutMs: Long): Found? {
         val scanner = adapter?.bluetoothLeScanner ?: return null
-        return withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine { cont ->
-                val cb = object : ScanCallback() {
-                    override fun onScanResult(callbackType: Int, result: ScanResult) {
-                        runCatching { scanner.stopScan(this) }
-                        if (cont.isActive) cont.resume(result.device)
-                    }
-                    override fun onScanFailed(errorCode: Int) {
-                        CommLog.w(HMD, TAG, "스캔 실패 code=$errorCode")
-                        if (cont.isActive) cont.resume(null)
-                    }
-                }
-                val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
-                val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-                scanner.startScan(listOf(filter), settings, cb)
-                cont.invokeOnCancellation { runCatching { scanner.stopScan(cb) } }
+        val found = LinkedHashMap<String, Found>()              // BLE 주소 → 마지막으로 본 결과
+        val first = CompletableDeferred<Unit>()
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                synchronized(found) { found[result.device.address] = Found(result.device, result.rssi, result.scanRecord?.deviceName) }
+                first.complete(Unit)
+            }
+            override fun onScanFailed(errorCode: Int) {
+                CommLog.w(HMD, TAG, "스캔 실패 code=$errorCode")
+                first.complete(Unit)
             }
         }
+        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner.startScan(listOf(filter), settings, cb)
+        try {
+            if (withTimeoutOrNull(timeoutMs) { first.await() } == null) return null
+            delay(SETTLE_MS)
+        } finally {
+            runCatching { scanner.stopScan(cb) }
+        }
+        val all = synchronized(found) { found.values.toList() }
+        val best = all.maxByOrNull { it.rssi } ?: return null
+        if (all.size > 1) CommLog.w(HMD, TAG, "HMD ${all.size}대 발견 — 신호가 가장 센 $best 에 연결 · 전체: ${all.joinToString(" · ")}")
+        return best
     }
 
-    private fun connect(device: BluetoothDevice) {
-        CommLog.i(HMD, TAG, "HMD 발견 ${device.address} — 연결")
+    private fun connect(found: Found) {
+        CommLog.i(HMD, TAG, "HMD 발견 $found — 연결")
         _state.value = "HMD 연결 중"
+        _peer.value = "${found.name ?: "이름 없음"}(${found.device.address})"
         connectStartedAt = System.currentTimeMillis()
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        gatt = found.device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
     /** ACK 가 안 오는 등 연결이 이상할 때 — 끊고 처음(스캔)부터 다시 붙는다. */
@@ -236,6 +255,8 @@ class GattBleLink(
         down = null
         up = null
         needHello = true
+        _peer.value = null
+        lastHelloId = null
         pendingRead?.complete(null)
         gatt?.let { runCatching { it.disconnect(); it.close() } }
         gatt = null
@@ -319,14 +340,9 @@ class GattBleLink(
             onUp(ch.value ?: ByteArray(0))
     }
 
-    /** HMD → 폰 쪽지. 지금은 ACK 만 쓴다(HELLO·HEARTBEAT·GESTURE 는 3단계). */
+    /** HMD → 폰 쪽지. 지금은 ACK 만 쓴다(HELLO 는 UP 특성 읽기로 받는다). */
     private fun onUp(bytes: ByteArray) {
-        runCatching {
-            val o = json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            if (o["type"]?.jsonPrimitive?.content == "ACK") {
-                o["seq"]?.jsonPrimitive?.longOrNull?.let(onAck)
-            }
-        }.onFailure { CommLog.w(HMD, TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
+        runCatching { AckWire.seq(bytes)?.let(onAck) }.onFailure { CommLog.w(HMD, TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
     }
 
     companion object {
@@ -338,6 +354,8 @@ class GattBleLink(
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val MTU = 512
         private const val SCAN_MS = 10_000L
+        /** 첫 HMD 를 본 뒤 다른 HMD 가 더 있는지 보는 시간 */
+        private const val SETTLE_MS = 1_000L
         private const val RECONNECT_MS = 5_000L
         private const val PING_MS = 1_000L
         private const val WRITE_TIMEOUT_MS = 1_000L

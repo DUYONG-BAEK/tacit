@@ -1,9 +1,6 @@
 package kr.co.snail.tacitq.hmd.hud
 
 import kr.co.snail.tacitq.hmd.protocol.ShowWire
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** 글자 색 — 08_HMD_프로토타입 팔레트. 색만으로 뜻을 전하지 않도록 문구에 기호(✓ ✕ ? ⚠)를 함께 쓴다. */
@@ -16,7 +13,7 @@ enum class Tone(val argb: Int) {
 }
 
 /**
- * HUD 틀 한 장 — 모든 화면이 같은 뼈대(상단줄 · 큰 글씨 · 본문 · 선택지 · 키 안내)를 쓴다.
+ * HUD 틀 한 장 — 모든 화면이 같은 뼈대(상단줄 · 큰 글씨 · 본문 · 키 안내)를 쓴다.
  * [bg] 가 투명이면 아래의 카메라 미리보기가 비친다(H-01 조준).
  */
 data class HudSpec(
@@ -29,13 +26,14 @@ data class HudSpec(
     val big: String = "",
     val bigTone: Tone = Tone.STOP,
     val lines: List<String> = emptyList(),
-    val options: List<String> = emptyList(),
     val keys: List<String> = emptyList(),
 )
 
 /**
  * SHOW 쪽지 → HUD 틀. 화면 번호별 문구·색은 08_HMD_프로토타입과 구조설계서 §3 화면별 fields 명세를 따른다.
  * 모바일이 아직 안 보내는 필드는 비어 있으면 그 줄을 생략한다.
+ * 2026-12-02: 제스처·라인 정지 흐름과 함께 H-04~H-08(확인 요청·카운트다운·이의·연속 불량·라인 정지·회수) 화면을 지웠다.
+ * 그 번호가 오면 "알 수 없는 화면"으로 그린다.
  */
 object Screens {
 
@@ -44,8 +42,6 @@ object Screens {
     private val BG_PASS = 0xFF0A1A13.toInt()
     private val BG_BAD = 0xFF1D0C0B.toInt()
     private val BG_WARN = 0xFF1F1508.toInt()
-    private val BG_CURSOR = 0xFF05070A.toInt()
-    private val BG_STOP = 0xFF101620.toInt()
 
     fun from(show: ShowWire): HudSpec {
         val f = show.fields
@@ -54,11 +50,6 @@ object Screens {
             "H-1b" -> rotate(f)
             "H-02" -> pass(f)
             "H-03" -> fail(f)
-            "H-04" -> if (f["countdown"] != null) countdown(f) else review(f)
-            "H-05" -> objection(f)
-            "H-06" -> alert(f)
-            "H-07" -> stopped(f)
-            "H-08" -> recover(f)
             "H-09" -> manual(f["reason"])
             else -> HudSpec(show.screen, BG_AIM, big = "알 수 없는 화면 ${show.screen}", bigTone = Tone.WARN)
         }
@@ -86,7 +77,8 @@ object Screens {
         big = "수동 판정", bigTone = Tone.BAD,
         // TODO(3단계): 로컬 링버퍼 녹화가 붙으면 "HMD 로컬 녹화 계속" 줄 추가
         lines = listOf("사유 : ${reason ?: "모바일 중계 끊김"}", "복구 시 소급 판정됩니다"),
-        keys = listOf("↕ 끄덕임 = 합격", "↔ 가로젓기 = 불합격"),
+        // 2026-12-02: "↕ 끄덕임 = 합격 · ↔ 가로젓기 = 불합격" 안내 삭제 — HMD 에 고개 동작 입력이 없다(GESTURE 는 3단계)
+        keys = listOf("폰 연결이 돌아오면 자동으로 이어집니다"),
     )
 
     /**
@@ -113,7 +105,7 @@ object Screens {
         topRight = f["view_total"]?.let { "$it/$it 완료" }.orEmpty(), topRightTone = Tone.OK,
         big = "✓ 합격", bigTone = Tone.OK,
         lines = listOfNotNull(f["confidence"]?.let { "신뢰도 ${pct(it)}" }, "양품 트레이에 넣으세요"),
-        keys = listOf(f["action_text"] ?: "↔ 가로젓기 = 이의"),
+        keys = listOf(f["action_text"] ?: "버튼을 누르면 카메라로"),
     )
 
     private fun fail(f: Map<String, String>) = HudSpec(
@@ -124,76 +116,6 @@ object Screens {
         bigTone = Tone.BAD,
         lines = listOfNotNull(f["evidence"]?.ifBlank { null }),
         keys = listOf(f["action_text"] ?: "▣ 불량 트레이 투입 = 확인"),
-    )
-
-    private fun review(f: Map<String, String>) = HudSpec(
-        screen = "H-04", bg = BG_WARN,
-        topLeft = f["part_id"].orEmpty(),
-        topRight = "판정 유보", topRightTone = Tone.WARN,
-        big = "? 확인 요청", bigTone = Tone.WARN,
-        lines = listOfNotNull(
-            f["confidence"]?.let { "결함 후보 · 신뢰도 ${pct(it)}" },
-            f["agree_rate"]?.let { "검출 일치율 ${pct(it)}" },
-        ),
-        keys = listOf("↕ 끄덕임 = 합격", "↔ 가로젓기 = 불합격"),
-    )
-
-    /** H-04 카운트다운 — 제스처 확정 전 1초 유예(R09) */
-    private fun countdown(f: Map<String, String>) = HudSpec(
-        screen = "H-04", bg = BG_WARN,
-        topLeft = f["part_id"].orEmpty(),
-        topRight = "${f["countdown"]}초", topRightTone = Tone.WARN,
-        big = "${f["decision"] ?: ""} 확정 중…",
-        bigTone = if (f["decision"] == "불합격") Tone.BAD else Tone.OK,
-        lines = listOf("취소하려면 반대 제스처"),
-    )
-
-    private fun objection(f: Map<String, String>) = HudSpec(
-        screen = "H-05", bg = BG_CURSOR,
-        topLeft = "이의 사유 — 응시해서 선택",
-        options = listOfNotNull(f["option_1"], f["option_2"]).map(::option),
-        keys = listOf("응시 1.5초 · 세부 사유는 수거 때"),
-    )
-
-    private fun alert(f: Map<String, String>): HudSpec {
-        val defect = defect(f["defect_type"].orEmpty())
-        return HudSpec(
-            screen = "H-06", bg = BG_WARN,
-            topLeft = "⚠ 연속 불량", topLeftTone = Tone.WARN,
-            big = f["streak"]?.let { "$defect ${it}연속" } ?: "$defect 반복", bigTone = Tone.WARN,
-            lines = listOfNotNull(
-                f["window_size"]?.let { "최근 ${it}건 중 ${f["window_hit"] ?: "?"}건" },
-                f["location_hint"],
-                "설비 점검 권고 — 소거되지 않습니다",
-            ),
-            options = listOf("정지 요청", "계속"),
-        )
-    }
-
-    private fun stopped(f: Map<String, String>) = HudSpec(
-        screen = "H-07", bg = BG_STOP,
-        topLeft = "■ 라인 정지", topLeftTone = Tone.STOP,
-        topRight = f["elapsed_sec"]?.toLongOrNull()?.let { "경과 %02d분".format(it / 60) }.orEmpty(),
-        big = "조치 중", bigTone = Tone.STOP,
-        lines = listOfNotNull(
-            f["reason"],
-            f["stopped_at"]?.toLongOrNull()?.let { at ->
-                listOfNotNull("${hhmm(at)} 정지", f["responder"]).joinToString(" · ")
-            },
-            "재개는 반장 승인 후 자동 해제",
-        ),
-    )
-
-    private fun recover(f: Map<String, String>) = HudSpec(
-        screen = "H-08", bg = BG_WARN,
-        topLeft = "↩ 회수 필요", topLeftTone = Tone.WARN,
-        topRight = f["part_id"].orEmpty(),
-        big = "양품 트레이에서 꺼내 주세요", bigTone = Tone.WARN,
-        lines = listOf(
-            "불합격 판정" + (f["delay_ms"]?.toLongOrNull()?.let { " · 결과 지연 %.1f초".format(it / 1000.0) } ?: "") +
-                " — 이미 투입됨",
-        ),
-        keys = listOf("↕ 끄덕임 = 회수 완료"),
     )
 
     /** "0.982" 또는 "98.2" → "98.2%" */
@@ -207,16 +129,4 @@ object Screens {
         "CRITICAL" -> "Critical"; "MAJOR" -> "Major"; "MINOR" -> "Minor"; else -> s
     }
 
-    private fun defect(code: String) = when (code) {
-        "DENT" -> "찍힘"; "CRACK" -> "균열"; "SCRATCH" -> "긁힘"; else -> code
-    }
-
-    private fun option(code: String) = when (code) {
-        "AI_FALSE_POSITIVE" -> "과검출 / 결함 아님"
-        "AI_FALSE_NEGATIVE" -> "미검출 / 더 있음"
-        else -> code
-    }
-
-    private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
-    private fun hhmm(epochMs: Long) = HHMM.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
 }

@@ -17,11 +17,21 @@ class HmdHelloTest {
         assertFalse(h!!.batteryLow)
     }
 
+    @Test fun `HMD 이름과 고유 값을 읽는다`() {
+        val h = HmdHello.parse(
+            """{"type":"HELLO","video_url":null,"hmd_name":"HMD-1","hmd_id":"a1b2c3d4e5f60718"}""".encodeToByteArray(),
+        )!!
+        assertEquals("HMD-1", h.name)
+        assertEquals("a1b2c3d4e5f60718", h.id)
+    }
+
     @Test fun `옛 HMD 앱 HELLO 는 배터리가 없다`() {
         val h = HmdHello.parse("""{"type":"HELLO","video_url":null}""".encodeToByteArray())!!
         assertNull(h.videoUrl)
         assertNull(h.battery)
         assertFalse(h.batteryLow)
+        assertNull(h.name)
+        assertNull(h.id)
     }
 
     @Test fun `빈 값 깨진 쪽지 HELLO 아닌 쪽지는 null`() {
