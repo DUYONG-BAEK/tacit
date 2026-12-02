@@ -59,9 +59,10 @@ class MainActivity : AppCompatActivity() {
      * 2026-11-10: 1920×1440 → 1440×1080 (4:3 1080p, 서버 권장 1080p 이상 유지) — 품질 80·초당 10장과 함께 HMD 영상량을
      * 약 27Mbps → 약 8Mbps(추정)로 줄인다. 같은 Wi-Fi 에서 1920×1440 품질 90 초당 12장일 때 폰 → 서버 패킷 손실 27% 실측.
      * 2026-11-16: 사용자 요청으로 기본 1440×1080 → 960×720 (4:3 720p, 화각 그대로).
-     * adb: am start ... --es res 1080 → 1440×1080
+     * 2026-12-02: 사용자 요청으로 기본 960×720 → 1440×1080 (4:3 1080p), 송출 초당 10 → 8장([MJPEG_FPS]).
+     * adb: am start ... --es res 720 → 960×720 (진단용)
      */
-    private val mjpegSize by lazy { if (intent.getStringExtra(EXTRA_RES) == "1080") Size(1440, 1080) else Size(960, 720) }
+    private val mjpegSize by lazy { if (intent.getStringExtra(EXTRA_RES) == "720") Size(960, 720) else Size(1440, 1080) }
     /**
      * 카메라 자동 노출 장수 범위 고정값 — 2026-11-10 dumpsys: 고정 범위는 [15,15]·[24,24]·[30,30] 뿐이고, 정하지 않으면
      * 어두울 때 [10,30] 안에서 초당 10장까지 내려가 송출 12장을 못 채운다. 30 이면 노출이 33ms 이하로 짧아 흔들림도 준다.
@@ -314,6 +315,7 @@ class MainActivity : AppCompatActivity() {
                 // 2026-11-05: 4:3 1920×1440 — 화각을 기본 카메라 앱과 맞추고 가로 화소는 1080p 와 같게
                 // 2026-11-10: 4:3 1440×1080 — 화각 그대로, 영상량을 줄인다([mjpegSize])
                 // 2026-11-16: 4:3 960×720 — 사용자 요청으로 720p([mjpegSize])
+                // 2026-12-02: 4:3 1440×1080 — 사용자 요청으로 1080p 복귀, 송출 초당 8장([mjpegSize], [MJPEG_FPS])
                 .setTargetResolution(mjpegSize)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
@@ -421,7 +423,7 @@ class MainActivity : AppCompatActivity() {
         val cam = cameraState()
         binding.statusText.text = (if (Settings.canDrawOverlays(this)) "" else "⚠ '다른 앱 위에 표시' 꺼짐 — 폰이 화면을 못 띄움 · ") +
             (if (cam.startsWith("정상")) "" else "⚠ 카메라 $cam · ") +
-            "영상 ${if (videoMode == "hevc") "H.265 1080p" else "MJPEG ${analysisSize.ifEmpty { "${mjpegSize.width}×${mjpegSize.height}" }}"} http://$ip:$PORT (뷰어 ${server.viewerCount}) · $bleLabel · ${hud.lastInfo}" +
+            "영상 ${if (videoMode == "hevc") "H.265 1080p" else "MJPEG ${analysisSize.ifEmpty { "${mjpegSize.width}×${mjpegSize.height}" }} 목표 ${MJPEG_FPS}/초"} http://$ip:$PORT (뷰어 ${server.viewerCount}) · $bleLabel · ${hud.lastInfo}" +
             (if (statsShort.isEmpty()) "" else " · $statsShort")
         stats.take(System.currentTimeMillis())?.let { s ->
             statsShort = if (s.active) s.short() else ""
@@ -459,8 +461,10 @@ class MainActivity : AppCompatActivity() {
         // 2026-11-10: 품질 95 → 90 — 실측 송출이 초당 약 7장(목표 12)이라 압축 시간·크기를 줄인다
         // 2026-11-10: 1440×1080 · 품질 80 · 초당 10장 — 영상량을 줄인다([mjpegSize]). 서버가 보는 화질은 폰 VP8 이 정하므로
         //   품질 80 은 서버 쪽 화질에 거의 영향이 없다. WebRTC 규격은 장수를 정하지 않는다(A4_WEBRTC_API.md §5)
+        // 2026-12-02: 1440×1080 · 품질 80 · 초당 10 → 8장 — 사용자 요청, Wi-Fi 여유(영상량 약 7 → 약 6Mbps 추정).
+        //   1440×1080 초당 10장도 2026-11-10 실측 손실 3.2% · 서버 도착 빠짐 없음이었다. 면 검사 5장이 약 0.5 → 0.63초
         private const val MJPEG_QUALITY = 80
-        private const val MJPEG_FPS = 10
+        private const val MJPEG_FPS = 8
         private const val MJPEG_FRAME_MS = 1000L / MJPEG_FPS
     }
 }
