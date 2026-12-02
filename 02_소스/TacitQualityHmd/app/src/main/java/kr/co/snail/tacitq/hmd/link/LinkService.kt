@@ -21,6 +21,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
+import kr.co.snail.tacitq.hmd.BuildConfig
 import kr.co.snail.tacitq.hmd.MainActivity
 import kr.co.snail.tacitq.hmd.R
 import kr.co.snail.tacitq.hmd.deviceIp
@@ -37,7 +38,7 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
  *  - 폰이 연결하거나 쪽지를 보내면 화면을 앞으로 띄운다(3초에 한 번, 꺼진 화면은 깨움). 카메라는 화면이 떠 있어야 켜진다.
  *    폰이 교대를 마감하면(H-01 IDLE) 화면이 스스로 뒤로 가고, 다음 연결 전까지는 부르지 않는다.
  *  - 화면이 뜨기 전 SHOW 는 서비스가 대신 ACK 하고 들고 있다가 화면이 붙으면 넘긴다([HeldShow]).
- *  - HELLO(영상 주소 · 카메라 상태 · 배터리 · HMD 이름·고유 값)도 서비스가 답한다 — 카메라 상태만 화면에서 받는다.
+ *  - HELLO(쪽지 규격 번호 · 앱 버전 · 영상 주소 · 카메라 상태 · 배터리 · HMD 이름·고유 값)도 서비스가 답한다 — 카메라 상태만 화면에서 받는다.
  *
  * 안드로이드 10+ 는 뒤에서 화면 띄우기를 막으므로 "다른 앱 위에 표시"(SYSTEM_ALERT_WINDOW) 허용이 필요하다(HMD_설치.bat).
  * 설정에서 "강제 종료"하면 서비스도 멈춘다(안드로이드 규칙) — 그때는 재부팅하거나 앱을 한 번 실행한다.
@@ -162,6 +163,7 @@ class LinkService : Service() {
         battery.isCharging,
         name = runCatching { getSystemService(BluetoothManager::class.java)?.adapter?.name }.getOrNull(),
         id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID),
+        app = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
     )
 
     /** 화면을 맨 앞으로(없으면 새로 띄움). 쪽지마다 부르므로 3초에 한 번만. */

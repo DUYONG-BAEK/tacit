@@ -24,10 +24,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kr.co.snail.tacitq.mobile.log.CommLog
 import kr.co.snail.tacitq.mobile.log.CommLog.Ch.HMD
 import java.io.IOException
@@ -59,7 +55,6 @@ class GattBleLink(
 ) : BleLink {
 
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-    private val json = Json { ignoreUnknownKeys = true }
     private val writeLock = Mutex()
 
     @Volatile private var gatt: BluetoothGatt? = null
@@ -108,7 +103,7 @@ class GattBleLink(
                 }
                 if (ready) {
                     if (needHello || System.currentTimeMillis() - lastHelloAt >= HELLO_MS) readHello()
-                    val ok = runCatching { write("""{"cmd":"PING","seq":${++pingSeq}}""".toByteArray()) }
+                    val ok = runCatching { write(PingWire.encode(++pingSeq)) }
                         .onFailure { if (!pingFailing) CommLog.w(HMD, TAG, "PING 쓰기 실패: ${it.message}") }.isSuccess
                     if (ok && pingFailing) CommLog.i(HMD, TAG, "PING 쓰기 다시 성공")
                     pingFailing = !ok
@@ -193,7 +188,7 @@ class GattBleLink(
             lastHelloCamera = cam
         }
         // 어느 HMD 인지 — 이름·고유 값이 바뀔 때만 남긴다
-        if (h.id != null && h.id != lastHelloId) CommLog.i(HMD, TAG, "HMD 이름 ${h.name ?: "-"} · 고유 값 ${h.id}")
+        if (h.id != null && h.id != lastHelloId) CommLog.i(HMD, TAG, "HMD 이름 ${h.name ?: "-"} · 고유 값 ${h.id} · 앱 ${h.app ?: "-"} · 쪽지 규격 ${h.proto ?: 1}")
         lastHelloId = h.id
         // HMD 배터리 — 처음 · 10% 단위가 바뀔 때 · 충전 여부가 바뀔 때만 남긴다
         h.battery?.let { b ->
@@ -347,12 +342,7 @@ class GattBleLink(
 
     /** HMD → 폰 쪽지. 지금은 ACK 만 쓴다(HELLO 는 UP 특성 읽기로 받는다). */
     private fun onUp(bytes: ByteArray) {
-        runCatching {
-            val o = json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            if (o["type"]?.jsonPrimitive?.content == "ACK") {
-                o["seq"]?.jsonPrimitive?.longOrNull?.let(onAck)
-            }
-        }.onFailure { CommLog.w(HMD, TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
+        runCatching { AckWire.seq(bytes)?.let(onAck) }.onFailure { CommLog.w(HMD, TAG, "UP 쪽지 해석 실패: ${bytes.decodeToString()}") }
     }
 
     companion object {

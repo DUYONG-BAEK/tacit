@@ -37,13 +37,13 @@ class HudLogicTest {
     }
 
     @Test fun `HELLO 는 영상 주소와 카메라 상태를 싣는다`() {
-        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"꺼짐 — HMD 앱이 화면 뒤에 있음"}""",
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":"http://192.168.1.2:8080","camera":"꺼짐 — HMD 앱이 화면 뒤에 있음"}""",
             Wire.hello("http://192.168.1.2:8080", "꺼짐 — HMD 앱이 화면 뒤에 있음").decodeToString())
-        assertEquals("""{"type":"HELLO","video_url":null}""", Wire.hello(null).decodeToString())
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":null}""", Wire.hello(null).decodeToString())
     }
 
     @Test fun `HELLO 는 배터리와 충전 여부를 싣는다`() {
-        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"정상","battery":87,"charging":false}""",
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":"http://192.168.1.2:8080","camera":"정상","battery":87,"charging":false}""",
             Wire.hello("http://192.168.1.2:8080", "정상", 87, false).decodeToString())
     }
 

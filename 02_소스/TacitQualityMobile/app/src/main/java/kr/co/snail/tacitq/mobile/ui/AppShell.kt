@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +47,8 @@ fun AppShell(vm: AppViewModel) {
     var showLog by remember { mutableStateOf(false) }
 
     LaunchedEffect(toast) {
-        if (toast != null) { delay(1700); vm.clearToast() }
+        // 긴 안내(HMD 표시 점검 결과 등)는 읽을 시간을 더 준다
+        toast?.let { delay(if (it.length > 40) 5_000 else 1_700); vm.clearToast() }
     }
 
     // 검사 시작 후 HMD 영상이 처음 들어오면 영상 탭으로 한 번 넘긴다(그 뒤 다른 탭으로 가도 다시 끌지 않음)
@@ -63,6 +66,23 @@ fun AppShell(vm: AppViewModel) {
     val hmdLow = hmdInfo?.batteryLow == true
     LaunchedEffect(hmdLow) {
         if (hmdLow) vm.toast("HMD 배터리 ${hmdInfo?.battery}% — 충전이 필요합니다")
+    }
+
+    // 잠깐 띄울 안내(HMD 표시 점검 결과 등) — 서비스가 남기면 토스트로 띄우고 지운다
+    val notice by InspectionService.notice.collectAsStateWithLifecycle()
+    LaunchedEffect(notice) {
+        notice?.let { vm.toast(it); InspectionService.notice.value = null }
+    }
+
+    // AI 서버 설정 오류(포트·스테이션)·응답 없음 · HMD 쪽지 규격 불일치 — 확인을 누를 때까지 띄운다(M-01·통신 로그에도 남는다)
+    val alert by InspectionService.alert.collectAsStateWithLifecycle()
+    alert?.let { text ->
+        AlertDialog(
+            onDismissRequest = { InspectionService.alert.value = null },
+            confirmButton = { TextButton(onClick = { InspectionService.alert.value = null }) { Text("확인") } },
+            title = { Text("확인 필요") },
+            text = { Text(text) },
+        )
     }
 
     Box(Modifier.fillMaxSize().background(T.Bg)) {

@@ -43,12 +43,14 @@ import kr.co.snail.tacitq.mobile.ai.FeedbackMode
 import kr.co.snail.tacitq.mobile.ai.DefectCrop
 import kr.co.snail.tacitq.mobile.ai.LiveMark
 import kr.co.snail.tacitq.mobile.core.Profile
+import kr.co.snail.tacitq.mobile.hmd.HmdProtocol
 import kr.co.snail.tacitq.mobile.hmd.HudMirror
 import kr.co.snail.tacitq.mobile.hmd.LiveWire
 import kr.co.snail.tacitq.mobile.relay.DevSettings
 import kr.co.snail.tacitq.mobile.service.InspectionService
 import kr.co.snail.tacitq.mobile.ui.components.Field
 import kr.co.snail.tacitq.mobile.ui.components.NoteBox
+import kr.co.snail.tacitq.mobile.ui.components.PrimaryButton
 import kr.co.snail.tacitq.mobile.ui.components.SectionTitle
 import kr.co.snail.tacitq.mobile.ui.theme.T
 import kr.co.snail.tacitq.mobile.vm.AppViewModel
@@ -161,6 +163,19 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
             Field("연결된 HMD", hmdPeerText(hmdPeer, hmdInfo), modifier = Modifier.weight(1f))
             Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null, modifier = Modifier.weight(1f))
         }
+        Field("쪽지 규격", HmdProtocol.text(hmdInfo), accent = if (hmdInfo?.let { HmdProtocol.mismatch(it) } != null) T.Red else null)
+        // HMD 표시 점검 — 견본 쪽지를 HMD 에 보내 안내 글자·가운데 결함 원·직전 결과 칸·예외 띠가 보이는지 본다(위 따라 그리기와 비교)
+        val checking by InspectionService.displayCheckRunning.collectAsStateWithLifecycle()
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton(
+            text = if (checking) "HMD 표시 점검 중…" else "HMD 표시 점검",
+            color = T.Teal, enabled = !checking && hmdBle == "HMD 연결됨",
+        ) { InspectionService.checkHmdDisplay(ctx) }
+        Text(
+            "제품을 내려놓고 누르세요. 약 7초 동안 안내 글자 → 가운데 결함 원 → 직전 결과 칸 → 예외 띠를 차례로 띄웁니다. " +
+                "결과 칸의 '점검'은 첫 검사 결과로 바뀝니다.",
+            fontSize = 11.sp, color = T.Muted, modifier = Modifier.padding(top = 4.dp),
+        )
         Row {
             Field("엣지", if (s?.edgeConnected == true) "연결" else "끊김", accent = if (s?.edgeConnected == true) null else T.Red, modifier = Modifier.weight(1f))
             Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-", modifier = Modifier.weight(1f))

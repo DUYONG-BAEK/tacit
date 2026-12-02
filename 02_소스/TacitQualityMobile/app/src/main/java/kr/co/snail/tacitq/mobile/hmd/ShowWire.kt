@@ -24,6 +24,25 @@ data class ShowWire(
     val fields: Map<String, String> = emptyMap(),
 )
 
+/** 살아 있음 쪽지 — `{"cmd":"PING","seq":3}` 1초마다. HMD 는 3초 못 받으면 H-09(수동 판정)를 스스로 띄운다 */
+object PingWire {
+    fun encode(seq: Long): ByteArray = """{"cmd":"PING","seq":$seq}""".encodeToByteArray()
+}
+
+/**
+ * HMD → 폰 수신 확인 — `{"type":"ACK","seq":7,"rendered_at":1700000000000}` (UP notify). 다른 쪽지면 null, 깨진 JSON 은 예외.
+ * HMD 앱 `protocol/Wire.kt` ack() 와 같아야 한다.
+ */
+object AckWire {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    fun seq(bytes: ByteArray): Long? {
+        val o = json.parseToJsonElement(bytes.decodeToString()) as kotlinx.serialization.json.JsonObject
+        if ((o["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content != "ACK") return null
+        return (o["seq"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
+    }
+}
+
 /**
  * 진행 안내 쪽지 — `{"cmd":"HINT","text":"상면 검사 중","tone":"INFO"}`. HMD 조준 화면(카메라 위)에만 띄운다.
  * SHOW 와 달리 순번·ACK 없음(최신 것만 의미 있음). tone: OK(초록) · WARN · IDLE(회색) · INFO(흰색).

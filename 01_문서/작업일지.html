@@ -158,6 +158,7 @@
     <a class="nav-item s-dev" href="#check-menu-1111">검사 메뉴 정비 · HMD 배터리 · 스테이션</a>
     <a class="nav-item s-dev" href="#hmd-standby-1111">HMD 자동 실행 — 대기 서비스 · 설치 스크립트</a>
     <a class="nav-item s-dev" href="#review-1202">HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 흐름 삭제</a>
+    <a class="nav-item s-dev" href="#transport-1202">영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2</a>
   </nav>
 </aside>
 
@@ -911,6 +912,63 @@ adb 가 PATH 에 없으면 Android Studio 기본 SDK 위치를 쓴다. 디버그
   <li>실기기: 폰 앱 프로세스 죽이기(<code>adb shell am kill</code>) 뒤 교대가 이어지는지(삼성 · Android 12+ 백그라운드 제한) ·
       교대 마감 때 HMD 가 홈으로 가고 다음 시작 때 카메라가 켜지는지 · HMD 블루투스를 끈 채 재부팅 → 블루투스 켜기 → 폰이 찾는지 ·
       통신 로그 "폰 변환 평균" · "지연(…)" 값</li>
+</ul>
+</section>
+
+  <section id="transport-1202">
+<div class="section-head">
+  <h3>영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2</h3>
+  <span class="date-badge">2026-12-02</span>
+  <span class="status dev">작성 완료 · 실기기·실서버 확인 대기</span>
+</div>
+
+<p>폰이 HMD JPEG를 풀어 VP8로 다시 압축하는 경로(압축)는 그대로 두고, <strong>JPEG를 그대로 판정 서버에 보내는 경로(압축 안 함)</strong>를
+M-01에서 고를 수 있게 했다. 문제가 생기면 통신 로그·서버 로그를 보고 현장에서 맞는 쪽을 고른다. 그러려면 두 경로의 서버 반환 정보와
+진단 기록이 같아야 해서 서버도 고쳤다. 함께 폰 ↔ HMD 쪽지 규격에 번호를 붙여 연결마다 확인하고, HMD 표시 점검 버튼을 넣었다.</p>
+
+<h4>1. 영상 전송 선택 (모바일)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>M-01 "영상 전송"</td><td>압축(:8080, 기본) / 압축 안 함(:8000). 저장값, 검사 중에는 못 바꾼다. AI 서버 주소의 포트는 사용자가 맞춘다</td></tr>
+  <tr><td>압축 안 함 연결 (<code>AiDirectLink</code>)</td><td>판정 서버 <code>/ws?station=…&amp;mode=…</code>에 JPEG 바이너리. 첫 <code>searching</code> = 연결 성공, close 4403·4422 = 설정 오류(재시도 안 함),
+      4503·그 밖 = 재연결(1→2→4→5초), 5초 ping으로 끊김 감지. 앞 장이 아직 나가는 중이면 새 장을 버린다(평균 초당 10장 이하).
+      서버 메시지 처리·재연결·지연 측정·통신 로그는 압축 연결과 같은 부품을 쓴다(<code>AiLink</code> · <code>LinkLog</code>)</td></tr>
+  <tr><td>포트 실수 알림</td><td>시작 전 확인이 <code>GET /openapi.json</code> 서버 이름으로 게이트웨이·판정 서버를 가려 "포트 확인: …"으로 시작을 막고 <strong>알림 창</strong>을 띄운다.
+      검사 중에도 <code>/offer</code> 404·405, <code>/ws</code> 403·404, close 4403·4422는 설정 오류로 알림 창·M-01·통신 로그에 남긴다. 처음부터 응답이 없으면 "응답 없음 — 주소·포트·Wi-Fi"를 한 번 알린다</td></tr>
+  <tr><td>통신 로그</td><td>5초 요약을 두 연결이 같은 항목으로(HMD 받음 · 서버로 보냄 · 서버 메시지 수 · 지연). 압축 안 함은 JPEG 평균 KB · Mbps · 전송 중이라 버린 장을 덧붙인다</td></tr>
+</table>
+
+<h4>2. 서버 — 8080·8000 반환 정보와 진단 기록을 같게</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td><code>rx_at</code></td><td>직접 연결(JPEG)도 판정 서버가 받은 시각을 넣는다(전에는 null). 게이트웨이 경로는 그대로 게이트웨이가 받은 시각</td></tr>
+  <tr><td><code>ws_stats</code> (새)</td><td>모든 <code>/ws</code> 연결에 5초마다: 받은 장수·KB·Mbps·도착 간격 최대·처리·밀림·깨짐·판정별·처리 ms·받고 보내기까지 ms·보낸 메시지·보내기 실패 (<code>api/ws_stats.py</code>)</td></tr>
+  <tr><td><code>ws_message</code> (새)</td><td>OK가 아닌 메시지(searching·NG·REVIEW inspect·product_end)를 모든 연결에 — 게이트웨이 <code>a4_message</code>를 옮겼다</td></tr>
+  <tr><td><code>ws_close</code> 보강</td><td>끊긴 이유(<code>close</code> — 접속자가 닫음(코드)·보내기 실패·서버 오류), 판정별 개수, 보낸 메시지·실패, 바이트, 도착 간격 최대. 옛 필드 이름·뜻은 그대로(DB 확인 SQL)</td></tr>
+  <tr><td>게이트웨이</td><td>메시지별 기록 삭제, 앱에 못 보낸 메시지(<code>a4_undelivered</code>)·<code>relay_summary</code>·<code>video_stats</code>(WebRTC 고유)만 남긴다</td></tr>
+  <tr><td>규격 문서</td><td><code>A4_WEBRTC_API.md</code> WebSocket "테스트용" 표기 삭제 → 압축 / 압축 안 함. <code>DEPLOY.md</code> 로그 표·빌드 확인, 게이트웨이 README</td></tr>
+</table>
+<div class="warn-box"><strong>배포:</strong> 판정 서버(a4-api)·게이트웨이(a4-gateway) 둘 다 다시 빌드한다(<code>DEPLOY.md</code> §6.1). 새 파일 <code>api/ws_stats.py</code>가 없으면 a4-api가 뜨지 않는다.
+폰에서 서버의 8000 포트로 붙는지(방화벽)는 현장에서 확인한다.</div>
+
+<h4>3. 쪽지 규격 2 (모바일 · HMD)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>규격 번호</td><td>HMD <code>Wire.PROTOCOL</code> = 폰 <code>HmdProtocol.VERSION</code> = 2. HELLO에 <code>proto</code>·<code>app</code>(앱 버전). 폰은 연결마다 비교해 다르면(옛 HMD 앱 = 1) 알림 창·M-01·M-07 "쪽지 규격"·통신 로그 — 검사는 막지 않는다</td></tr>
+  <tr><td>규격 맞추기</td><td>두 앱 코드 대조 — 쪽지 형식·값·표시 규칙 일치. 없어진 <code>FACES</code>가 남아 있던 README·설계서·주석을 정리. 규격표를 설계서 3장 "BLE 쪽지 규격"에 한 곳으로.
+      PING·ACK 처리를 쪽지 파일로 옮겼다(<code>PingWire</code> · <code>AckWire</code>)</td></tr>
+  <tr><td>견본 시험</td><td>두 앱의 <code>ProtocolSamplesTest</code>에 같은 견본 블록 — 보내는 쪽은 "만든 쪽지 = 견본", 받는 쪽은 "견본 해석"</td></tr>
+  <tr><td>HMD 표시 점검</td><td>M-07 버튼(검사 중·HMD 연결됨): 화면 지시 ACK 시간 → 안내 글자 → 가운데 결함 원 → 직전 결과 칸("점검") → 예외 띠 → 원래대로(약 7초). 직전 결과 칸은 지우는 쪽지가 없어 그 교대에 결과가 없었으면 첫 검사 결과까지 "점검"이 남는다</td></tr>
+  <tr><td>앱 버전</td><td>HMD 0.3.0(3) · 모바일 0.2.0(2)</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM 단위 시험 — HMD 35건 · 모바일 86건 통과(견본 쪽지 · 규격 번호 · 전송 선택·포트 문구 추가). 작성 환경에 Android SDK가 없어 kotlinc로 돌렸다</li>
+  <li class="done">서버 pytest 21건(면 검사 18 · 연결 통계 3). YOLO·DB만 대역으로 바꾼 실제 <code>api.py</code>를 uvicorn에 띄워: 첫 searching · <code>rx_at</code> · <code>ws_stats</code> · <code>ws_message</code> · <code>ws_close.close</code>(정상 1000 · 강제 끊김 1005) · 미등록 4403 · 게이트웨이(I420) 경로 <code>rx_at</code> 유지</li>
+  <li class="done">폰 <code>AiDirectLink</code>(JVM)를 그 서버에 붙여: 연결 · 면 검사 4건(PASS 3 · FAIL 1) · 안내 · 결함 표시 · 지연 측정 · 폰 보낸 40장 = 서버 받은 40장. 게이트웨이 포트로 붙이면 "포트 확인" 알림, 미등록 스테이션 4403 알림, 응답 없는 포트 "응답 없음" 알림</li>
+  <li>Android Studio 빌드 — M-01 · M-07 · AppShell(알림 창) · HMD MainActivity</li>
+  <li>실기기·실서버: 압축 안 함으로 검사(서버 :8000 접속 · 폰 발열 · Wi-Fi 혼잡 때 지연) · 포트를 틀리게 넣었을 때 알림 · 옛 HMD 앱과 붙였을 때 규격 알림 · HMD 표시 점검 · 서버 <code>ws_stats</code>·<code>ws_close</code></li>
 </ul>
 </section>
 

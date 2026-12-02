@@ -30,7 +30,11 @@ import kotlinx.coroutines.launch
 import kr.co.snail.tacitq.mobile.R
 import kr.co.snail.tacitq.mobile.core.Profile
 import kr.co.snail.tacitq.mobile.core.Screens
+import kr.co.snail.tacitq.mobile.ai.AiBox
+import kr.co.snail.tacitq.mobile.ai.AiDirectLink
 import kr.co.snail.tacitq.mobile.ai.AiEdgeLink
+import kr.co.snail.tacitq.mobile.ai.AiLink
+import kr.co.snail.tacitq.mobile.ai.VideoTransport
 import kr.co.snail.tacitq.mobile.ai.AiProduct
 import kr.co.snail.tacitq.mobile.ai.LiveMark
 import kr.co.snail.tacitq.mobile.relay.DevSettings
@@ -46,6 +50,7 @@ import kr.co.snail.tacitq.mobile.core.Mode
 import kr.co.snail.tacitq.mobile.core.ShowCommand
 import kr.co.snail.tacitq.mobile.hmd.GattBleLink
 import kr.co.snail.tacitq.mobile.hmd.HmdHello
+import kr.co.snail.tacitq.mobile.hmd.HmdProtocol
 import kr.co.snail.tacitq.mobile.hmd.HintWire
 import kr.co.snail.tacitq.mobile.hmd.LiveWire
 import kr.co.snail.tacitq.mobile.hmd.ResultWire
@@ -89,6 +94,8 @@ class InspectionService : LifecycleService() {
     @Volatile private var hmdUrl = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var protocolAlerted: String? = null     // 마지막으로 알린 쪽지 규격 문구(같은 것은 다시 띄우지 않음)
+    @Volatile private var ackFails = 0                         // 화면 지시 ACK 실패 수 — HMD 표시 점검이 ACK 여부를 본다
 
     override fun onCreate() {
         super.onCreate()
@@ -107,12 +114,19 @@ class InspectionService : LifecycleService() {
             // HMD 카메라 상태·배터리 — M-01·M-07 표시, 배터리는 R19(부족이면 반장 알림 기록)
             onHello = { h ->
                 hmdInfo.value = h
+                // 쪽지 규격 — 다르면(또는 옛 HMD 앱) 바뀔 때 한 번 알린다. 검사는 막지 않는다
+                val bad = HmdProtocol.mismatch(h)
+                if (bad != protocolAlerted) {
+                    protocolAlerted = bad
+                    if (bad != null) { CommLog.w(CommLog.Ch.HMD, TAG, bad); alert.value = bad }
+                }
                 h.battery?.let { engine.send(Event.HmdHeartbeat(it, h.charging == true)) }
             },
         )
         hmd = HmdRenderer(
             ble = ble,
             onAckFailed = { seq ->
+                ackFails++
                 engine.send(Event.HmdLost(gapMs = 0))
                 CommLog.w(CommLog.Ch.HMD, TAG, "HMD 화면 지시 ACK 없음 seq=$seq → BLE 재연결")
                 ble.reset()   // 붙으면 onReady 가 현재 화면을 다시 보낸다
@@ -131,6 +145,7 @@ class InspectionService : LifecycleService() {
         when (intent?.action) {
             ACTION_START -> startShift(hmdUrl = intent.getStringExtra(EXTRA_HMD_URL) ?: "")
             ACTION_STOP -> closeShift()
+            ACTION_CHECK_HMD -> checkHmdDisplay()
             null -> resumeOrStop()
         }
         return START_STICKY   // 죽어도 안드로이드가 다시 띄운다
@@ -167,23 +182,24 @@ class InspectionService : LifecycleService() {
             Log.i(TAG, "엣지 → 엔진: $e")
             engine.send(e)
         }
-        // AI 서버(WebRTC, 설계서 §3)
-        val ai = AiEdgeLink(this, settings.aiUrl, settings.stationId, toEngine, profile, feedbackMode = settings.feedbackMode,
-            onHint = { text, tone ->
-                hudHint.value = text to tone                  // M-07 HMD 화면 따라 그리기
-                // HMD 조준 화면 진행 안내 — 화면 지시(SHOW)와 달리 순번·ACK 없이 최신 것만 보낸다
-                effectScope.launch { runCatching { ble.write(HintWire.encode(text, tone)) } }
-            },
-            // 실시간 결함 쪽지 — 최신 1개만 남기고(앞 쓰기가 안 끝났으면 덮어씀) 응답 없는 쓰기로 보낸다(R8)
-            onLive = { m ->
-                liveOut.trySend(LiveWire.encode(m, profile.liveMarks))
-                liveMark.value = LiveMarkAt(m, System.currentTimeMillis())    // M-07 결함 원
-                m.resultId?.let { lastDefectId.value = it }                   // M-07 최근 결함 확대
-            },
-            // 면 검사 완료(서버 판정) — M-07 최근 검사 카드, HMD 직전 결과, 불합격이면 진동
-            onProduct = { p -> showProduct(p, settings.feedbackMode) },
-        )
-        CommLog.i(CommLog.Ch.AI, TAG, "교대 시작 $sessionId · AI 서버 ${settings.aiUrl} · 스테이션 ${settings.stationId}")
+        // AI 서버 — M-01 에서 고른 전송: 압축(WebRTC → 게이트웨이 :8080) / 압축 안 함(JPEG → 판정 서버 :8000). 서버 메시지는 같다
+        val transport = settings.videoTransport
+        val onHint: (String, String) -> Unit = ::sendHint
+        // 실시간 결함 쪽지 — 최신 1개만 남기고(앞 쓰기가 안 끝났으면 덮어씀) 응답 없는 쓰기로 보낸다(R8)
+        val onLive: (LiveMark) -> Unit = { m ->
+            liveOut.trySend(LiveWire.encode(m, profile.liveMarks))
+            liveMark.value = LiveMarkAt(m, System.currentTimeMillis())    // M-07 결함 원
+            m.resultId?.let { lastDefectId.value = it }                   // M-07 최근 결함 확대
+        }
+        // 면 검사 완료(서버 판정) — M-07 최근 검사 카드, HMD 직전 결과, 불합격이면 진동
+        val onProduct: (AiProduct) -> Unit = { p -> showProduct(p, settings.feedbackMode) }
+        // 설정 오류(포트·스테이션)·응답 없음 — 알림 창(확인을 누를 때까지)
+        val onAlert: (String) -> Unit = { alert.value = it }
+        val ai: AiLink = if (transport == VideoTransport.JPEG)
+            AiDirectLink(settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode, onHint, onLive, onProduct, onAlert)
+        else
+            AiEdgeLink(this, settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode, onHint, onLive, onProduct, onAlert)
+        CommLog.i(CommLog.Ch.AI, TAG, "교대 시작 $sessionId · AI 서버 ${settings.aiUrl} · ${VideoTransport.label(transport)} · 스테이션 ${settings.stationId}")
         CommLog.i(CommLog.Ch.HMD, TAG, "교대 시작 $sessionId · HMD 영상 주소 ${this.hmdUrl.ifBlank { "(없음 — BLE 로 HMD 가 알려 줄 때까지 대기)" }}")
         relayJob = ioScope.launch {
             launch { ai.run() }
@@ -213,9 +229,80 @@ class InspectionService : LifecycleService() {
         val decision = p.decision ?: return
         if (recentProducts.value.any { it.product.productId == p.productId }) return
         recentProducts.update { (listOf(ProductCard(p, mode)) + it).take(RECENT) }
-        hudResult.value = HudResult(decision, p.defectLabel, p.face)
-        effectScope.launch { runCatching { ble.write(ResultWire.encode(decision, p.defectLabel, p.face)) } }
+        sendResult(decision, p.defectLabel, p.face)
         if (!p.pass) vibrate(3)
+    }
+
+    /** HMD 조준 화면 진행 안내 — 화면 지시(SHOW)와 달리 순번·ACK 없이 최신 것만 보낸다. M-07 따라 그리기에도 */
+    private fun sendHint(text: String, tone: String) {
+        hudHint.value = text to tone
+        effectScope.launch { runCatching { ble.write(HintWire.encode(text, tone)) } }
+    }
+
+    /** HMD 직전 검사 결과 칸 — 다음 결과까지 유지. M-07 따라 그리기에도 */
+    private fun sendResult(decision: String, label: String?, face: String?) {
+        hudResult.value = HudResult(decision, label, face)
+        effectScope.launch { runCatching { ble.write(ResultWire.encode(decision, label, face)) } }
+    }
+
+    /**
+     * HMD 표시 점검(M-07 버튼, 2026-12-02) — 견본 쪽지를 차례로 보낸다: 지금 화면 지시(ACK 시간 자동 측정) → 진행 안내 →
+     * 화면 가운데 결함 원 → 직전 결과 칸 → 예외 띠 켜기·끄기 → 원래대로. 화면 지시 말고는 ACK 가 없는 쪽지라 HMD 화면을
+     * 눈으로 본다(M-07 따라 그리기에도 같은 화면). 제품을 비추는 중이면 실제 판정 표시와 섞인다 — 제품을 내려놓고 누른다.
+     * 직전 결과 칸은 지우는 쪽지가 없어, 이번 교대에 결과가 없었으면 "점검 ✓ 정상"이 첫 검사 결과로 바뀔 때까지 남는다.
+     */
+    private fun checkHmdDisplay() {
+        if (displayCheckRunning.value) return
+        if (relayJob == null || hmdBle.value != "HMD 연결됨") {
+            notice.value = "HMD 가 연결돼 있지 않아 표시 점검을 할 수 없습니다"
+            return
+        }
+        displayCheckRunning.value = true
+        effectScope.launch {
+            try {
+                CommLog.i(CommLog.Ch.HMD, TAG, "HMD 표시 점검 시작")
+                val hint = hudHint.value; val result = hudResult.value; val overlay = hudOverlay.value
+                // 1. 화면 지시 — 지금 화면을 다시 보내 ACK 시간을 잰다
+                val s = engine.currentState
+                val screen = if (s.mode == Mode.RUNNING || s.mode == Mode.DEGRADED || s.mode == Mode.OFFLINE)
+                    Screens.guide(s.station, s.doneCount, s.profile) else Screens.idle()
+                val failsBefore = ackFails
+                val t0 = System.currentTimeMillis()
+                sinks.show(screen)
+                val ackMs = System.currentTimeMillis() - t0
+                val acked = ackFails == failsBefore
+                // 2. 진행 안내
+                sendHint("표시 점검 — 안내 글자", "INFO"); delay(1_500)
+                // 3. 화면 가운데 결함 원 + "✕ 불량 · 점검" (HMD 는 마지막 결함 뒤 0.5초만 보이므로 몇 번 보낸다)
+                val mark = LiveMark("NG", "점검", listOf(AiBox("점검", 1.0, listOf(450.0, 450.0, 550.0, 550.0))), 1000, 1000)
+                repeat(4) {
+                    liveOut.trySend(LiveWire.encode(mark, true)); liveMark.value = LiveMarkAt(mark, System.currentTimeMillis())
+                    delay(400)
+                }
+                liveOut.trySend(LiveWire.encode(LiveMark.CLEAR, true)); liveMark.value = LiveMarkAt(LiveMark.CLEAR, System.currentTimeMillis())
+                // 4. 직전 결과 칸
+                sendResult("FAIL", "점검", "점검"); delay(1_200)
+                sendResult("PASS", null, "점검"); delay(1_200)
+                // 5. 예외 띠 — 이미 켜져 있으면(실제 장애 표시) 건너뛴다
+                if (overlay == null) { sinks.show(Screens.overlay("표시 점검 중")); delay(1_500); sinks.show(Screens.overlayOff()) }
+                // 6. 원래대로
+                hint?.let { (t, tone) -> sendHint(t, tone) }
+                result?.let { sendResult(it.decision, it.label, it.face) }
+                if (acked) {
+                    val msg = "HMD 표시 점검 끝 — 화면 지시 ACK ${ackMs}ms. 안내 글자·가운데 결함 원·직전 결과 칸" +
+                        (if (overlay == null) "·예외 띠" else "") + "가 HMD 에 보였는지 확인하세요" +
+                        (if (result == null) " (직전 결과 칸의 '점검'은 첫 검사 결과로 바뀝니다)" else "")
+                    CommLog.i(CommLog.Ch.HMD, TAG, msg)
+                    notice.value = msg
+                } else {
+                    val msg = "HMD 표시 점검: HMD 가 화면 지시에 응답하지 않았습니다(ACK 없음) — BLE 를 다시 연결합니다. 통신 로그를 확인하세요"
+                    CommLog.w(CommLog.Ch.HMD, TAG, msg)
+                    alert.value = msg
+                }
+            } finally {
+                displayCheckRunning.value = false
+            }
+        }
     }
 
     /**
@@ -365,6 +452,7 @@ class InspectionService : LifecycleService() {
         private const val CH_ID = "inspection"
         private const val ACTION_START = "kr.co.snail.tacitq.mobile.START_SHIFT"
         private const val ACTION_STOP = "kr.co.snail.tacitq.mobile.CLOSE_SHIFT"
+        private const val ACTION_CHECK_HMD = "kr.co.snail.tacitq.mobile.CHECK_HMD_DISPLAY"
         private const val EXTRA_HMD_URL = "hmd_url"
 
         /** 화면(M-01) 표시용 — 프로세스 안에서 공유하는 가장 단순한 방법 */
@@ -372,6 +460,19 @@ class InspectionService : LifecycleService() {
         val relayStatus = MutableStateFlow<StreamRelay.Status?>(null)
         val hmdVideo = MutableStateFlow(false)
         val hmdBle = MutableStateFlow("-")
+        /** 잠깐 띄울 안내(HMD 표시 점검 결과 등) — 화면이 토스트로 띄우고 지운다 */
+        val notice = MutableStateFlow<String?>(null)
+        /** HMD 표시 점검 중 — M-07 버튼을 막는다 */
+        val displayCheckRunning = MutableStateFlow(false)
+
+        /** HMD 표시 점검(M-07) — 검사 중·HMD 연결됨일 때만 동작한다 */
+        fun checkHmdDisplay(ctx: Context) {
+            ctx.startService(Intent(ctx, InspectionService::class.java).setAction(ACTION_CHECK_HMD))
+        }
+
+        /** 사용자에게 띄울 알림 창 문구(AI 서버 설정 오류·응답 없음 · 쪽지 규격 불일치) — 확인을 누르면 null */
+        val alert = MutableStateFlow<String?>(null)
+
         /** 지금 붙은 HMD — "이름(BLE 주소)". null = 없음 */
         val hmdPeer = MutableStateFlow<String?>(null)
         /** HMD HELLO 마지막 값(카메라 상태·배터리) — 30초마다 갱신. null = 아직 못 받음 */

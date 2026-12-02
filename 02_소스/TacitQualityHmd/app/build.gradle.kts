@@ -12,8 +12,8 @@ android {
         applicationId = "kr.co.snail.tacitq.hmd"
         minSdk = 29                 // RealWear Navigator 520 = Android 11(API 30)
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3             // 2026-12-02 쪽지 규격 2 (protocol/Wire.kt PROTOCOL) — HELLO app 으로 폰에 알린다
+        versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "VIDEO_MODE", "\"mjpeg\"")  // 2026-10-07 사용자 요청으로 MJPEG 720p 복귀. H.265: "hevc" (설계서 §4)
     }

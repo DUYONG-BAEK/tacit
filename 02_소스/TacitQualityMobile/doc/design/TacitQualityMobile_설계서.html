@@ -265,11 +265,23 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <section id="ai-edge">
 <div class="section-head">
   <h3>3. AI 서버 연동 — 판정 · 메시지 · 화면</h3>
-  <span class="status confirmed">2026-11-06 규격 · 2026-11-09 개발 서버 배포·실측</span>
+  <span class="status confirmed">2026-11-06 규격 · 2026-11-09 개발 서버 배포·실측 · 2026-12-02 영상 전송 선택·쪽지 규격 2</span>
 </div>
 
 <p><strong>원칙:</strong> 계산과 판정은 모두 AI 서버가 한다. 폰은 영상을 넘기고, 서버가 보낸 값을 HMD·폰 화면에 그대로 보이고, 작업자 피드백을 서버로 전한다.
 규격은 <code>server/A4_WEBRTC_API.md</code>(앱 연동), 판정 규칙·설정값은 <code>server/DEPLOY.md</code> §3.</p>
+
+<h4>영상 전송 — M-01 "영상 전송" (2026-12-02)</h4>
+<table class="col-table">
+  <tr><th style="width:16%">선택</th><th style="width:30%">경로</th><th>내용</th></tr>
+  <tr><td><strong>압축</strong> (기본)</td><td>폰 → WebRTC(VP8) → 게이트웨이 <code>:8080</code> → 판정 서버</td><td>HMD JPEG를 풀어 VP8로 다시 압축(<code>AiEdgeLink</code>). 폰 → 서버 전송량이 작다(한 장 약 25~40KB). UDP라 망이 혼잡하면 장이 빠진다</td></tr>
+  <tr><td><strong>압축 안 함</strong></td><td>폰 → WebSocket(JPEG) → 판정 서버 <code>:8000/ws</code></td><td>HMD JPEG를 그대로 보낸다(<code>AiDirectLink</code>). 폰의 JPEG 풀기·VP8 압축이 없어 폰 부담이 적고 서버가 HMD 화질을 그대로 본다. 전송량이 크다(1440×1080 품질 80 한 장 약 90KB). TCP라 빠지지 않는 대신 막히면 늦어진다 — 앞 장이 나가는 중이면 새 장을 버린다. 연결 성공 = 첫 <code>searching</code>, 5초 ping으로 끊김을 안다</td></tr>
+</table>
+<ul class="checklist">
+  <li>두 경로의 서버 메시지·조회 결과는 같다. 서버 진단 기록도 같다 — 판정 서버가 모든 연결에 <code>ws_stats</code>(5초)·<code>ws_message</code>·<code>ws_close</code>(끊긴 이유)를 남기고, 게이트웨이는 WebRTC에만 있는 것(패킷·손실·jitter)만 남긴다(<code>server/DEPLOY.md</code> §4.1)</li>
+  <li><strong>주소의 포트는 사용자가 맞춘다.</strong> 시작 전 확인이 <code>GET /openapi.json</code>의 서버 이름으로 게이트웨이(:8080)·판정 서버(:8000)를 가려, 고른 전송과 맞지 않으면 "포트 확인: …" 문구로 시작을 막고 알림 창을 띄운다. 검사 중에도 <code>/offer</code> 404·405(압축인데 :8000), <code>/ws</code> 403·404(압축 안 함인데 :8080), close 4403·4422는 설정 오류로 알리고 다시 시도하지 않는다. 처음부터 응답이 없으면 "응답 없음 — 주소·포트·Wi-Fi" 를 한 번 알린다</li>
+  <li>통신 로그 5초 요약은 두 경로가 같은 항목(HMD 받음 · 서버로 보냄 · 서버 메시지 수 · 지연)이고, 압축은 폰 변환·WebRTC 통계, 압축 안 함은 JPEG 평균 KB·Mbps·전송 중이라 버린 장을 덧붙인다</li>
+</ul>
 
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
@@ -287,10 +299,9 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:16%">서버 메시지</th><th style="width:40%">HMD (BLE 쪽지)</th><th>폰 (M-07)</th></tr>
   <tr><td><code>searching</code> · 연결됨</td><td><code>HINT</code> "제품을 비춰 주세요". 결함 표시 중이면 <code>LIVE</code> 지우기</td><td>같은 글자(HMD 화면 따라 그리기)</td></tr>
-  <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "검사 중" (바뀔 때만)</td><td>같은 글자</td></tr>
+  <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "&lt;면&gt; 검사 중" (바뀔 때만)</td><td>같은 글자</td></tr>
   <tr><td><code>inspect</code> NG·REVIEW</td><td><code>LIVE</code> <code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[x1,y1,x2,y2]]}</code> — 상자는 영상 기준 0~1000, 겹친 상자 합침, 480B 이내. 최신 1개만 응답 없는 쓰기. ✕ 불합격(빨강)·? 애매(노랑) + 결함 원(지름 40dp 이상), 마지막 결함 뒤 0.5초 유지. M-01 "결함 원 끄기"면 글자만</td><td>같은 글자·원 · <code>result_id</code>가 오면 "최근 결함 프레임" 확대 작은 창</td></tr>
-  <tr><td><code>inspect</code> 면 바뀜</td><td><code>FACES</code> <code>{"cmd":"FACES","s":["상면"],"all":["상면","엣지","하면비닐"],"c":false}</code> → 조준 화면 아래 <code>■ 상면 □ 엣지 □ 하면비닐</code>, 모두 보면 "✓ 검사 완료". 면 이름은 서버 값(하드코딩 안 함)</td><td>같은 칩 줄</td></tr>
-  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘"}</code> → "✓ 합격"·"✕ 불합격 · 칩찍힘" 2초. 큰 글자 우선순위 RESULT &gt; LIVE &gt; HINT</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 대표 결함 확대). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
+  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 대표 결함 확대). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
 </table>
 
 <h4>폰 규칙</h4>
@@ -305,8 +316,27 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>M-06 관리</td><td>서버 디스크(<code>GET /storage</code>: 남은 공간 · 종류별 · 날짜별). 서버는 사진을 자동으로 지우지 않는다</td></tr>
   <tr><td>결함 확대 보기</td><td>오버레이를 잘라 크게: 겹친 상자 합침, 정사각 한 변 = max(짧은 변 20%, 상자 긴 변 3배), 핀치 확대·이동. 오버레이 <code>404</code>는 0.5초 뒤, <code>503</code>은 1초 뒤 한 번 더</td></tr>
   <tr><td>HMD 연결</td><td>BLE PING 1초 · SHOW는 순번·ACK(200ms). ACK가 없으면 BLE를 다시 연결하고, 붙으면 지금 화면을 다시 보낸다. HMD는 3초 무소식이면 스스로 수동 판정 화면(H-09). 교대 마감 때는 대기 화면을 보낸 뒤 끊어 장애로 보지 않게 한다</td></tr>
-  <tr><td>통신 로그</td><td>상단 바 "로그" → 모바일 ↔ AI 서버 / 모바일 ↔ HMD. 5초마다 "HMD 영상 n장 받음 · 서버로 n장 보냄 · 서버 메시지 수 · 보냄 해상도·fps·제한 사유", HMD 카메라 상태(HELLO). 복사·지우기</td></tr>
+  <tr><td>통신 로그</td><td>상단 바 "로그" → 모바일 ↔ AI 서버 / 모바일 ↔ HMD. 5초마다 "HMD 영상 n장 받음 · 서버로 n장 보냄 · 서버 메시지 수 · 지연"(+ 전송별 항목, 위 "영상 전송"), HMD 카메라 상태·이름·고유 값·앱 버전·쪽지 규격(HELLO). 복사·지우기</td></tr>
 </table>
+
+<h4>BLE 쪽지 규격 — 규격 2 (2026-12-02)</h4>
+<p>폰(<code>hmd/ShowWire.kt</code> · <code>HmdHello.kt</code> · <code>HmdProtocol.kt</code>)과 HMD(<code>protocol/Wire.kt</code>)는 따로 빌드되므로 이 표가 기준이다.
+규격 번호는 HMD <code>Wire.PROTOCOL</code> = 폰 <code>HmdProtocol.VERSION</code>. 쪽지 종류·필드 이름·뜻을 바꾸면 양쪽을 함께 올린다(있으면 쓰고 없어도 되는 필드 추가는 올리지 않는다).
+폰은 BLE가 붙을 때마다 HELLO <code>proto</code>를 비교해 다르면(번호가 없는 옛 HMD 앱 = 1) 알림 창·M-01·M-07 "쪽지 규격"·통신 로그로 알린다(검사는 막지 않는다).
+견본 쪽지는 두 앱의 <code>ProtocolSamplesTest</code>에 같은 글자로 있다 — 보내는 쪽은 "만든 쪽지 = 견본", 받는 쪽은 "견본 해석"을 시험한다.</p>
+<table class="col-table">
+  <tr><th style="width:9%">방향</th><th style="width:10%">쪽지</th><th style="width:44%">형식 (견본)</th><th>보내는 방법 · 뜻</th></tr>
+  <tr><td>폰 → HMD</td><td><code>SHOW</code></td><td><code>{"cmd":"SHOW","screen":"H-01","seq":7,"ttl_ms":0,"vibrate":0,"fields":{"part_no":"ST-02"}}</code></td><td>DOWN 응답 있는 쓰기 · 순번(seq) · HMD ACK 200ms, 없으면 한 번 다시. 화면: H-01 조준(<code>part_no</code>=스테이션)·대기(<code>state</code>=IDLE), H-02·H-03(지금 보내지 않음). 480B 이내</td></tr>
+  <tr><td>폰 → HMD</td><td><code>SHOW</code> OVERLAY</td><td><code>{"cmd":"SHOW","screen":"OVERLAY","seq":8,…,"fields":{"type":"NET","text":"서버 지연 · 검사 계속","on":"true"}}</code></td><td>예외 띠 켜기·끄기(<code>on</code>). 화면은 그대로</td></tr>
+  <tr><td>폰 → HMD</td><td><code>PING</code></td><td><code>{"cmd":"PING","seq":3}</code></td><td>1초마다. HMD는 3초 못 받으면 H-09(수동 판정)</td></tr>
+  <tr><td>폰 → HMD</td><td><code>HINT</code></td><td><code>{"cmd":"HINT","text":"상면 검사 중","tone":"INFO"}</code></td><td>조준 화면 가운데 안내. tone: OK(초록)·WARN·IDLE(회색)·INFO(흰색). 순번·ACK 없음</td></tr>
+  <tr><td>폰 → HMD</td><td><code>LIVE</code></td><td><code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[450,450,550,550]]}</code> · 지우기 <code>{"cmd":"LIVE","d":null}</code></td><td>실시간 결함. d: NG·REVIEW, b: 영상 기준 0~1000 상자(없으면 원 없음). 응답 없는 쓰기 · 최신 1개. HMD는 0.5초 유지</td></tr>
+  <tr><td>폰 → HMD</td><td><code>RESULT</code></td><td><code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code></td><td>직전 검사 결과 칸. d: PASS·FAIL(그 밖은 불합격으로 그림), l: 결함 종류, f: 면. 다음 결과까지 유지</td></tr>
+  <tr><td>HMD → 폰</td><td><code>ACK</code></td><td><code>{"type":"ACK","seq":7,"rendered_at":1700000000000}</code></td><td>UP notify. SHOW를 그린(또는 대기 서비스가 받아 둔) 뒤</td></tr>
+  <tr><td>HMD → 폰</td><td><code>HELLO</code></td><td><code>{"type":"HELLO","proto":2,"app":"0.3.0(3)","video_url":"http://…:8080","camera":"정상 1440×1080","battery":87,"charging":false,"hmd_name":"HMD-1","hmd_id":"…"}</code></td><td>UP 읽기 — 연결 직후 · 영상이 끊겼을 때 · 30초마다. proto: 쪽지 규격 번호, app: HMD 앱 버전, hmd_name: 블루투스 이름, hmd_id: 고유 값(ANDROID_ID)</td></tr>
+</table>
+<p><strong>HMD 표시 점검</strong>(M-07 버튼, 검사 중·HMD 연결됨): 지금 화면 지시를 다시 보내 ACK 시간을 재고, 안내 글자 → 화면 가운데 결함 원 → 직전 결과 칸("점검") → 예외 띠를 차례로 띄운 뒤 되돌린다(약 7초).
+ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 눈으로 비교한다. 직전 결과 칸은 지우는 쪽지가 없어, 그 교대에 결과가 없었으면 "점검 ✓ 정상"이 첫 검사 결과로 바뀔 때까지 남는다.</p>
 
 <h4>실측 (개발 서버, 2026-11-09, 1920×1440)</h4>
 <table class="col-table">
@@ -327,11 +357,11 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <h4>코드 위치</h4>
 <table class="col-table">
   <tr><th style="width:18%">위치</th><th>파일</th></tr>
-  <tr><td>모바일 ai/</td><td><code>AiMessages</code>(규격 해석) · <code>AiFlow</code>(LIVE · 면 · 안내 · 제품 결과 넘기기) · <code>AiEdgeLink</code>(WebRTC · 송출) · <code>Reconnect</code> · <code>AiResultsApi</code>(조회·피드백) · <code>Feedback</code> · <code>DefectCrop</code>·<code>DefectLoader</code></td></tr>
-  <tr><td>모바일 hmd/</td><td><code>ShowWire</code>(SHOW · HINT · LIVE · FACES · RESULT) · <code>GattBleLink</code>(BLE · HELLO) · <code>HmdRenderer</code>(순번 · ACK) · <code>HudMirror</code>(M-07 따라 그리기 — HMD <code>Screens</code>·<code>LiveHold</code>와 같은 규칙)</td></tr>
+  <tr><td>모바일 ai/</td><td><code>AiMessages</code>(규격 해석) · <code>AiFlow</code>(LIVE · 면 · 안내 · 제품 결과 넘기기) · <code>AiEdgeLink</code>(압축 — WebRTC · 송출) · <code>AiDirectLink</code>(압축 안 함 — JPEG WebSocket) · <code>AiLink</code> · <code>VideoTransport</code>(전송 선택 · 포트 확인 문구) · <code>LinkLog</code>(통신 로그 5초 요약) · <code>LatencyMeter</code>(구간 지연) · <code>Reconnect</code> · <code>AiResultsApi</code>(조회·피드백) · <code>Feedback</code> · <code>DefectCrop</code>·<code>DefectLoader</code></td></tr>
+  <tr><td>모바일 hmd/</td><td><code>ShowWire</code>(SHOW · PING · HINT · LIVE · RESULT · ACK) · <code>HmdHello</code> · <code>HmdProtocol</code>(쪽지 규격 번호) · <code>GattBleLink</code>(BLE · HELLO) · <code>HmdRenderer</code>(순번 · ACK) · <code>HudMirror</code>(M-07 따라 그리기 — HMD <code>Screens</code>·<code>LiveHold</code>와 같은 규칙)</td></tr>
   <tr><td>모바일 화면</td><td><code>M01ShiftPrep</code> · <code>M07LiveView</code> · <code>M05InspectionHistory</code> · <code>ProductViews</code> · <code>DefectViewer</code> · <code>M06AdminDashboard</code> · <code>CommLogView</code></td></tr>
-  <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 결과 2초 · 큰 글자 · 면 칩) · <code>hud/MarkerView</code> · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
-  <tr><td>서버</td><td><code>api/stream.py</code>(판정 · 제품 구간 · 면) · <code>api/detect.py</code>(PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
+  <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 직전 결과 칸 · 큰 글자) · <code>hud/MarkerView</code> · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
+  <tr><td>서버</td><td><code>api/stream.py</code>(판정 · 제품 구간 · 면) · <code>api/detect.py</code>(PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/ws_stats.py</code>(연결 통계) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
 </table>
 
 <h4>시험</h4>
