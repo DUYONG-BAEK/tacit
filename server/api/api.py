@@ -44,6 +44,8 @@ DB 장애면 4503.
     GET  /storage                           디스크 사용량 (STORAGE_SCAN_S마다 계산해 둔 값)
 
 로그 (DEPLOY.md §4.1): 요청·결과를 logs/<날짜>.jsonl에 한 줄씩 남긴다 (stdout에도 같은 줄).
+/ws 연결은 게이트웨이 경로(8080)·직접 연결(8000) 모두 같은 항목을 남긴다 (2026-12-02): ws_stats(5초 — ws_stats.py),
+ws_message(OK inspect가 아닌 메시지), ws_close(누적·끊긴 이유). 직접 연결의 inspect.rx_at은 판정 서버가 받은 시각.
 날짜가 바뀌면 새 파일에 쓰고, 지우지 않는다. 제품 프레임 사진은 product_frames/<날짜>/<session_id>/<seq 6자리>.jpg에
 쓴다 — 받은 것이 JPEG면 그 바이트 그대로, I420 원본이면 FRAME_JPEG_QUALITY로 압축한다. 자동으로 지우지 않는다.
 """
@@ -66,7 +68,7 @@ from typing import Literal
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile, WebSocket
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -75,6 +77,7 @@ from ultralytics import YOLO, settings
 import db
 import detect
 import stream
+import ws_stats
 from stream import FEEDBACK_MODES, REVIEW_MARGIN, Inspections, Searching, initial_feedback, judge
 
 # Ultralytics는 기본값으로 사용 통계(추론 포함)를 외부로 보낸다 — 판정 서버에서는 끈다 (DEPLOY.md §7).
@@ -501,12 +504,12 @@ async def stream_endpoint(ws: WebSocket) -> None:
     log_fields = {"session": session_id, "source": "gateway" if client else "direct", "client": client,
                   "station": station, "mode": mode}
     opened = time.monotonic()
-    # ws_close 집계. frames(받은 수) = processed + skipped_frames(깨진 프레임) + 처리가 밀려 건너뛴 수.
+    # 수신·처리·전송 통계 — STATS_S초마다 ws_stats, 끝에 ws_close (게이트웨이·직접 연결 같은 항목, ws_stats.py).
+    # frames(받은 수) = processed + skipped_frames(깨진 프레임) + 처리가 밀려 건너뛴 수.
+    stats = ws_stats.WsStats()
     # saved는 저장을 시작한 수(result_id를 보낸 수)다 — 저장 실패는 frame_save_error 등으로 따로 남는다.
     # products = 시작한 면 검사 수 = done(완료) + incomplete(끊김, 연결 종료 포함)
-    counts = {"processed": 0, "skipped_frames": 0, "product_frames": 0, "defect_frames": 0, "saved": 0, "products": 0,
-              "done": 0, "incomplete": 0}
-    totals = {"decode": 0, "pd": 0, "qi": 0}  # ms 합계. decode·pd는 processed, qi는 product_frames로 나눈다
+    counts = {"saved": 0, "products": 0, "done": 0, "incomplete": 0}
     log_event("ws_open", **log_fields, peer=ws.client.host if ws.client else None)
     await db_call(db.open_session, session_id, station, log_fields["source"], client, mode, CONFIG)
 
@@ -534,17 +537,32 @@ async def stream_endpoint(ws: WebSocket) -> None:
     # 화면과 판정 사이가 벌어지지 않게 하기 위해서다.
     latest: bytes | None = None
     latest_seq = 0  # 받은 순번 (건너뛴 프레임 포함) — inspect의 seq
+    # 받은 시각 (monotonic 초, epoch ms). epoch은 직접 연결의 rx_at — 게이트웨이 경로는 게이트웨이가 받은 시각(I420 머리말)을 쓴다
+    latest_rx: tuple[float, int] = (0.0, 0)
     arrived = asyncio.Event()
 
     async def receive() -> None:
-        nonlocal latest, latest_seq
+        nonlocal latest, latest_seq, latest_rx
         while True:
             latest = await ws.receive_bytes()
             latest_seq += 1
+            latest_rx = (time.monotonic(), round(time.time() * 1000))
+            stats.on_receive(len(latest), latest_rx[0])
             arrived.set()
 
+    async def report() -> None:
+        """STATS_S초마다 ws_stats 한 줄 (연결이 끝나면 취소된다)."""
+        since = time.monotonic()
+        while True:
+            await asyncio.sleep(ws_stats.STATS_S)
+            now = time.monotonic()
+            log_event("ws_stats", **log_fields, **stats.take(now - since))
+            since = now
+
     receiver = asyncio.create_task(receive())
+    reporter = asyncio.create_task(report())
     error = None
+    close = None  # 끊긴 이유 — ws_close.close (앱·게이트웨이가 닫음 / 보내기 실패 / 서버 오류)
     try:
         while True:
             waiter = asyncio.create_task(arrived.wait())
@@ -553,34 +571,35 @@ async def stream_endpoint(ws: WebSocket) -> None:
             if receiver.done():  # 앱이 연결을 끊음
                 break
             messages = []
+            rx_mono = None
             if arrived.is_set():
                 arrived.clear()
                 data, latest = latest, None
                 seq = latest_seq
+                rx_mono, rx_wall = latest_rx
                 # 디코딩·PD·QI는 스레드에서 — 이벤트 루프(수신)를 막지 않는다
                 try:
                     image, rx_at, is_file, found, detections, timing = await asyncio.to_thread(process_frame, data)
                 except (OSError, Image.DecompressionBombError):  # 이미지가 아니거나 잘렸거나 너무 큰 프레임 — 이 프레임만 건너뛴다
-                    counts["skipped_frames"] += 1
+                    stats.on_broken()
                     found = None
                 if found is not None:
-                    counts["processed"] += 1
-                    for key, value in timing.items():
-                        totals[key] += value
+                    stats.on_processed(timing)
+                    if rx_at is None:  # 직접 연결(JPEG) — 판정 서버가 받은 시각. 게이트웨이 경로와 같은 뜻(서버가 프레임을 받은 시각)
+                        rx_at = rx_wall
                     if not found:
                         end = inspections.no_product(now_iso())  # 면이 없는 프레임 — 진행 중이던 검사는 미완료
                         if end:
                             finish(end)
                         messages += searching.no_product()
                     else:
-                        counts["product_frames"] += 1
                         searching.inspected()
                         h, w = image.shape[:2]
                         wall = now_iso()
                         message = judge(found, detections, detect.QI_CONF) | {
                             "seq": seq, "frame_size": [w, h], "result_id": None, "overlay_url": None, "rx_at": rx_at}
+                        stats.on_inspect(message["decision"])
                         if message["decision"] != "OK":
-                            counts["defect_frames"] += 1
                             now = time.monotonic()
                             if now - last_saved >= SAVE_INTERVAL_S:
                                 last_saved = now
@@ -604,16 +623,29 @@ async def stream_endpoint(ws: WebSocket) -> None:
             try:
                 for message in messages:
                     await ws.send_json(message)
-            except Exception:  # 앱이 끊음 — 수신 쪽도 곧 끝난다
+                    stats.on_sent(message["state"], rx_mono, time.monotonic())
+                    # 메시지 흐름 — OK inspect는 초당 여러 개라 개수(ws_stats.decisions)로만 남긴다 (게이트웨이 a4_message를 옮김)
+                    if message["state"] != "inspect" or message["decision"] != "OK":
+                        log_event("ws_message", **log_fields, message=message)
+            except Exception as e:  # 앱이 끊음 — 수신 쪽도 곧 끝난다
+                stats.on_send_failed()
+                close = {"by": "send_failed", "error": f"{type(e).__name__}: {e}"}
                 break
     except Exception as e:  # 추론 오류 등 — ws_close에 남기고 그대로 올린다
         error = e
         raise
     finally:
+        reporter.cancel()
         if not receiver.done():
             receiver.cancel()
         elif not receiver.cancelled():
-            receiver.exception()  # 연결 종료 예외를 회수 (미회수 경고 방지)
+            gone = receiver.exception()  # 연결 종료 예외를 회수 (미회수 경고 방지)
+            if isinstance(gone, WebSocketDisconnect):  # 1000 정상 종료 · 1001 떠남 · 1005·1006 닫는 코드 없이 끊김(네트워크 끊김·강제 종료)
+                close = {"by": "client", "code": gone.code, "reason": getattr(gone, "reason", None) or None}
+            elif gone is not None:
+                close = {"by": "client", "error": f"{type(gone).__name__}: {gone}"}
+        if close is None and error is not None:
+            close = {"by": "server", "error": f"{type(error).__name__}: {error}"}
         end = inspections.close(now_iso())  # 진행 중인 검사는 disconnect로 끝낸다 (앱에는 못 보낸다)
         if end:
             finish(end)
@@ -622,11 +654,7 @@ async def stream_endpoint(ws: WebSocket) -> None:
             await asyncio.wait_for(asyncio.shield(writing), timeout=60)
         except TimeoutError:
             log_event("write_timeout", **log_fields, pending=writes.qsize())
-        processed, product_frames = counts["processed"], counts["product_frames"]
-        ms_avg = {"decode": round(totals["decode"] / processed) if processed else None,
-                  "pd": round(totals["pd"] / processed) if processed else None,
-                  "qi": round(totals["qi"] / product_frames) if product_frames else None}
-        stats = {"duration_s": round(time.monotonic() - opened, 1), "frames": latest_seq, **counts, "ms_avg": ms_avg,
-                 "error": f"{type(error).__name__}: {error}" if error else None}
-        await db_call(db.close_session, session_id, stats)  # 연결 통계를 DB sessions.stats에도 (2026-11-09)
-        log_event("ws_close", **log_fields, **stats)
+        summary = {"duration_s": round(time.monotonic() - opened, 1), "frames": latest_seq, **stats.close_fields(),
+                   **counts, "error": f"{type(error).__name__}: {error}" if error else None, "close": close}
+        await db_call(db.close_session, session_id, summary)  # 연결 통계를 DB sessions.stats에도 (2026-11-09)
+        log_event("ws_close", **log_fields, **summary)

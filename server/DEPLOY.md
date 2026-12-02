@@ -24,8 +24,9 @@
 ## 1. 구성
 
 ```
-헤드마운트 카메라 → 앱 ─┬─ WebRTC 영상 (운영) ──▶ a4-gateway :8080 ── 원본 프레임(I420) ──▶ a4-api /ws :8000
-                       └─ JPEG 이미지 (테스트) ──────────────────────────────────▶ a4-api /ws :8000
+헤드마운트 카메라 → 앱 ─┬─ 압축: WebRTC 영상(VP8) ──▶ a4-gateway :8080 ── 원본 프레임(I420) ──▶ a4-api /ws :8000
+                       └─ 압축 안 함: JPEG 이미지 ─────────────────────────────────▶ a4-api /ws :8000
+   (앱 M-01에서 고른다 — 2026-12-02. 두 경로의 메시지·조회 결과·A4 API 진단 기록은 같다)
 a4-api: 프레임마다 PD ─(제품 있음)─▶ QI ─▶ inspect (프레임마다) ─▶ 면 검사 (같은 면 연속 5장) ─▶ product_end (검사마다)
         제품 프레임은 전부 사진 저장, 결함 프레임은 1초에 1장 오버레이 ─▶ a4-db 기록
 결과: a4-api ──▶ a4-gateway ──▶ 데이터 채널(JSON) ──▶ 앱
@@ -68,8 +69,10 @@ $PWD/
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
 │   ├── detect.py            PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
+│   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
-│   └── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
+│   ├── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
+│   └── test_ws_stats.py     연결 통계 시험 (pytest, 같은 방식)
 ├── gateway/                 WebRTC 게이트웨이 (이미지 a4-gateway, 빌드 컨텍스트 = gateway/)
 │   ├── Dockerfile
 │   ├── README.md
@@ -194,7 +197,9 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 | `feedback` | `PUT /products/{id}/feedback` 성공 | product_id, value, source(`live`/`history`), device |
 | `storage_scan`, `storage_scan_error` | `/storage` 용량 계산 (`STORAGE_SCAN_S`마다) | ms, data_bytes / error |
 | `write_error`, `write_timeout` | 연결의 기록 줄에서 예외 · 끊긴 뒤 60초 안에 남은 기록을 못 끝냄 | error / pending |
-| `ws_close` | 연결 종료 | session, source, client, station, mode, duration_s, frames, processed, skipped_frames, product_frames, defect_frames, saved, products, done, incomplete, ms_avg(decode/pd/qi), error — duration_s부터 error까지는 DB `sessions.stats`에도 같은 값 (2026-11-09) |
+| `ws_stats` | 연결 중 5초마다 (2026-12-02, 게이트웨이·직접 연결 모두) | session, source, client, station, mode, window_s, frames, kb_avg, mbps, gap_max_ms, broken, processed, lagged, product_frames, decisions(OK/REVIEW/NG), ms_avg(decode/pd/qi), rx_to_send_ms(avg/max), sent(searching/inspect/product_end), send_failed, total_frames, total_processed — 아래 표 |
+| `ws_message` | 앱(또는 게이트웨이)에 보낸 메시지 중 OK `inspect`가 아닌 것 (2026-12-02 — 전에는 게이트웨이 `a4_message`) | session, source, client, station, mode, message(보낸 메시지 그대로 — `searching`, NG·REVIEW `inspect`, `product_end`) |
+| `ws_close` | 연결 종료 | session, source, client, station, mode, duration_s, frames, processed, skipped_frames, product_frames, defect_frames, ms_avg(decode/pd/qi), bytes, gap_max_ms, decisions, rx_to_send_ms, sent, send_failed, saved, products, done, incomplete, error, close — duration_s부터 close까지는 DB `sessions.stats`에도 같은 값 (2026-11-09, 2026-12-02 bytes부터 close까지·sent 등 추가) |
 
 **`ws_close` 숫자** (연결 하나):
 
@@ -209,12 +214,20 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 | `products` | 이 연결에서 시작한 면 검사 수 = `done` + `incomplete` |
 | `done`, `incomplete` | 완료한 검사 수(같은 면 5장, 앱에 결과를 보냄) · 끊긴 검사 수(5장 전에 다른 면·면 없음·연결 끊김). **미완료가 많으면** PD가 같은 면을 5장 연속 못 잡는 것 — 규칙 완화를 검토한다 (2026-11-23) |
 | `ms_avg` | 프레임 한 장 평균 ms. decode·pd는 `processed`로, qi는 `product_frames`로 나눈다 (QI는 제품 프레임에서만 돈다). qi는 타일 하나가 아니라 **프레임 한 장**(1080p 8타일, 4K 32타일) 기준이다 |
+| `bytes` | 받은 바이트. 직접 연결은 JPEG, 게이트웨이 경로는 I420 원본(1440×1080 한 장 약 2.3MB) 크기라 두 경로의 값 크기가 다르다 |
+| `gap_max_ms` | 프레임 도착 간격의 최대값. 네트워크가 막히면 커진다 (직접 연결은 TCP라 손실 대신 멈칫으로 나타난다) |
+| `decisions` | 보낸 `inspect`의 판정별 수 {OK, REVIEW, NG} — 합 = `product_frames`, REVIEW + NG = `defect_frames` |
+| `rx_to_send_ms` | {avg, max} 프레임을 받은 때부터 그 프레임의 메시지를 보낸 때까지 — A4 API 안의 지연(처리가 밀린 대기 + 디코딩·PD·QI) |
+| `sent`, `send_failed` | 보낸 메시지 수 {searching, inspect, product_end} (연결 직후의 첫 `searching`은 빼고) · 보내기 실패 수 |
+| `close` | 끊긴 이유 — `{"by": "client", "code", "reason"}` 앱·게이트웨이가 닫음(1000 정상 종료, 1001 떠남, 1005·1006 닫는 코드 없이 끊김 — 네트워크 끊김·강제 종료) · `{"by": "send_failed", "error"}` 메시지를 보내다 실패 · `{"by": "server", "error"}` 처리 중 예외(`error`와 같다) |
+
+**`ws_stats`** (5초마다): `ws_close`와 같은 이름의 **5초 증가분**이다. 더해 `kb_avg`(한 장 평균 KB), `mbps`(받은 속도), `lagged`(처리가 밀려 건너뛴 수 = frames − processed − broken, 처리 중인 장 때문에 ±1), `broken`(= skipped_frames), `total_frames`·`total_processed`(누적). 앱 통신 로그의 5초 요약, 게이트웨이 `video_stats`와 같은 간격이라 같은 시각끼리 맞춰 본다 — 받은 수가 줄고 `gap_max_ms`가 크면 네트워크, 받은 수는 그대로인데 `lagged`·`rx_to_send_ms`가 크면 서버 처리, `send_failed`면 서버 → 앱 구간.
 
 - **처리가 밀려 건너뛴 수** = `frames − processed − skipped_frames`. 실제 처리 속도(fps)는 `processed / duration_s`다. 단 `duration_s`에는 영상이 오지 않은 시간도 들어가므로, 비추는 동안의 속도는 `frames` 행·`inspect_saved`의 `seq` 간격으로 본다 (2026-11-05 로그 분석).
 - 연결 사이에 합칠 때는 평균의 평균을 내지 않는다 — `ms_avg × 횟수`로 합계를 되살려 더한 뒤 나눈다.
 - `/predict`의 `ms.pd`·`ms.qi`는 모델 락 대기를 포함한다. `/ws`의 `ms`도 같다 (다른 연결·`/predict`와 모델을 나눠 쓴다).
-- `/ws`는 프레임마다 로그를 남기지 않는다 (저장한 결함 프레임만 `inspect_saved`). 메시지 흐름은 게이트웨이 로그 `a4_message`(NG·REVIEW, `searching`)와 `relay_summary`(개수)에서 본다.
-- 게이트웨이 이벤트는 `gateway/README.md`. 두 로그는 `ws_close.client` = 게이트웨이 `peer`로 맞추고, `relay_summary.inspect` = `ws_close.product_frames`여야 한다.
+- `/ws`는 OK `inspect`를 한 줄씩 남기지 않는다(초당 10여 개 — 개수는 `ws_stats`·`ws_close`의 `decisions`). 메시지 흐름은 `ws_message`(`searching`, NG·REVIEW `inspect`, `product_end`)에서 본다. 게이트웨이 경로와 직접 연결이 같은 기록을 남긴다 (2026-12-02 — 전에는 게이트웨이 `a4_message`에만 있었다).
+- 게이트웨이 이벤트는 `gateway/README.md` — WebRTC에만 있는 것(`video_stats`: 패킷·손실·jitter·디코딩, `peer_state`, 앱에 못 보낸 메시지 `a4_undelivered`, `relay_summary`)만 남긴다. 두 로그는 `ws_close.client` = 게이트웨이 `peer`로 맞추고, `relay_summary.inspect` = `ws_close.product_frames`여야 한다.
 - 없어진 이벤트 (2026-11-03): `product_reset`, `ws_frame`, `ws_result`, `result_timeout`, `result_late`, `decision`.
 
 ### 4.2 프레임·결과 저장
@@ -582,6 +595,7 @@ cp -a /tmp/new/api /tmp/new/gateway .
 cp /tmp/new/*.md .
 ls -A api; ls gateway
 #   기대: api 8개 (.dockerignore Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py)
+#         + 2026-12-02 코드부터 ws_stats.py (없으면 a4-api 가 뜨지 않는다)·test_ws_stats.py, 저장소에 있는 test_stream.py
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
@@ -710,6 +724,7 @@ cp -a /tmp/new/api /tmp/new/gateway .
 cp /tmp/new/*.md .
 ls -A api; ls gateway
 #   기대: api 8개 (.dockerignore Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py)
+#         + 2026-12-02 코드부터 ws_stats.py (없으면 a4-api 가 뜨지 않는다)·test_ws_stats.py, 저장소에 있는 test_stream.py
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
@@ -953,10 +968,10 @@ for v in videos/*; do
     a4-gateway python webrtc_client.py "/videos/${v##*/}" --station ST-01 --out "/out/${v##*/}"
 done
 #   기대: 연결 상태 connected → searching / inspect OK ×N / inspect seq … NG|REVIEW … result_id … → 영상 끝 → 요약
-grep '"a4_message"' logs/a4-gateway/$D.jsonl | python3 -c "
+grep '"ws_message"' logs/a4-api/$D.jsonl | grep '"source": "gateway"' | python3 -c "
 import sys, json
 m = [json.loads(l)['message'] for l in sys.stdin if json.loads(l)['message']['state'] == 'inspect']
-print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (a4_message에는 NG·REVIEW만 남는다)')"
+print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (ws_message에는 NG·REVIEW만 남는다)')"
 #   기대: ['decision', 'defect_label', 'detections', 'frame_size', 'overlay_url', 'products', 'result_id', 'score', 'seq', 'state', 'threshold']
 grep relay_summary logs/a4-gateway/$D.jsonl | tail -n 1
 grep ws_close logs/a4-api/$D.jsonl | grep '"source": "gateway"' | tail -n 1
@@ -1004,7 +1019,9 @@ rm -f trunc.jpg bomb.png black.jpg
 ```bash
 docker build --no-cache -t a4-api api/ && echo "BUILD OK"
 docker run --rm --entrypoint grep a4-api -c "class Inspections" stream.py
-#   기대: BUILD OK, 1 — 안 나오면 여기서 멈춘다 (아래를 실행하면 옛 이미지로 다시 뜬다). 2026-11-23 전 코드는 "class Products"
+docker run --rm --entrypoint grep a4-api -c "class WsStats" ws_stats.py
+#   기대: BUILD OK, 1, 1 — 안 나오면 여기서 멈춘다 (아래를 실행하면 옛 이미지로 다시 뜬다). 2026-11-23 전 코드는 "class Products",
+#         2026-12-02 전 코드는 ws_stats.py 가 없다
 export A4_DB_PASSWORD=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
 [ -n "$A4_DB_PASSWORD" ] && echo "password set" || echo "EMPTY — 여기서 멈춘다"
 docker rm -f a4-api
