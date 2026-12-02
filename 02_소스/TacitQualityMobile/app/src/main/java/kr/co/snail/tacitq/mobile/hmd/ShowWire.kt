@@ -21,8 +21,6 @@ data class ShowWire(
     val seq: Long,                                       // 순번 — HMD 가 역전을 걸러내는 근거
     @SerialName("ttl_ms") val ttlMs: Long = 0,           // 0 = 자동 소거 안 함
     val vibrate: Int = 0,
-    @SerialName("gesture_window") val gestureWindow: String = "NONE",
-    @SerialName("window_id") val windowId: String? = null,
     val fields: Map<String, String> = emptyMap(),
 )
 
@@ -58,8 +56,6 @@ fun ShowCommand.toWire(seq: Long) = ShowWire(
     seq = seq,
     ttlMs = ttlMs,
     vibrate = vibrate,
-    gestureWindow = gestureWindow,
-    windowId = windowId,
     fields = fields,
 )
 

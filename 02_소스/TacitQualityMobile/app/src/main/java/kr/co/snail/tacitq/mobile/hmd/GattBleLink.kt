@@ -345,7 +345,7 @@ class GattBleLink(
             onUp(ch.value ?: ByteArray(0))
     }
 
-    /** HMD → 폰 쪽지. 지금은 ACK 만 쓴다(HELLO·HEARTBEAT·GESTURE 는 3단계). */
+    /** HMD → 폰 쪽지. 지금은 ACK 만 쓴다(HELLO 는 UP 특성 읽기로 받는다). */
     private fun onUp(bytes: ByteArray) {
         runCatching {
             val o = json.parseToJsonElement(bytes.decodeToString()).jsonObject

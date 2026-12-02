@@ -54,16 +54,9 @@ class StateMachine(private var state: AppState = AppState()) {
             }
         }
 
-        // R09 · R10 — 제스처
-        is Event.Gesture -> onGesture(s, e)
+        // R09·R10(제스처)·R11(헤드 커서 이의) — 2026-12-02 삭제: HMD 에 고개 동작 입력이 없고 서버 규격에서 사람 판정 절차가 없어졌다
 
-        // R11 — 헤드 커서 (이의 사유 2택 선택)
-        is Event.CursorPick -> s.copy(openWindowId = null) to listOf(
-            Effect.Persist(Records.objection(s.lastObjectionPartId(), e.optionId)),
-            Effect.ShowScreen(Screens.guide(s.station, s.doneCount, s.profile)),
-        )
-
-        // R12 — 확인 대기 만료 / 제스처 확정
+        // R12 — 확인 대기 만료
         is Event.TimerFired -> onTimer(s, e)
 
         // R13 — 연속 불량: HMD 화면은 합격·불합격·통신불량 3가지만 쓴다 → 반장 알림 기록만 남긴다.
@@ -71,11 +64,7 @@ class StateMachine(private var state: AppState = AppState()) {
             Effect.NotifyLead("연속 불량 ${e.level} · ${e.defectType}"),
         )
 
-        // R14 · R15 — 라인 정지 / 재개
-        is Event.StopApproved -> s.copy(mode = Mode.LINE_STOPPED) to
-            listOf(Effect.ShowScreen(Screens.stopped(e.reason, e.at)))
-        is Event.ResumeApproved -> s.copy(mode = Mode.RUNNING) to
-            listOf(Effect.ShowScreen(Screens.guide(s.station, s.doneCount, s.profile)))
+        // R14·R15(라인 정지·재개) — 2026-12-02 삭제: 정지 요청·승인을 만드는 곳이 없었다
 
         // R16 — HMD 끊김. 화면 지시를 보낼 수 없다. HMD 가 스스로 H-09 를 띄운다.
         is Event.HmdLost -> s.copy(mode = Mode.OFFLINE) to
@@ -124,36 +113,7 @@ class StateMachine(private var state: AppState = AppState()) {
             listOf(Effect.Persist(Records.episode(e, verdict)))
     }
 
-    /** 제스처 — R09(끄덕/확정)·R10(젓기/이의). 문맥 게이팅으로 오인식을 막는다. */
-    private fun onGesture(s: AppState, e: Event.Gesture): Pair<AppState, List<Effect>> {
-        // 내가 연 창이 아니면 버린다. 오인식 방어의 핵심.
-        if (e.windowId == null || e.windowId != s.openWindowId) return s to emptyList()
-        if (e.repeats < 2) return s to emptyList()   // 2회 반복 요구
-        val p = s.parts.values.lastOrNull { it.phase == PartPhase.JUDGED } ?: return s to emptyList()
-
-        return when (e.kind) {
-            // R09 — 끄덕임. REVIEW 판정을 합격으로. 1초 취소 유예 후 확정.
-            "NOD" -> s.copy(openWindowId = null) to listOf(
-                Effect.StartTimer("commit:${p.id}", s.profile.commitGraceMs, p.id),
-                Effect.ShowScreen(Screens.countdown(p.id, "합격")),
-            )
-            // R10 — 가로젓기.
-            "SHAKE" -> if (p.verdict == Verdict.REVIEW)
-                // REVIEW 를 불합격으로 확정.
-                s.copy(openWindowId = null) to listOf(
-                    Effect.StartTimer("commit:${p.id}", s.profile.commitGraceMs, p.id),
-                    Effect.ShowScreen(Screens.countdown(p.id, "불합격")),
-                )
-            else {
-                // PASS/FAIL 판정에 대한 젓기 = 이의 제기 진입(H-05).
-                val win = "obj-${p.id}"
-                s.copy(openWindowId = win) to listOf(Effect.ShowScreen(Screens.objection(win)))
-            }
-            else -> s to emptyList()
-        }
-    }
-
-    /** 타이머 — R12(확인 초과)·제스처 확정 유예 만료. */
+    /** 타이머 — R12(확인 초과). */
     private fun onTimer(s: AppState, e: Event.TimerFired): Pair<AppState, List<Effect>> {
         val id = e.partId ?: return s to emptyList()
         val p = s.parts[id] ?: return s to emptyList()
@@ -162,12 +122,6 @@ class StateMachine(private var state: AppState = AppState()) {
             e.key.startsWith("confirm:") && p.phase == PartPhase.JUDGED ->
                 s.withPart(p.copy(phase = PartPhase.TIMEOUT)) to
                     listOf(Effect.Persist(Records.timeout(p)))
-            // 제스처 확정 유예 만료 → 확정(R09).
-            e.key.startsWith("commit:") ->
-                s.withPart(p.copy(phase = PartPhase.CONFIRMED)).bump() to listOf(
-                    Effect.Persist(Records.reviewDecided(p)),
-                    Effect.ShowScreen(Screens.guide(s.station, s.doneCount + 1, s.profile)),
-                )
             else -> s to emptyList()
         }
     }
@@ -175,8 +129,4 @@ class StateMachine(private var state: AppState = AppState()) {
     // ── 작은 도우미 — 상태를 불변으로 바꾼다 ──────────────
     private fun AppState.withPart(p: Part) = copy(parts = parts + (p.id to p))
     private fun AppState.bump() = copy(doneCount = doneCount + 1)
-
-    /** R11 — 이의 사유 선택 직전에 이의로 들어간 건을 찾는다(제스처 창 obj-<id>). */
-    private fun AppState.lastObjectionPartId(): String =
-        parts.values.lastOrNull { it.phase == PartPhase.JUDGED }?.id ?: ""
 }

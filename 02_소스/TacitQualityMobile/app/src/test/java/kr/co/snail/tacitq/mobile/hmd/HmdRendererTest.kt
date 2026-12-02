@@ -47,12 +47,6 @@ class HmdRendererTest {
             Screens.idle(),
             Screens.pass(e, ttl = 1_500),
             Screens.fail(e),
-            Screens.review(e, "w-1"),
-            Screens.countdown("A_0001", "합격"),
-            Screens.objection("obj-A_0001"),
-            Screens.alert("DENT", 4, 10),
-            Screens.stopped("연속 불량 ALERT", 1_000),
-            Screens.recover("A_0001", 2_600),
             Screens.overlay("서버 지연 · 검사 계속"),
             Screens.overlayOff(),
         )
@@ -88,11 +82,11 @@ class HmdRendererTest {
     @Test fun `와이어 JSON 은 계약 필드명을 쓴다`() = runTest {
         val ble = FakeBle(autoAck = true)
         val r = HmdRenderer(ble).also { ble.renderer = it }
-        r.show(Screens.review(sampleJudge(), "w-42"))
+        r.show(Screens.pass(sampleJudge(), ttl = 1_500))
         val sent = String(ble.writes.first())
         assertTrue(sent.contains("\"cmd\":\"SHOW\""))
-        assertTrue(sent.contains("\"gesture_window\":\"YESNO\""))
-        assertTrue(sent.contains("\"window_id\":\"w-42\""))
-        assertTrue(sent.contains("\"screen\":\"H-04\""))
+        assertTrue(sent.contains("\"ttl_ms\":1500"))
+        assertTrue(sent.contains("\"screen\":\"H-02\""))
+        assertFalse("제스처 필드는 없앴다(2026-12-02)", sent.contains("gesture_window") || sent.contains("window_id"))
     }
 }

@@ -18,7 +18,7 @@ import java.util.UUID
  *
  * HMD = GATT 서버(광고), 모바일 = 클라이언트.
  *  - [DOWN] 모바일 → HMD 쪽지(SHOW·PING·HINT·LIVE·RESULT). write / write-no-response(LIVE).
- *  - [UP]   HMD → 모바일 쪽지(ACK, 이후 HELLO·HEARTBEAT·GESTURE). notify.
+ *  - [UP]   HMD → 모바일 쪽지 ACK(notify) · HELLO(읽기).
  */
 object BleUuids {
     val SERVICE: UUID = UUID.fromString("9e7a1000-3c5b-4f0e-8d21-5a7c0d4e6b01")
@@ -39,8 +39,6 @@ data class ShowWire(
     val seq: Long,
     @SerialName("ttl_ms") val ttlMs: Long = 0,           // 0 = 자동 소거 안 함
     val vibrate: Int = 0,                                 // 모바일이 동시에 울리는 횟수 — HMD 는 쓰지 않음
-    @SerialName("gesture_window") val gestureWindow: String = "NONE",
-    @SerialName("window_id") val windowId: String? = null,
     val fields: Map<String, String> = emptyMap(),
 )
 

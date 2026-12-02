@@ -340,7 +340,6 @@ class InspectionService : LifecycleService() {
             Mode.RUNNING -> "${s.station} · ${s.doneCount}건 · 정상"
             Mode.DEGRADED -> "${s.station} · 서버 지연 — 검사 계속"
             Mode.OFFLINE -> "연결 끊김 — 육안 검사 모드"
-            Mode.LINE_STOPPED -> "라인 정지 중"
             else -> "검사 대기 중"
         }
         getSystemService(NotificationManager::class.java).notify(NOTI_ID, notification(text))

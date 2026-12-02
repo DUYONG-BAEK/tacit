@@ -30,8 +30,6 @@ sealed interface Effect {
 data class ShowCommand(
     val screen: String,                          // "H-01" ~ "H-09" · "OVERLAY"
     val ttlMs: Long = 0,                          // 0 = 수동 소거, >0 = 자동 소거
-    val gestureWindow: String = "NONE",          // NONE·OBJECT·YESNO·CURSOR·RETRY
-    val windowId: String? = null,                // 제스처 창 식별자 — HMD 가 GESTURE 로 되돌려 문맥 게이팅
     val vibrate: Int = 0,
     val fields: Map<String, String> = emptyMap(),
     val seq: Long = 0,                            // 렌더러가 채움

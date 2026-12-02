@@ -3,9 +3,6 @@ package kr.co.snail.tacitq.hmd.hud
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.LinearLayout
 import android.widget.TextView
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
 import kr.co.snail.tacitq.hmd.protocol.Downlink
@@ -167,31 +164,12 @@ class HudController(
         b.lines.set(spec.lines.joinToString("\n"), Tone.STOP)
         drawLive()                                            // 큰 글자(LIVE > HINT > 기본값)·직전 검사 결과 칸 — 한 곳에서 정한다
         b.keys.text = spec.keys.joinToString("      ")
-
-        b.options.removeAllViews()
-        spec.options.forEach { label ->
-            b.options.addView(
-                TextView(b.root.context).apply {
-                    text = label
-                    gravity = Gravity.CENTER
-                    setTextColor(Tone.STOP.argb)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                    setBackgroundColor(0x33FFFFFF)
-                    setPadding(dp(18), dp(14), dp(18), dp(14))
-                },
-                LinearLayout.LayoutParams(dp(216), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(12); marginEnd = dp(12)
-                },
-            )
-        }
     }
 
     private fun TextView.set(text: String, tone: Tone) {
         this.text = text
         setTextColor(tone.argb)
     }
-
-    private fun dp(v: Int) = (v * b.root.resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAG = "TacitQ.Hud"
