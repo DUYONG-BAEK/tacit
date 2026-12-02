@@ -33,6 +33,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
+import kr.co.snail.tacitq.hmd.hud.AlertSounds
 import kr.co.snail.tacitq.hmd.hud.HudController
 import kr.co.snail.tacitq.hmd.link.BleServer
 import kr.co.snail.tacitq.hmd.link.LinkService
@@ -83,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var hud: HudController
+    private lateinit var sounds: AlertSounds
     private var bleState: BleServer.State? = null
     private var bleLabel = "-"
 
@@ -125,7 +127,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         // BLE 는 대기 서비스(LinkService)가 늘 켜 둔다 — 폰 쪽지가 오면 서비스가 이 화면을 앞으로 부르고 쪽지를 넘긴다
-        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) })
+        sounds = AlertSounds(this)
+        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) }, play = sounds::play)
         startLink()
         LinkService.attach(linkUi)
         if (BuildConfig.DEBUG) registerDebugInjector()
@@ -434,6 +437,7 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacksAndMessages(null)
         if (BuildConfig.DEBUG) unregisterReceiver(debugInjector)
         hud.stop()
+        sounds.release()
         LinkService.detach(linkUi)
         camera2?.stop()
         encoder?.stop()

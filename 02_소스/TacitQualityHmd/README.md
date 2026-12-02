@@ -15,6 +15,7 @@
 | 실시간 결함 | BLE `LIVE` `{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[x1,y1,x2,y2]]}` → 판정 글자(✕ 불량 빨강 · ? 애매 노랑) + 결함 원(`hud/MarkerView.kt`). 마지막 결함 뒤 0.5초 유지, `d:null`·BLE 끊김이면 즉시 지움(`hud/LiveHold.kt`). 큰 글자 우선순위 LIVE > HINT > 기본 |
 | HELLO | 폰이 UP 특성을 읽으면(연결 직후 · 영상 끊김 · 30초마다) 영상 주소 · **카메라 상태**(정상 · 꺼짐 — 앱이 화면 뒤 · 화면이 아직 안 뜸 · 카메라 열기 대기 · 시작 실패 등) · **배터리 %·충전 중**을 알려 준다 — 폰 M-01·M-07·통신 로그. 카메라 상태는 HMD 상태줄에도 `⚠ 카메라 …` |
 | 3초 무소식 | 폰이 끊기면 H-09(수동 판정)를 스스로 띄운다 |
+| 알림음 | 4가지뿐(`hud/SoundCues.kt` · `hud/AlertSounds.kt`) — **불합격** 부저(RESULT FAIL) · **합격**(RESULT PASS) · **시작·복구** 올라가는 음(연결 대기·대기·H-09 → 조준 화면) · **멈춤** 내려가는 음(조준 화면 → 교대 마감 대기·H-09). 마감인지 끊김인지는 화면으로 구별. 소리는 520 기본 소리에서 골라 `res/raw` 에 넣었다(Alarm_Buzzer · Heaven · Sirrah · F1_New_SMS). 경보 볼륨으로 난다(앱이 볼륨 키를 버튼으로 쓰므로). 재연결 때 폰이 직전 결과를 다시 보내면 그 결과음이 한 번 더 난다(감수) |
 
 폰 앱의 M-07 은 이 HUD 를 똑같이 따라 그린다(모바일 `hmd/HudMirror.kt`). **`hud/Screens.kt`(idle·aim)·`hud/LiveHold.kt` 를 바꾸면 모바일 HudMirror 도 같이 고친다.**
 
@@ -84,5 +85,10 @@ $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j))
 adb -s <HMD> shell am broadcast -a kr.co.snail.tacitq.hmd.SHOW --es b64 $b
 ```
 (SHOW 도 같은 방법. 조준 화면에서만 LIVE 가 그려진다 — 먼저 `{"cmd":"SHOW","screen":"H-01","seq":1,"fields":{"part_no":"P"}}`)
+
+알림음도 같은 방법으로 들어 본다(seq 는 앞 것보다 크게):
+- 시작음: `{"cmd":"SHOW","screen":"H-01","seq":1,"fields":{"part_no":"P"}}` (연결 대기·대기 화면에서)
+- 불합격음 · 합격음: `{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}` · `{"cmd":"RESULT","d":"PASS","f":"상면"}`
+- 멈춤음: `{"cmd":"SHOW","screen":"H-01","seq":2,"fields":{"state":"IDLE"}}` (조준 화면에서)
 
 > ㈜스네일 · 대외비 — 외부 공개 금지

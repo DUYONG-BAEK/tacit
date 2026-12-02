@@ -17,10 +17,12 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
  *  - SHOW: [ShowGate] 로 순번 검사 → 그리기 → ACK([sendUp]). 같은 seq(재전송)는 ACK 만.
  *  - ttl_ms > 0: 시간이 지나도 더 새 쪽지가 없으면 대기 화면으로 되돌린다(H-02 합격 1.5초 소거).
  *  - 3초 무소식: H-09 수동 판정을 스스로 띄운다(R16).
+ *  - 알림음([SoundCues]): 화면이 바뀔 때(시작·복구 · 마감·끊김)와 검사 결과(RESULT)마다 [play].
  */
 class HudController(
     private val b: ActivityMainBinding,
     private val sendUp: (ByteArray) -> Boolean,
+    private val play: (Cue) -> Unit = {},
 ) {
     private val gate = ShowGate()
     private val main = Handler(Looper.getMainLooper())
@@ -48,7 +50,7 @@ class HudController(
             is Downlink.Ping -> gate.onPing(now)
             is Downlink.Hint -> onHint(msg, now)
             is Downlink.Live -> onLive(msg, now)
-            is Downlink.Result -> { gate.onPing(now); liveHold.onResult(msg); drawLive() }
+            is Downlink.Result -> { gate.onPing(now); liveHold.onResult(msg); drawLive(); SoundCues.onResult(msg.d)?.let(play) }
             is Downlink.Unknown -> Log.w(TAG, "모르는 쪽지: ${msg.reason} (${bytes.size}B)")
         }
     }
@@ -156,6 +158,7 @@ class HudController(
 
     private fun render(base: HudSpec) {
         if (base.screen == "H-01" && base.big.isEmpty()) lastAim = base     // 안내가 덧씌워지기 전 원본을 기억
+        SoundCues.onScreen(current?.screen, base.screen)?.let(play)
         current = base
         val spec = base
         b.hud.setBackgroundColor(spec.bg)
