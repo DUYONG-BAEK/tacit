@@ -6,9 +6,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
@@ -64,18 +67,47 @@ class LinkService : Service() {
             NotificationChannel(CH_ID, "폰 연결 대기", NotificationManager.IMPORTANCE_LOW),
         )
         startForegroundCompat("폰 연결 대기 중")
+        ContextCompat.registerReceiver(
+            this, btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
+    /**
+     * 부팅·업데이트·앱 실행 때 불린다. BLE 가 꺼진 채 멈춰 있으면(블루투스가 꺼진 상태로 시작 · 광고 실패) 다시 시작한다 —
+     * 전에는 한 번 시작에 실패하면 HMD 재부팅이나 강제 중지 전까지 광고하지 않았다(2026-12-02).
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (ble == null) startBle()
+        when {
+            ble == null -> startBle()
+            state == BleServer.State.OFF || state == BleServer.State.UNSUPPORTED -> {
+                Log.i(TAG, "BLE ${state?.label} → 다시 시작")
+                restartBle()
+            }
+        }
         return START_STICKY
+    }
+
+    /** 블루투스 켜짐·꺼짐 — 켜지면 BLE 를 새로 시작한다(꺼진 채 대기 서비스가 켜졌거나, 도중에 껐다 켠 경우) */
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_ON -> {
+                    Log.i(TAG, "블루투스 켜짐 → BLE 다시 시작")
+                    restartBle()
+                }
+                BluetoothAdapter.STATE_OFF -> {
+                    Log.w(TAG, "블루투스 꺼짐 — 켜지면 다시 시작")
+                    stopBle()
+                }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        ble?.stop()
-        ble = null
+        runCatching { unregisterReceiver(btReceiver) }
+        stopBle()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -89,6 +121,16 @@ class LinkService : Service() {
         }
         ble = BleServer(this, onDown = ::onDown, onState = ::onState, hello = ::hello).also { it.start() }
         Log.i(TAG, "BLE 대기 시작")
+    }
+
+    private fun stopBle() {
+        ble?.let { runCatching { it.stop() } }
+        ble = null
+    }
+
+    private fun restartBle() {
+        stopBle()
+        startBle()
     }
 
     /** 폰 → HMD 쪽지(메인 스레드) — 화면을 앞으로 부르고, 화면이 붙어 있으면 넘기고 없으면 SHOW 만 대신 ACK·보관 */
