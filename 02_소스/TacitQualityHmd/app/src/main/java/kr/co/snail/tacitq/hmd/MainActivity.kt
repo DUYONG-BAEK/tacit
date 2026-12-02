@@ -126,7 +126,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // BLE 는 대기 서비스(LinkService)가 늘 켜 둔다 — 폰 쪽지가 오면 서비스가 이 화면을 앞으로 부르고 쪽지를 넘긴다
-        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) })
+        // 폰이 교대를 마감하면(대기 화면) 화면을 뒤로 보낸다 — 뒤로 가면 카메라를 놓는다(onStop). 다음 검사 시작 때 대기 서비스가 다시 띄운다
+        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) }, onShiftClosed = {
+            Log.i(TAG, "교대 마감 → 화면을 뒤로(카메라 끔)")
+            moveTaskToBack(true)
+        })
         startLink()
         LinkService.attach(linkUi)
         if (BuildConfig.DEBUG) registerDebugInjector()
@@ -357,6 +361,8 @@ class MainActivity : AppCompatActivity() {
         }
         lastFrameAt = capturedAt
         stats.onAnalyzed()
+        // 받을 폰이 없으면 JPEG 를 만들지 않는다 — 변환이 HMD 에서 가장 무거운 일이다(배터리·발열). 미리보기는 그대로
+        if (server.viewerCount == 0) { image.close(); return }
         // 초당 MJPEG_FPS 장만 JPEG 로 만든다(HMD → 폰 영상량을 아낀다 — 폰은 받는 대로 서버로 보내므로 이 장수가 서버 도착 상한).
         // 예정 시각 방식에 반 간격 허용 — 도착 간격이 조금 흔들려도 다음 장을 버리지 않아 평균이 MJPEG_FPS 가 된다.
         if (capturedAt < nextSendAt - MJPEG_FRAME_MS / 2) { image.close(); return }

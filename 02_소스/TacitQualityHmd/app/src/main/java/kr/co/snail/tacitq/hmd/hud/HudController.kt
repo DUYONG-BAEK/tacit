@@ -21,6 +21,8 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
 class HudController(
     private val b: ActivityMainBinding,
     private val sendUp: (ByteArray) -> Boolean,
+    /** 모바일이 교대를 마감함(H-01 IDLE) — ACK 를 보낸 뒤 부른다 */
+    private val onShiftClosed: () -> Unit = {},
 ) {
     private val gate = ShowGate()
     private val main = Handler(Looper.getMainLooper())
@@ -90,6 +92,7 @@ class HudController(
         val acked = sendUp(Wire.ack(w.seq, renderedAt))
         lastInfo = "seq=${w.seq} ${w.screen} ack=${if (acked) "보냄" else "못보냄"} ${renderedAt - now}ms"
         Log.i(TAG, "SHOW $lastInfo")
+        if (shiftClosed && w.screen == "H-01") main.post { onShiftClosed() }
     }
 
     /** ttl 만료(합격 1.5초 · 불합격 2초) → 마지막 조준 화면(카메라)으로 */

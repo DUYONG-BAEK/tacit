@@ -176,6 +176,17 @@ class HudLogicTest {
         assertTrue("FACES 는 더 쓰지 않는다", Wire.parse("""{"cmd":"FACES","s":[],"all":[],"c":false}""".encodeToByteArray()) is Downlink.Unknown)
     }
 
+    @Test fun `고개 동작 입력이 없으므로 끄덕임·가로젓기 안내를 띄우지 않는다`() {
+        val screens = listOf(
+            Screens.manual(null),
+            Screens.from(show("H-04", "part_id" to "A_0250", "confidence" to "0.62")),
+            Screens.from(show("H-08", "part_id" to "A_0250", "delay_ms" to "1200")),
+        )
+        screens.forEach { s ->
+            assertFalse("${s.screen} ${s.keys}", s.keys.any { "끄덕" in it || "가로젓" in it })
+        }
+    }
+
     @Test fun `직전 검사 결과는 큰 글자를 가리지 않고 다음 결과까지 남는다`() {
         val hold = LiveHold()
         val aim = Screens.from(kr.co.snail.tacitq.hmd.protocol.ShowWire(screen = "H-01", seq = 1))

@@ -10,14 +10,18 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HMD HELLO — BLE UP 특성 읽기 응답. HMD 앱 `protocol/Wire.kt` hello() 와 필드가 같아야 한다.
- * {"type":"HELLO","video_url":"http://IP:8080","camera":"정상 …","battery":87,"charging":false}
- * 옛 HMD 앱은 camera·battery·charging 이 없다(null).
+ * {"type":"HELLO","video_url":"http://IP:8080","camera":"정상 …","battery":87,"charging":false,"hmd_name":"…","hmd_id":"…"}
+ * 옛 HMD 앱은 camera·battery·charging·hmd_name·hmd_id 가 없다(null).
  */
 data class HmdHello(
     val videoUrl: String?,
     val camera: String? = null,
     val battery: Int? = null,
     val charging: Boolean? = null,
+    /** HMD 블루투스 이름(HMD 설정에서 바꿀 수 있음) */
+    val name: String? = null,
+    /** HMD 고유 값(ANDROID_ID) — 같은 이름의 HMD 가 여럿이어도 구분된다 */
+    val id: String? = null,
 ) {
     /** 배터리 부족 — 충전 중이면 아니다 */
     val batteryLow: Boolean get() = battery != null && battery < BATTERY_LOW && charging != true
@@ -37,6 +41,8 @@ data class HmdHello(
                 camera = o.str("camera"),
                 battery = (o["battery"] as? JsonPrimitive)?.intOrNull,
                 charging = (o["charging"] as? JsonPrimitive)?.booleanOrNull,
+                name = o.str("hmd_name")?.takeIf { it.isNotBlank() },
+                id = o.str("hmd_id")?.takeIf { it.isNotBlank() },
             )
         } catch (e: Exception) {
             null

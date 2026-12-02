@@ -58,7 +58,7 @@ import kr.co.snail.tacitq.mobile.vm.AppViewModel
  * 똑같이 그려(HudMirror) HMD 를 쓴 작업자가 보는 화면을 폰에서 그대로 본다.
  *
  * HMD 에 따로 붙지 않고 서비스가 이미 받는 프레임 중 마지막 1장([InspectionService.liveFrame])만 쓴다.
- * 화면이 보일 때만, 초당 최대 10장만 그림으로 바꾼다 — 주머니 속(화면 꺼짐)에서는 비용 없음.
+ * 화면이 보일 때만, 초당 최대 10장만 그림으로 바꾼다 — 화면이 꺼져 있거나 다른 메뉴에 있으면 비용 없음.
  */
 @OptIn(FlowPreview::class)
 @Composable
@@ -67,6 +67,7 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
     val hmdInfo by InspectionService.hmdInfo.collectAsStateWithLifecycle()
+    val hmdPeer by InspectionService.hmdPeer.collectAsStateWithLifecycle()
     val status by InspectionService.relayStatus.collectAsStateWithLifecycle()
     val liveMark by InspectionService.liveMark.collectAsStateWithLifecycle()
     val lastDefectId by InspectionService.lastDefectId.collectAsStateWithLifecycle()
@@ -156,7 +157,10 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
             Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
             Field("HMD 화면(BLE)", hmdBle, modifier = Modifier.weight(1f))
         }
-        Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null)
+        Row {
+            Field("연결된 HMD", hmdPeerText(hmdPeer, hmdInfo), modifier = Modifier.weight(1f))
+            Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null, modifier = Modifier.weight(1f))
+        }
         Row {
             Field("엣지", if (s?.edgeConnected == true) "연결" else "끊김", accent = if (s?.edgeConnected == true) null else T.Red, modifier = Modifier.weight(1f))
             Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-", modifier = Modifier.weight(1f))

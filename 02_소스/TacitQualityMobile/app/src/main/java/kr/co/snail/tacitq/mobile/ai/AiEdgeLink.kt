@@ -46,6 +46,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -82,8 +83,18 @@ class AiEdgeLink(
     // WebRTC 콜백(신호 스레드)에서 pc 를 닫으면 멈추므로, 연결 다루기는 모두 이 한 줄 스레드에서 한다
     private val linkThread = Executors.newSingleThreadExecutor { Thread(it, "AiEdgeLink") }.asCoroutineDispatcher()
 
+    /** HMD JPEG 한 장 — [capturedAt] HMD 촬영 시각(HMD 시계), [receivedAt] 폰이 받은 시각(폰 시계) */
+    private class Incoming(val jpeg: ByteArray, val capturedAt: Long, val receivedAt: Long)
+
     /** HMD 최신 JPEG 1장 — 변환이 끝나기 전에 새 장이 오면 덮어쓴다(밀린 프레임은 버림) */
-    private val latest = Channel<ByteArray>(Channel.CONFLATED)
+    private val latest = Channel<Incoming>(Channel.CONFLATED)
+    /** 구간별 지연(M5) — 통신 로그 5초 요약 */
+    private val latency = LatencyMeter()
+    /** JPEG 풀기 + I420 변환 시간(5초 요약용) — 영상 스레드에서 쌓고 연결 스레드에서 꺼낸다 */
+    private val convertNs = AtomicLong()
+    private val converted = AtomicInteger()
+    /** 다시 쓰는 그림 버퍼(M4) — 장마다 약 6MB(1440×1080 ARGB)를 새로 잡지 않게. 영상 스레드(pumpLoop)에서만 */
+    private var reuse: Bitmap? = null
     @Volatile private var received = 0L
     @Volatile private var sent = 0L
     @Volatile private var width = 0
@@ -132,7 +143,8 @@ class AiEdgeLink(
     @Suppress("UNUSED_PARAMETER")
     fun offer(hmdSeq: Long, capturedAt: Long, data: ByteArray, codec: String = "jpeg", key: Boolean = true) {
         received++
-        if (codec == "jpeg") latest.trySend(data)    // H.265 는 1차 범위 밖(설계서 §3) — HMD 기본값이 MJPEG
+        // H.265 는 1차 범위 밖(설계서 §3) — HMD 기본값이 MJPEG
+        if (codec == "jpeg") latest.trySend(Incoming(data, capturedAt, System.currentTimeMillis()))
     }
 
     /** 취소될 때까지 연결·재연결·영상 넣기를 돌린다. */
@@ -253,6 +265,7 @@ class AiEdgeLink(
         val u = nUnknown.getAndSet(0)
         val line = "최근 ${STATS_MS / 1000}초: HMD 영상 ${r}장 받음 · 서버로 ${s}장 보냄 · 서버 메시지 inspect ${nInspect.getAndSet(0)} · " +
             "searching ${nSearching.getAndSet(0)} · product_end ${nProduct.getAndSet(0)}" + (if (u > 0) " · 모르는 메시지 $u (예: $lastUnknown)" else "") +
+            convertAvg() + (latency.take()?.let { " · ${it.line()}" } ?: "") +
             (sentInfo?.let { " · $it" } ?: "")
         if (r > 0L) {
             if (idleSince > 0L) CommLog.i(AI, TAG,
@@ -272,6 +285,13 @@ class AiEdgeLink(
             idleLogged = now
             CommLog.w(AI, TAG, "HMD 영상 없음 ${(now - idleSince) / 60_000}분째 — 서버로 보낸 프레임 없음 (1분마다 한 줄)")
         }
+    }
+
+    /** 폰 변환(JPEG 풀기 + I420) 평균 — 넣은 장이 없으면 빈 문자열 */
+    private fun convertAvg(): String {
+        val n = converted.getAndSet(0)
+        val ns = convertNs.getAndSet(0)
+        return if (n == 0) "" else " · 폰 변환 평균 %.1fms".format(ns / 1e6 / n)
     }
 
     /**
@@ -350,7 +370,7 @@ class AiEdgeLink(
             val msg = AiMessages.parse(text)
             if (firstMessage) { firstMessage = false; CommLog.i(AI, TAG, "첫 서버 메시지 ← ${text.take(300)}") }
             when (msg) {
-                is AiMsg.Inspect -> nInspect.incrementAndGet()
+                is AiMsg.Inspect -> { nInspect.incrementAndGet(); latency.onInspect(msg.seq, System.currentTimeMillis()) }
                 is AiMsg.Searching -> nSearching.incrementAndGet()
                 is AiMsg.ProductEnd -> {
                     nProduct.incrementAndGet()
@@ -365,6 +385,7 @@ class AiEdgeLink(
     }
 
     private fun onConnected() {
+        latency.reset()                                  // 서버 순번이 1부터 다시 시작한다 — 영상을 넣기([connected]) 전에
         connected = true
         CommLog.i(AI, TAG, "연결됨 — 영상 전송 시작, 서버 메시지 대기 ($baseUrl)")
         firstMessage = true
@@ -372,6 +393,7 @@ class AiEdgeLink(
         statsReceived = received; statsSent = sent; lastStats = System.currentTimeMillis(); idleSince = 0L
         connectedAt = lastStats; everReceived = false
         sentAtConnect = sent; rtcPrev = RtcCount(); sentInfo = null
+        convertNs.set(0); converted.set(0)
         policy.onConnected()
         flow.onConnected()
         if (unreachable) { unreachable = false; emit(Event.EdgeRecovered) }
@@ -401,35 +423,53 @@ class AiEdgeLink(
      * 서버 도착이 초당 6.9장이었다. 프레임이 없으면 잠들어 기다린다(바쁜 대기 없음).
      */
     private suspend fun pumpLoop() {
-        for (jpeg in latest) {
-            if (connected) runCatching { push(jpeg) }.onFailure { CommLog.w(AI, TAG, "프레임 변환 실패: ${it.message}") }
+        for (f in latest) {
+            if (connected) runCatching { push(f) }.onFailure { CommLog.w(AI, TAG, "프레임 변환 실패: ${it.message}") }
         }
     }
 
-    /** JPEG → I420 → 영상 트랙. 안드로이드 ARGB_8888 은 메모리상 R,G,B,A 순서 = libyuv "ABGR". */
-    private fun push(jpeg: ByteArray) {
-        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size,
-            BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }) ?: return
-        try {
-            val w = bmp.width and 1.inv()
-            val h = bmp.height and 1.inv()
-            val need = bmp.rowBytes * bmp.height
-            val buf = argb?.takeIf { it.capacity() >= need }
-                ?: ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder()).also { argb = it }
-            buf.clear()
-            bmp.copyPixelsToBuffer(buf)
-            buf.rewind()
-            val i420 = JavaI420Buffer.allocate(w, h)
-            YuvHelper.ABGRToI420(buf, bmp.rowBytes, i420.dataY, i420.strideY, i420.dataU, i420.strideU,
-                                 i420.dataV, i420.strideV, w, h)
-            val frame = VideoFrame(i420, 0, System.nanoTime())
-            source.capturerObserver.onFrameCaptured(frame)
-            frame.release()
-            width = w; height = h
-            sent++
-        } finally {
-            bmp.recycle()
+    /**
+     * JPEG → I420 → 영상 트랙. 안드로이드 ARGB_8888 은 메모리상 R,G,B,A 순서 = libyuv "ABGR".
+     * 그림 버퍼는 [reuse] 를 다시 쓴다. I420 버퍼는 WebRTC 가 압축을 마치면 스스로 놓는다(네이티브 메모리, GC 대상 아님).
+     */
+    private fun push(f: Incoming) {
+        val t0 = System.nanoTime()
+        val bmp = decode(f.jpeg) ?: return
+        val w = bmp.width and 1.inv()
+        val h = bmp.height and 1.inv()
+        val need = bmp.rowBytes * bmp.height
+        val buf = argb?.takeIf { it.capacity() >= need }
+            ?: ByteBuffer.allocateDirect(need).order(ByteOrder.nativeOrder()).also { argb = it }
+        buf.clear()
+        bmp.copyPixelsToBuffer(buf)
+        buf.rewind()
+        val i420 = JavaI420Buffer.allocate(w, h)
+        YuvHelper.ABGRToI420(buf, bmp.rowBytes, i420.dataY, i420.strideY, i420.dataU, i420.strideU,
+                             i420.dataV, i420.strideV, w, h)
+        convertNs.addAndGet(System.nanoTime() - t0); converted.incrementAndGet()
+        val frame = VideoFrame(i420, 0, System.nanoTime())
+        source.capturerObserver.onFrameCaptured(frame)
+        frame.release()
+        latency.onPushed(f.capturedAt, f.receivedAt)
+        width = w; height = h
+        sent++
+    }
+
+    /** JPEG 풀기 — [reuse] 에 덮어쓴다. 크기가 커져 못 쓰면(HMD 해상도 변경) 새로 잡아 그것을 다시 쓴다. */
+    private fun decode(jpeg: ByteArray): Bitmap? {
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
+            inBitmap = reuse
         }
+        val bmp = try {
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+        } catch (e: IllegalArgumentException) {
+            opts.inBitmap = null
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+        }
+        if (bmp != null) reuse = bmp
+        return bmp
     }
 
     // ── SDP 콜백 → 코루틴 ─────────────────────────────────

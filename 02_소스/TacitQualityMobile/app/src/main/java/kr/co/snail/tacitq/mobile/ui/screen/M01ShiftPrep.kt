@@ -149,6 +149,7 @@ private fun RunningStatus() {
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
     val hmd by InspectionService.hmdInfo.collectAsStateWithLifecycle()
+    val peer by InspectionService.hmdPeer.collectAsStateWithLifecycle()
     val st = s
 
     SectionTitle("검사 중 상태")
@@ -156,6 +157,7 @@ private fun RunningStatus() {
         Field("HMD 연결 (BLE)", hmdBle, accent = if (hmdBle == "HMD 연결됨") null else T.Red, modifier = Modifier.weight(1f))
         Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
     }
+    Field("연결된 HMD", hmdPeerText(peer, hmd))
     Row {
         val cam = hmd?.camera
         Field("HMD 카메라", cam ?: "-", accent = if (cam == null || cam.startsWith("정상")) null else T.Red, modifier = Modifier.weight(1f))
@@ -212,6 +214,15 @@ private fun <V> Choice(title: String, options: List<Pair<V, String>>, value: V, 
             )
         }
     }
+}
+
+/**
+ * 연결된 HMD 한 줄 — M-01·M-07 공통. "이름(BLE 주소) · ID 고유 값 끝 6자리". 이름은 HMD 블루투스 이름(HMD 설정에서 바꿈).
+ * 옛 HMD 앱은 HELLO 에 고유 값이 없다.
+ */
+internal fun hmdPeerText(peer: String?, h: HmdHello?): String {
+    if (peer == null) return "-"
+    return peer + (h?.id?.let { " · ID ${it.takeLast(6)}" } ?: "")
 }
 
 /** HMD 배터리 한 줄 — M-01·M-07 공통. 옛 HMD 앱은 HELLO 에 배터리가 없다. */
