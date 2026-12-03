@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
      * 약 27Mbps → 약 8Mbps(추정)로 줄인다. 같은 Wi-Fi 에서 1920×1440 품질 90 초당 12장일 때 폰 → 서버 패킷 손실 27% 실측.
      * 2026-11-16: 사용자 요청으로 기본 1440×1080 → 960×720 (4:3 720p, 화각 그대로).
      * 2026-12-02: 사용자 요청으로 기본 960×720 → 1440×1080 (4:3 1080p), 송출 초당 10 → 8장([MJPEG_FPS]).
+     * 2026-12-03: 송출 초당 8 → 10장([MJPEG_FPS]), 1080p 그대로.
      * adb: am start ... --es res 720 → 960×720 (진단용)
      */
     private val mjpegSize by lazy { if (intent.getStringExtra(EXTRA_RES) == "720") Size(960, 720) else Size(1440, 1080) }
@@ -323,6 +324,7 @@ class MainActivity : AppCompatActivity() {
                 // 2026-11-10: 4:3 1440×1080 — 화각 그대로, 영상량을 줄인다([mjpegSize])
                 // 2026-11-16: 4:3 960×720 — 사용자 요청으로 720p([mjpegSize])
                 // 2026-12-02: 4:3 1440×1080 — 사용자 요청으로 1080p 복귀, 송출 초당 8장([mjpegSize], [MJPEG_FPS])
+                // 2026-12-03: 4:3 1440×1080 그대로, 송출 초당 10장([MJPEG_FPS])
                 .setTargetResolution(mjpegSize)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
@@ -474,7 +476,9 @@ class MainActivity : AppCompatActivity() {
         // 2026-12-02: 1440×1080 · 품질 80 · 초당 10 → 8장 — 사용자 요청, Wi-Fi 여유(영상량 약 7 → 약 6Mbps 추정).
         //   1440×1080 초당 10장도 2026-11-10 실측 손실 3.2% · 서버 도착 빠짐 없음이었다. 면 검사 5장이 약 0.5 → 0.63초
         private const val MJPEG_QUALITY = 80
-        private const val MJPEG_FPS = 8
+        // 2026-12-03: 초당 8 → 10장 — 사용자 요청. 서버 면 검사도 5 → 8장(약 0.8초)으로 함께 바뀌었다.
+        //   폰 통신 로그 5초 요약의 "HMD 영상 n장 받음"(정상 약 50) · "HMD 순번 빠짐 n장"으로 HMD → 폰 유실을 본다
+        private const val MJPEG_FPS = 10
         private const val MJPEG_FRAME_MS = 1000L / MJPEG_FPS
     }
 }

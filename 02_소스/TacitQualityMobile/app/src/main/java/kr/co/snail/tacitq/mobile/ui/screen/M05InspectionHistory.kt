@@ -40,6 +40,7 @@ import kr.co.snail.tacitq.mobile.vm.AppViewModel
 
 /**
  * M-05 검사 이력 — AI 서버의 제품 기록(`GET /products`)을 최신 순으로 본다. 2026-11-06: 이력의 원본은 서버다
+ * 2026-12-03: 불합격 행에는 그 검사의 결함 프레임 사진을 가로로 붙인다([DefectStrip], 화면에 보이는 사진만 받는다).
  * (폰 DB 가 아님 — 폰을 바꿔도 남는다). 제품을 누르면 상세: 프레임 사진 전부 넘겨 보기, 결함 확대, 피드백
  * 맞음·틀림·확인필요 바꾸기(누구나, 서버가 변경 기록을 남긴다), 변경 기록.
  * 서버 주소·스테이션은 M-01 설정값을 쓴다. 새 검사가 끝나면(검사 중) 목록을 다시 받는다.
@@ -99,7 +100,7 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         NoteBox(if (loading) "불러오는 중" else "기록 없음", "검사 탭에서 검사를 시작하면 면 검사가 끝날 때마다 여기에 추가됩니다.")
         return
     }
-    items.forEach { p -> HistoryRow(p) { open = p.productId } }
+    items.forEach { p -> HistoryRow(p, api) { open = p.productId } }
     if (next != null) Text(
         if (loading) "불러오는 중…" else "더 보기 ›", fontSize = 13.sp, color = T.Purple, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) { scope.launch { page(next) } }.padding(12.dp),
@@ -118,8 +119,8 @@ private enum class Filter(val label: String, val feedback: List<String>?, val de
 private const val PAGE = 50
 
 @Composable
-private fun HistoryRow(p: AiProduct, onOpen: () -> Unit) {
-    Row(
+private fun HistoryRow(p: AiProduct, api: AiResultsApi, onOpen: () -> Unit) {
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
@@ -128,8 +129,16 @@ private fun HistoryRow(p: AiProduct, onOpen: () -> Unit) {
             .border(1.dp, T.Line, RoundedCornerShape(8.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+        HistoryRowText(p)
+        if (!p.pass && p.defectSeqs.isNotEmpty())
+            DefectStrip(p.productId, p.defectSeqs, api, thumbWidth = 96.dp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun HistoryRowText(p: AiProduct) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("${time(p.startedAt)}  ${p.face?.let { "$it  " } ?: ""}${p.productId}", fontSize = 12.5.sp, color = T.Ink, fontWeight = FontWeight.Bold)
             Text(

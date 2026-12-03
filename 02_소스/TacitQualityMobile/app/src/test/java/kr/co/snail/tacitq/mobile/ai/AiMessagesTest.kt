@@ -91,6 +91,17 @@ class AiMessagesTest {
         assertEquals(false, p.pass); assertEquals(5, p.frames); assertEquals(null, p.bestResultId)
     }
 
+    @Test fun `결함 프레임 목록 defect_seqs 를 읽는다 — 없으면 빈 목록`() {
+        val m = AiMessages.parse("""{"state":"product_end","product_id":"c311-p0009","face":"상면","end_reason":"done",
+            "decision":"FAIL","ai_decision":"NG","defect_label":"칩찍힘","frames":8,"defect_frames":3,"best_seq":105,
+            "defect_seqs":[101,103,105],"best_result_id":null,"result_ids":[],"threshold":0.3}""") as AiMsg.ProductEnd
+        assertEquals(listOf(101L, 103L, 105L), m.product.defectSeqs)
+        val page = AiMessages.parseProducts("""{"items":[{"product_id":"a","decision":"FAIL","defect_seqs":[7,9]},
+            {"product_id":"b","decision":"FAIL"}],"next_before":null}""")
+        assertEquals(listOf(7L, 9L), page.items[0].defectSeqs)
+        assertEquals(emptyList<Long>(), page.items[1].defectSeqs)   // 옛 서버·옛 기록
+    }
+
     @Test fun `product_end 를 읽는다`() {
         val m = AiMessages.parse("""{"state":"product_end","product_id":"c311-p0007","started_at":"2026-11-06T10:12:03.120+09:00",
             "ended_at":"2026-11-06T10:12:09.870+09:00","end_reason":"gap","decision":"FAIL","ai_decision":"NG","defect_label":"칩찍힘",

@@ -134,7 +134,7 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         )
     }
 
-    // 최근 면 검사 카드(최대 5건, 새 것이 위) — 대표 프레임 사진(결함이면 상자). 수동 모드면 맞음·틀림·확인필요
+    // 최근 면 검사 카드(최대 5건, 새 것이 위) — 불합격이면 결함 프레임 사진 전부, 합격이면 대표 프레임. 수동 모드면 맞음·틀림·확인필요
     // (폰이 작업자 옆 삼각대에 있다). 더 오래된 검사는 이력(M-05)
     if (running && recent.isNotEmpty()) {
         SectionTitle("최근 검사 (${recent.size}/${InspectionService.RECENT}건 · 새 것이 위)")
@@ -256,7 +256,8 @@ private fun HmdScreen(v: HudMirror.View, mark: LiveMark?, circles: Boolean) {
 }
 
 /**
- * 최근 검사 카드 — 면·판정·결함 종류·대표 프레임 사진(서버 `/products/{id}/frames/{best_seq}.jpg`, 결함이면 상자를 그려서).
+ * 최근 검사 카드 — 면·판정·결함 종류·사진. 불합격이면 결함 프레임 전부를 가로로([DefectStrip], 2026-12-03 `defect_seqs`),
+ * 합격(또는 defect_seqs 가 없는 옛 서버)이면 대표 프레임 한 장(서버 `/products/{id}/frames/{best_seq}.jpg`, 결함이면 상자를 그려서).
  * 수동 모드면 버튼 3개로 피드백을 보낸다(source=live). 최근 5건에서 밀려난 검사는 M-05 이력에서 고친다.
  */
 @Composable
@@ -277,7 +278,8 @@ private fun ResultCard(card: InspectionService.Companion.ProductCard, settings: 
                 fontSize = 12.5.sp, color = T.Slate, modifier = Modifier.padding(start = 10.dp).weight(1f),
             )
         }
-        p.bestSeq?.let { FrameThumb(p.productId, it, overlay = !p.pass, api, Modifier.padding(top = 8.dp).fillMaxWidth(0.6f)) }
+        if (!p.pass && p.defectSeqs.isNotEmpty()) DefectStrip(p.productId, p.defectSeqs, api, thumbWidth = 132.dp, modifier = Modifier.padding(top = 8.dp))
+        else p.bestSeq?.let { FrameThumb(p.productId, it, overlay = !p.pass, api, Modifier.padding(top = 8.dp).fillMaxWidth(0.6f)) }
         if (card.mode == FeedbackMode.MANUAL) {
             Text("AI 판정이 맞나요?", fontSize = 14.sp, color = T.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
             FeedbackButtons(card.sent ?: p.feedback, enabled = !sending) { f ->

@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS products (
 -- 2026-11-23: 면 검사 — 검사한 면, 대표 프레임 (FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막). 옛 행은 NULL
 ALTER TABLE products ADD COLUMN IF NOT EXISTS face text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS best_seq int;
+-- 2026-12-03: 결함 프레임 seq 전부 (seq 순) — 앱이 결함 사진을 가로로 늘어놓는다. 옛 행은 NULL
+ALTER TABLE products ADD COLUMN IF NOT EXISTS defect_seqs jsonb;
 CREATE INDEX IF NOT EXISTS products_station_started ON products (station_id, started_at DESC, product_id DESC);
 CREATE INDEX IF NOT EXISTS products_started ON products (started_at DESC, product_id DESC);
 CREATE TABLE IF NOT EXISTS frames (
@@ -233,7 +235,7 @@ def _iso(value) -> str | None:
 
 FEEDBACK_VALUES = ("CORRECT", "WRONG", "UNSURE")  # 사람이 넣는 값. NOT_ENTERED·NONE은 서버만 정한다
 _PRODUCT_LIST_COLUMNS = ("product_id, station_id, face, started_at, ended_at, decision, ai_decision, defect_label,"
-                         " frames, defect_frames, complete, best_seq, best_result_id, feedback_mode, feedback, feedback_at")
+                         " frames, defect_frames, complete, best_seq, defect_seqs, best_result_id, feedback_mode, feedback, feedback_at")
 
 
 def insert_product(product_id: str, session_id: str, station_id: str | None, feedback_mode: str, face: str,
@@ -260,11 +262,11 @@ def end_product(end: dict) -> None:
     with pool.connection() as conn:
         conn.execute(
             "UPDATE products SET ended_at = %s, end_reason = %s, decision = %s, ai_decision = %s, defect_label = %s,"
-            " frames = %s, defect_frames = %s, best_seq = %s, best_result_id = %s, result_ids = %s, threshold = %s"
-            " WHERE product_id = %s",
+            " frames = %s, defect_frames = %s, best_seq = %s, defect_seqs = %s, best_result_id = %s, result_ids = %s,"
+            " threshold = %s WHERE product_id = %s",
             (end["ended_at"], end["end_reason"], end["decision"], end["ai_decision"], end["defect_label"],
-             end["frames"], end["defect_frames"], end["best_seq"], end["best_result_id"], Jsonb(end["result_ids"]),
-             end["threshold"], end["product_id"]))
+             end["frames"], end["defect_frames"], end["best_seq"], Jsonb(end["defect_seqs"]), end["best_result_id"],
+             Jsonb(end["result_ids"]), end["threshold"], end["product_id"]))
 
 
 def set_feedback(product_id: str, value: str, source: str, device: str | None) -> dict | None:
@@ -351,6 +353,7 @@ def _product_item(row: dict) -> dict:
             "started_at": _iso(row["started_at"]),
             "ended_at": _iso(row["ended_at"]), "decision": row["decision"], "ai_decision": row["ai_decision"],
             "defect_label": row["defect_label"], "frames": row["frames"], "defect_frames": row["defect_frames"],
-            "complete": row["complete"], "best_seq": row["best_seq"], "best_result_id": row["best_result_id"],
+            "complete": row["complete"], "best_seq": row["best_seq"], "defect_seqs": row["defect_seqs"] or [],
+            "best_result_id": row["best_result_id"],
             "feedback_mode": row["feedback_mode"],
             "feedback": row["feedback"], "feedback_at": _iso(row["feedback_at"])}

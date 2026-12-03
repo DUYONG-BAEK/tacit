@@ -70,6 +70,7 @@ data class AiProduct(
     val facesSeen: List<String> = emptyList(),
     val complete: Boolean = false,
     val bestSeq: Long? = null,                 // 대표 프레임 — FAIL 이면 점수가 가장 높은 결함 프레임, PASS 면 마지막
+    val defectSeqs: List<Long> = emptyList(),  // 결함 프레임 seq 전부(seq 순, 2026-12-03). 옛 기록은 비어 있다
     val bestResultId: String? = null,
     val resultIds: List<String> = emptyList(),
     val feedbackMode: String? = null,          // manual · auto
@@ -216,7 +217,8 @@ object AiMessages {
         endedAt = o.str("ended_at"), endReason = o.str("end_reason"), decision = o.str("decision"),
         aiDecision = o.str("ai_decision"), defectLabel = o.str("defect_label"), frames = o.int("frames") ?: 0,
         defectFrames = o.int("defect_frames") ?: 0, faces = o.counts("faces"), facesSeen = o.strings("faces_seen"),
-        complete = o.bool("complete") ?: false, bestSeq = o.long("best_seq"), bestResultId = o.str("best_result_id"),
+        complete = o.bool("complete") ?: false, bestSeq = o.long("best_seq"), defectSeqs = o.longs("defect_seqs"),
+        bestResultId = o.str("best_result_id"),
         resultIds = o.strings("result_ids"),
         feedbackMode = o.str("feedback_mode"), feedback = o.str("feedback"), feedbackAt = o.str("feedback_at"),
         feedbackLog = (o["feedback_log"] as? JsonArray)?.map { e ->
@@ -243,6 +245,8 @@ object AiMessages {
     private fun JsonObject.bool(k: String): Boolean? = (this[k] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     private fun JsonObject.strings(k: String): List<String> =
         (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+    private fun JsonObject.longs(k: String): List<Long> =
+        (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.longOrNull } ?: emptyList()
     private fun JsonObject.counts(k: String): Map<String, Int> =
         (this[k] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.intOrNull ?: 0 } ?: emptyMap()
 }

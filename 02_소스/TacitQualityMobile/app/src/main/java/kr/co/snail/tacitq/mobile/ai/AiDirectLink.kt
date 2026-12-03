@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
  *    핸드셰이크가 HTTP 403·404 면 `/ws` 가 없는 서버(게이트웨이 `:8080`) → 포트를 고치라는 설정 오류([VideoTransport]).
  *  - 살아 있는지: 5초마다 ping([PING_S]). 판정 서버는 제품이 안 보이면 메시지를 보내지 않아서 조용함과 끊김을 가를 수 없다.
  *  - 보내기: 최신 1장만. 앞 장이 아직 나가지 않았으면(OkHttp 큐가 비지 않음) 새 장을 버린다(§6.1 "밀린 프레임은 버린다").
- *    초당 [MAX_FPS]장 이하(HMD 가 초당 8장).
+ *    초당 [MAX_FPS]장 이하(HMD 가 초당 10장).
  *  - 지연: TCP 라 서버 seq 가 보낸 순서와 정확히 맞는다([LatencyMeter]).
  */
 class AiDirectLink(
@@ -88,6 +88,7 @@ class AiDirectLink(
     @Suppress("UNUSED_PARAMETER")
     override fun offer(hmdSeq: Long, capturedAt: Long, data: ByteArray, codec: String, key: Boolean) {
         received++
+        log.onHmdFrame(hmdSeq)
         if (codec == "jpeg") latest.trySend(Incoming(data, capturedAt, System.currentTimeMillis()))
     }
 
