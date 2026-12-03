@@ -2,7 +2,7 @@
 
 작성: 2026-11-03. 이 문서만 보고 다른 세션에서 구현·검증·배포할 수 있게 쓴다.
 
-**상태 (2026-11-03): 구현·작성 환경 검증(§7.1) 끝, 실서버 배포 전.** 구현하며 정하거나 계획과 달리 한 것은 §11. 배포 절차는 `DEPLOY.md` §5.A, 실서버 확인은 `DEPLOY.md` §5 ⑧.
+**상태 (2026-11-03): 구현·작성 환경 검증(§7.1) 끝, 실서버 배포 전.** 구현하며 정하거나 계획과 달리 한 것은 §11. 배포 절차는 `DEPLOY.md` §5.1(이때의 전환 절차 §5.A는 2026-12-03에 지웠다 — git 이력), 실서버 확인은 `DEPLOY.md` §5.2 ⑧.
 
 | 문서 | 역할 |
 |---|---|
@@ -43,7 +43,7 @@
 - 코드: `api/` 8개 파일, `gateway/` 5개 파일 (`DEPLOY.md` §2). 이 코드로 `DEPLOY.md` §5 ⑧ 전체와 실시간 `alert`까지 확인했다.
 - 실측 (4K 3840×2160 사진, `/predict` 로그 `ms`): decode 97~103ms, PD 10ms, QI 63ms(32타일), overlay encode 86~93ms. 1080p 실측은 아직 없다 (검은 1080p 화면 decode 20ms, PD 11ms).
 - OpenCV 5.0.0 (ultralytics가 설치). `cv2.dnn.NMSBoxesBatched` 정상.
-- DB 비밀번호는 `a4-db` 컨테이너 환경변수에서 읽는다 (`DEPLOY.md` §6.1의 `export A4_DB_PASSWORD=$(docker inspect …)`).
+- DB 비밀번호는 `a4-db` 컨테이너 환경변수에서 읽는다 (`DEPLOY.md` §5.1의 `A4_DB_PASSWORD=$(docker inspect …)`).
 
 ---
 
@@ -302,7 +302,7 @@ print(sorted(m[-1]))"
 2. 새 코드·문서 복사, `docker build -t a4-api api/ --no-cache`, `docker build -t a4-gateway gateway/ --no-cache` (게이트웨이도 `gateway.py`·`webrtc_client.py`가 바뀌므로 함께).
 3. DB 덤프: `docker exec a4-db pg_dump -U a4 a4 > archive_product_mode/a4_db.sql`.
 4. 옛 `pending` 행 정리 (새 코드에는 만료 처리가 없다): `docker exec a4-db psql -U a4 -d a4 -c "UPDATE results SET status = 'failed' WHERE status = 'pending';"`
-5. `docker rm -f a4-gateway a4-api` → `DEPLOY.md` §6.1 순서로 비밀번호를 읽고 §5 ⑤의 `docker run`(바뀌지 않음) → `startup`·`db_ready` 확인 → §5 ⑦로 게이트웨이. `a4-db`는 그대로 둔다.
+5. `docker rm -f a4-gateway a4-api` → `DEPLOY.md` §5.1 순서로 비밀번호를 읽고 §5 ⑤의 `docker run`(바뀌지 않음) → `startup`·`db_ready` 확인 → §5 ⑦로 게이트웨이. `a4-db`는 그대로 둔다.
 6. §7.2 확인.
 7. 문서 고치기:
    - `A4_WEBRTC_API.md` 머리말 "서버는 아직 이 규격으로 구현되지 않았다" → 배포 날짜와 확인 결과로. §3.4의 지연 "측정 전 추정"을 실측이 있으면 바꾼다.
@@ -353,4 +353,4 @@ print(sorted(m[-1]))"
 | I10 | `webrtc_client.py --linger` | 언급 없음 | 기본값 12 → **2초** | 12초는 "최대 10장 추론" 기준이었다. 프레임 단위는 마지막 프레임 하나만 기다리면 된다 |
 | I11 | 테스트 클라이언트 출력 | OK 묶기, 요약 | `Report` 클래스 (두 클라이언트에 같은 코드) | 두 파일은 서로 다른 이미지에 들어가 공유 모듈을 두지 않았다 |
 
-**배포 순서 (`DEPLOY.md` §5.A)**: §8의 4(옛 `pending` 정리)를 `docker rm -f a4-gateway a4-api` **뒤로** 옮겼다 — 옛 API가 살아 있는 동안 정리하면 그 사이에 새 `pending`이 생길 수 있다.
+**배포 순서 (`DEPLOY.md` 옛 §5.A — git 이력)**: §8의 4(옛 `pending` 정리)를 `docker rm -f a4-gateway a4-api` **뒤로** 옮겼다 — 옛 API가 살아 있는 동안 정리하면 그 사이에 새 `pending`이 생길 수 있다.

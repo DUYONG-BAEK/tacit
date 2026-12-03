@@ -49,6 +49,6 @@ HMD 화면은 지금처럼 직전 결과 한 줄.</p>
   <li class="done">서버 <code>pytest test_stream.py test_ws_stats.py</code> 27건 통과 — 8장 중 2장 규칙 · <code>defect_seqs</code>(결함 프레임 seq 순 · 결함 없으면 <code>[]</code>) 시험 추가</li>
   <li class="done">모바일 JVM 단위 시험 13건 통과 — <code>AiMessagesTest</code>(<code>defect_seqs</code> 읽기, 없으면 빈 목록) · <code>HmdSeqGapTest</code>(건너뜀 · 첫 장 · 순번 없음 · HMD 재시작). 작성 환경에 Android SDK가 없어 이 둘만 따로 돌렸다</li>
   <li>Android Studio 빌드 — 모바일(M-07 · M-05 · <code>DefectStrip</code>) · HMD</li>
-  <li>배포: 판정 서버(a4-api)만 다시 빌드(DEPLOY.md §6.1) — 게이트웨이 그대로. 폰·HMD 앱 새로 설치</li>
+  <li>배포: 판정 서버(a4-api)만 다시 빌드(DEPLOY.md §5.1) — 게이트웨이 그대로. 폰·HMD 앱 새로 설치</li>
   <li>실기기·실서버: HMD 상태줄 "목표 10/초" · 통신 로그 받음 약 50장/5초 · 순번 빠짐 0 · 같은 면을 비출 때 결과가 약 0.8초마다 · 결함 1장 검사는 합격, 2장 이상은 불합격 · 불합격 카드·이력 사진이 결함 장수만큼 · 이력을 내려도 느려지지 않는지 · 서버 <code>incomplete</code> 비율(PD 0.3)</li>
 </ul>

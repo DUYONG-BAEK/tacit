@@ -39,7 +39,7 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
  - 2611_TacitQ_*.pptx: 위 세 자료의 2026-11-11 기준 갱신판 (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2611_*_만들기.py)
    두 html 은 02_소스/TacitQualityMobile/doc 의 build.py 로 만든 사본입니다 (sections/*.html 을 고친 뒤 build)
 
-server (AI 판정 서버 — 배포는 DEPLOY.md §5.B, 이번 변경 근거는 PLAN_product_feedback.md)
+server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 PLAN_product_feedback.md)
  - api/: 판정 API (PD·QI, /ws, 제품 단위 판정, 피드백·이력·사진·디스크 API)
  - gateway/: WebRTC 게이트웨이 (원본 프레임 전달)
 
