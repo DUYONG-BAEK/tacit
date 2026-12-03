@@ -155,9 +155,9 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <h4>역할 분담</h4>
 <table class="col-table">
   <tr><th style="width:16%">기기</th><th>하는 일</th><th style="width:26%">하지 않는 일</th></tr>
-  <tr><td><strong>HMD</strong></td><td>카메라 영상 송출(MJPEG 4:3 1440×1080, 품질 80, 초당 8장) · 폰이 BLE로 보낸 화면 표시(진행 안내 · 판정 글자 · 결함 원 · 직전 검사 결과) · 알림음(불합격 · 합격 · 시작 · 멈춤) · 폰이 3초 동안 아무 쪽지도 보내지 않으면 스스로 "수동 판정" 화면</td><td>판정 · 기록</td></tr>
+  <tr><td><strong>HMD</strong></td><td>카메라 영상 송출(MJPEG 4:3 1440×1080, 품질 80, 초당 10장) · 폰이 BLE로 보낸 화면 표시(진행 안내 · 판정 글자 · 결함 원 · 직전 검사 결과) · 알림음(불합격 · 합격 · 시작 · 멈춤) · 폰이 3초 동안 아무 쪽지도 보내지 않으면 스스로 "수동 판정" 화면</td><td>판정 · 기록</td></tr>
   <tr><td><strong>모바일</strong></td><td>HMD 영상을 받는 대로 AI 서버로 중계(WebRTC) · 서버 메시지를 HMD(BLE)와 폰 화면에 표시 · 작업자 피드백을 서버로 전달 · 서버 이력·사진·디스크 조회 · 통신 로그</td><td><strong>계산·판정</strong> — 서버 값을 그대로 쓴다. PD·QI 임곗값도 서버가 정한다</td></tr>
-  <tr><td><strong>AI 서버(엣지)</strong></td><td>PD(제품 탐지) → QI(불량 탐지) 프레임 판정 · 면 검사(같은 면 5장 = 1건)·판정 · 사진·DB 기록 · 이력·피드백·디스크 API</td><td>영상 표시 · 학습(모델은 서버 밖에서 학습해 .pt만 가져온다)</td></tr>
+  <tr><td><strong>AI 서버(엣지)</strong></td><td>PD(제품 탐지) → QI(불량 탐지) 프레임 판정 · 면 검사(같은 면 8장 = 1건, 결함 2장 이상이면 불합격)·판정 · 사진·DB 기록 · 이력·피드백·디스크 API</td><td>영상 표시 · 학습(모델은 서버 밖에서 학습해 .pt만 가져온다)</td></tr>
 </table>
 
 <h4>작업자 사용 흐름</h4>
@@ -166,8 +166,8 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>1</td><td>HMD 전원을 켠다</td><td>HMD 앱이 뒤에서 떠 BLE 광고 (화면은 홈 그대로)</td></tr>
   <tr><td>2</td><td>폰 핫스팟을 켜고 사내 Wi-Fi에도 연결</td><td>HMD는 핫스팟, 서버는 사내 Wi-Fi로</td></tr>
   <tr><td>3</td><td>폰 M-01에서 모드(수동·자동) 확인 → <strong>검사 시작</strong></td><td>폰이 BLE로 HMD를 찾아 붙고(HMD 영상 주소를 HELLO로 받음), HMD 영상과 AI 서버 연결을 연다. HMD 앱이 앞으로 나와 카메라를 켜고(HMD 시작음 — 올라가는 음), 폰은 M-07 영상 화면으로 넘어간다</td></tr>
-  <tr><td>4</td><td>제품을 들고 <strong>멈추지 않고 천천히</strong> 돌려 본다</td><td>HMD 가운데 "상면 검사 중" · 결함 프레임이면 ✕ 불합격(빨강)·? 애매(노랑) + 결함 위치 원. 같은 면이 5장 잡힐 때마다 서버가 검사 1건을 판정 → HMD 오른쪽 위 직전 검사 결과 칸("상면 ✓ 정상"·"상면 ✕ 칩찍힘") · 합격 "띵"·불합격 부저(설계서 3장 "HMD 알림음"), 폰에 최근 검사 카드, 불합격이면 폰 진동 3회. 계속 비추면 다음 검사를 바로 시작한다(결과가 0.6~1초마다)</td></tr>
-  <tr><td>5</td><td>다음 제품으로 바꾼다</td><td>제품이 안 보이면 "제품을 비춰 주세요". 5장을 채우지 못한 검사는 서버가 미완료로 기록만 한다(결과 없음)</td></tr>
+  <tr><td>4</td><td>제품을 들고 <strong>멈추지 않고 천천히</strong> 돌려 본다</td><td>HMD 가운데 "상면 검사 중" · 결함 프레임이면 ✕ 불합격(빨강)·? 애매(노랑) + 결함 위치 원. 같은 면이 8장 잡힐 때마다 서버가 검사 1건을 판정 → HMD 오른쪽 위 직전 검사 결과 칸("상면 ✓ 정상"·"상면 ✕ 칩찍힘") · 합격 "띵"·불합격 부저(설계서 3장 "HMD 알림음"), 폰에 최근 검사 카드(불합격이면 결함 사진 전부), 불합격이면 폰 진동 3회. 계속 비추면 다음 검사를 바로 시작한다(결과가 약 0.8초마다)</td></tr>
+  <tr><td>5</td><td>다음 제품으로 바꾼다</td><td>제품이 안 보이면 "제품을 비춰 주세요". 8장을 채우지 못한 검사는 서버가 미완료로 기록만 한다(결과 없음)</td></tr>
   <tr><td>6</td><td>(수동 모드) 폰에서 <strong>맞음·틀림·확인필요</strong></td><td>최근 검사 카드(5건)에서 누르면 서버에 피드백 저장. 누르지 않고 카드가 밀려나면 "미입력"으로 남는다</td></tr>
   <tr><td>7</td><td>M-01에서 <strong>교대 마감</strong></td><td>HMD에 대기 화면을 보낸 뒤 연결을 끊는다(HMD는 장애로 보지 않음 · HMD 멈춤음 — 내려가는 음)</td></tr>
   <tr><td>8</td><td>M-05 이력에서 미입력·확인필요를 정리</td><td>서버 기록을 조회, 프레임 사진 넘겨 보기·결함 확대, 피드백 수정(변경 기록이 남음). M-06에서 서버 디스크</td></tr>
@@ -201,7 +201,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   BleServer(GATT) → HUD 화면 (대기 · 조준 · 수동 판정)
       │  ▲
       │  │  BLE 쪽지  폰 → HMD: SHOW · PING(1초) · HINT · LIVE · FACES · RESULT  /  HMD → 폰: ACK · HELLO(영상 주소 · 카메라 상태)
-      ▼  │  MJPEG 영상  HMD → 폰: 초당 8장 (폰 핫스팟)
+      ▼  │  MJPEG 영상  HMD → 폰: 초당 10장 (폰 핫스팟)
 [폰 · TacitQualityMobile]
   HmdVideoSource → AiEdgeLink (받는 대로 송출, WebRTC VP8 4~12Mbps)
   AiFlow (서버 메시지 → 화면, 판정하지 않음) → GattBleLink(HMD) · M-07 영상 화면
@@ -218,10 +218,10 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <h4>통신 구간</h4>
 <table class="col-table">
   <tr><th style="width:16%">구간</th><th style="width:22%">방식</th><th>내용</th></tr>
-  <tr><td>HMD → 폰 영상</td><td>MJPEG over HTTP <code>http://&lt;HMD-IP&gt;:8080</code></td><td>4:3 1440×1080(목표, 카메라가 고름) · JPEG 품질 80 · 초당 8장 (2026-12-02 — 이전 960×720 · 10장(2026-11-16), 1440×1080 · 10장(2026-11-10), 그 전 1920×1440 · 95→90 · 12장, 같은 Wi-Fi에서 폰 → 서버 패킷 손실 27%라 영상량을 줄임). HMD IP는 BLE HELLO로 폰이 자동으로 받는다. 끊기면 폰이 5초마다 다시 붙는다</td></tr>
+  <tr><td>HMD → 폰 영상</td><td>MJPEG over HTTP <code>http://&lt;HMD-IP&gt;:8080</code></td><td>4:3 1440×1080(목표, 카메라가 고름) · JPEG 품질 80 · 초당 10장 (2026-12-03 — 이전 1440×1080 · 8장(2026-12-02), 960×720 · 10장(2026-11-16), 1440×1080 · 10장(2026-11-10), 그 전 1920×1440 · 95→90 · 12장, 같은 Wi-Fi에서 폰 → 서버 패킷 손실 27%라 영상량을 줄임). HMD IP는 BLE HELLO로 폰이 자동으로 받는다. 끊기면 폰이 5초마다 다시 붙는다</td></tr>
   <tr><td>폰 → HMD 화면</td><td>BLE GATT (HMD = 서버, 폰 = 클라이언트)</td><td>SERVICE <code>9e7a1000-…</code>, DOWN <code>9e7a1001-…</code>(폰 → HMD 쓰기), UP <code>9e7a1002-…</code>(ACK notify · HELLO read).
       쪽지: <code>SHOW</code>(화면, 순번·ACK) · <code>PING</code>(1초) · <code>HINT</code>(진행 안내) · <code>LIVE</code>(실시간 결함, 응답 없는 쓰기·최신 1개만) · <code>RESULT</code>(직전 검사 결과)</td></tr>
-  <tr><td>폰 → 서버 영상</td><td>WebRTC (<code>POST /offer</code>, ICE 서버 없음)</td><td>HMD JPEG를 받는 대로 I420으로 넣는다(쉬는 간격 없음, 상한 = HMD 초당 8장). VP8 4~12Mbps, <code>maintain-resolution</code>. 연결 때 <code>station_id</code>(ST-02)·<code>feedback_mode</code>(manual·auto)</td></tr>
+  <tr><td>폰 → 서버 영상</td><td>WebRTC (<code>POST /offer</code>, ICE 서버 없음)</td><td>HMD JPEG를 받는 대로 I420으로 넣는다(쉬는 간격 없음, 상한 = HMD 초당 10장). VP8 4~12Mbps, <code>maintain-resolution</code>. 연결 때 <code>station_id</code>(ST-02)·<code>feedback_mode</code>(manual·auto)</td></tr>
   <tr><td>서버 → 폰 결과</td><td>WebRTC 데이터 채널 (JSON)</td><td><code>searching</code>(바뀔 때만) · <code>inspect</code>(제품 프레임마다) · <code>product_end</code>(제품마다 한 번). 3장</td></tr>
   <tr><td>폰 ↔ 서버 조회</td><td>HTTP <code>:8080</code> (게이트웨이가 API로 프록시)</td><td>결함 오버레이 · 제품 이력·상세·프레임 사진 · 피드백 <code>PUT</code> · 디스크 사용량</td></tr>
   <tr><td>게이트웨이 → API</td><td>WebSocket <code>/ws</code></td><td>디코딩한 원본 프레임(I420 + 수신 시각 <code>rx_at</code>). 다시 압축하지 않는다. 시험용으로 앱이 JPEG를 <code>/ws</code>에 직접 보내는 경로(<code>:8000</code>)도 같은 메시지</td></tr>
@@ -286,11 +286,11 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
   <tr><th style="width:18%">단계</th><th>규칙</th></tr>
-  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.25 이상 — <code>detect.PD_CONF</code>) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
+  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.3 초과 — <code>detect.PD_CONF</code>, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
   <tr><td>불량 탐지 (QI)</td><td>같은 프레임 <strong>전체</strong>를 640 타일(간격 512)로 덮어 추론 → 결함 상자의 중심이 PD 상자 안인 것만 남긴다(배경 오탐 제거)</td></tr>
-  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.25(<code>detect.QI_CONF</code>, 가모델) → T×1.1 초과 NG, T×0.9 미만 OK, 사이는 REVIEW(애매)</td></tr>
-  <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 5장</strong>(<code>INSPECT_FRAMES</code>)이면 검사 1건 → <code>product_end</code>. 5장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 5장 뒤에도 같은 면이면 새 검사(같은 면 10장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
-  <tr><td>판정</td><td>5장 중 결함(NG·REVIEW) 프레임이 <strong>1장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임)</td></tr>
+  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.3(<code>detect.QI_CONF</code>, 2026-12-03 전 0.25) → T×1.1(0.33) 초과 NG, T×0.9(0.27) 미만 OK, 사이는 REVIEW(애매)</td></tr>
+  <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 8장</strong>(<code>INSPECT_FRAMES</code>, 2026-12-03 전 5장)이면 검사 1건 → <code>product_end</code>. 8장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 8장 뒤에도 같은 면이면 새 검사(같은 면 16장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
+  <tr><td>판정</td><td>8장 중 결함(NG·REVIEW) 프레임이 <strong>2장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>, 2026-12-03 전 5장 중 1장)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임). <code>defect_seqs</code> = 결함 프레임 seq 전부(seq 순, 2026-12-03) — 폰이 불합격 사진을 전부 보인다</td></tr>
   <tr><td>저장</td><td>제품 프레임 <strong>전부</strong> 사진(JPEG 90) · 결함 프레임은 연결마다 1초에 1장 오버레이(<code>result_id</code>) · 연결마다 설정값·통계(<code>sessions.config</code>·<code>stats</code>)</td></tr>
 </table>
 
@@ -300,7 +300,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td><code>searching</code> · 연결됨</td><td><code>HINT</code> "제품을 비춰 주세요". 결함 표시 중이면 <code>LIVE</code> 지우기</td><td>같은 글자(HMD 화면 따라 그리기)</td></tr>
   <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "&lt;면&gt; 검사 중" (바뀔 때만)</td><td>같은 글자</td></tr>
   <tr><td><code>inspect</code> NG·REVIEW</td><td><code>LIVE</code> <code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[x1,y1,x2,y2]]}</code> — 상자는 영상 기준 0~1000, 겹친 상자 합침, 480B 이내. 최신 1개만 응답 없는 쓰기. ✕ 불합격(빨강)·? 애매(노랑) + 결함 원(지름 40dp 이상), 마지막 결함 뒤 0.5초 유지. M-01 "결함 원 끄기"면 글자만</td><td>같은 글자·원 · <code>result_id</code>가 오면 "최근 결함 프레임" 확대 작은 창</td></tr>
-  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 대표 결함 확대). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
+  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 사진 — 불합격이면 결함 프레임 사진 전부(<code>defect_seqs</code>, 최대 8장)를 가로로, 합격이면 대표 프레임). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
 </table>
 
 <h4>HMD 알림음 (2026-12-03)</h4>
@@ -309,7 +309,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:18%">소리</th><th style="width:20%">파일</th><th>나는 때</th></tr>
   <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code></td><td><code>RESULT</code> FAIL마다(연속이면 겹칠 수 있다)</td></tr>
-  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code></td><td><code>RESULT</code> PASS마다. 제품을 비추는 동안 0.6~1초마다 와서 바코드 스캐너처럼 "검사 중" 신호가 된다(따로 검사 중 소리는 없다)</td></tr>
+  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code></td><td><code>RESULT</code> PASS마다. 제품을 비추는 동안 약 0.8초마다 와서 바코드 스캐너처럼 "검사 중" 신호가 된다(따로 검사 중 소리는 없다)</td></tr>
   <tr><td>시작·복구 — 올라가는 음</td><td><code>Sirrah</code></td><td>연결 대기·대기·H-09 → 조준 화면</td></tr>
   <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초)</td></tr>
 </table>
@@ -324,7 +324,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>연결 · 재연결</td><td>연결 성공 = <code>searching</code>으로 본다. 생존 신호 없음 — <code>disconnected</code>·<code>failed</code>·<code>closed</code>면 새 <code>POST /offer</code>. 간격 1 → 2 → 4 → 5초, 한 번의 시도는 10초 마감. <code>422</code>·<code>403</code>은 설정 오류로 띄우고 다시 시도하지 않는다. 끊긴 동안 HMD에 "⚠ 서버 지연 · 검사 계속" 띠</td></tr>
   <tr><td>끊긴 검사</td><td>서버는 진행 중이던 검사를 미완료(<code>disconnect</code>)로 기록만 하고 메시지는 보내지 않는다(판정 없음). 다시 붙으면 새로 검사한다</td></tr>
   <tr><td>피드백</td><td>수동 모드: M-07 최근 검사 카드(5건, 새 것이 위)에서 <code>PUT /products/{id}/feedback</code>(source=live). 누르지 않고 카드가 밀려나면 미입력으로 남는다(M-05에서 정리). 자동 모드: 피드백 없음. 모드는 연결 때 서버에 알리므로 검사 중에는 못 바꾼다</td></tr>
-  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
+  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 불합격 행에는 결함 사진(<code>defect_seqs</code>)을 가로로 — 화면에 보이는 사진만 받는다(2026-12-03). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
   <tr><td>M-06 관리</td><td>서버 디스크(<code>GET /storage</code>: 남은 공간 · 종류별 · 날짜별). 서버는 사진을 자동으로 지우지 않는다</td></tr>
   <tr><td>결함 확대 보기</td><td>오버레이를 잘라 크게: 겹친 상자 합침, 정사각 한 변 = max(짧은 변 20%, 상자 긴 변 3배), 핀치 확대·이동. 오버레이 <code>404</code>는 0.5초 뒤, <code>503</code>은 1초 뒤 한 번 더</td></tr>
   <tr><td>HMD 연결</td><td>BLE PING 1초 · SHOW는 순번·ACK(200ms). ACK가 없으면 BLE를 다시 연결하고, 붙으면 지금 화면을 다시 보낸다. HMD는 3초 무소식이면 스스로 수동 판정 화면(H-09). 교대 마감 때는 대기 화면을 보낸 뒤 끊어 장애로 보지 않게 한다</td></tr>
@@ -382,7 +382,7 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <li class="done">단위(JVM, 2026-11-06): 모바일 52건 · HMD 17건</li>
   <li class="done">서버(작성 환경): 제품 단위·피드백 API 42건 + 게이트웨이 종단(2026-11-06), 면 5장 · <code>sessions.config</code>·<code>stats</code>(실제 PostgreSQL 16, 2026-11-09)</li>
   <li class="done">개발 서버 배포 · 앱 연결 로그로 처리 속도·도착 속도·<code>product_end</code>·면 기록 확인 (2026-11-09)</li>
-  <li>면 검사 미완료 비율(PD가 같은 면을 5장 연속 잡는지) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
+  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.3) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
 </ul>
 
 <div class="warn-box"><strong>주의:</strong> 판정 모델은 가모델이다(결함 위치·종류가 자주 틀림). 지금 목표는 <strong>연동과 시나리오 흐름 확인</strong>이다.

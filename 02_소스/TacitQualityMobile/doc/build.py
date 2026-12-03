@@ -37,6 +37,7 @@ SECTIONS = [
     ("review-1202", "HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 흐름 삭제", "s-dev"),
     ("transport-1202", "영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2", "s-dev"),
     ("hmd-sound-1203", "HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤", "s-dev"),
+    ("inspect-8-1203", "판정 8장 중 2장 · 불합격 사진 전부 · 송출 10장", "s-dev"),
 ]
 
 BASE_DIR  = os.path.dirname(os.path.abspath(__file__))

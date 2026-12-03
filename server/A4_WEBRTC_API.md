@@ -6,6 +6,11 @@
 
 기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다 (`DEPLOY.md` §5.B). 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
 
+> **2026-12-03 변경 (판정 규칙·결함 사진 목록)**: 면 검사 1건 = 같은 면 **연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함(NG·REVIEW)
+> 프레임이 **2장 이상**이면 FAIL(`DEFECT_MIN_FRAMES` 1 → 2). 기준값 `threshold`(`QI_CONF`)와 `PD_CONF` 0.25 → **0.3**.
+> `product_end`와 `GET /products`·`GET /products/{id}` 항목에 **`defect_seqs`**(int[], 이 검사의 결함 프레임 seq 전부, seq 순 — 결함이
+> 없으면 `[]`, 옛 기록도 `[]`)를 더한다. 사진은 `GET /products/{id}/frames/{seq}.jpg?overlay=1`(결함 상자를 그려서). 다른 필드는 그대로.
+
 > **2026-11-23 변경 (면 검사 — 제품 하나를 끝까지 본다는 가정을 버림, `PLAN_product_feedback.md` §15)**: 제품이 화면에서 완전히
 > 사라지지 않는 현장이라 "1초 무소식이면 제품 끝"이 오지 않았다. 이제 **한 건 = 면 검사 1건**이다. PD가 잡은 면(가장 큰 상자의
 > 라벨)이 **연속 5장**이면 그 5장으로 판정하고 `product_end`를 보낸다. 5장 전에 다른 면이 잡히면 그 면으로 다시 시작하고, 면이
@@ -15,7 +20,7 @@
 > | 항목 | 2026-11-06 | 2026-11-23 |
 > |---|---|---|
 > | 한 건 | 제품 하나 (1초 무소식이면 끝) | **면 검사 1건** (같은 면 연속 `INSPECT_FRAMES`=5장) |
-> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 |
+> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 (2026-12-03: 8장 중 2장) |
 > | `inspect` | `faces`, `faces_seen`, `complete` | 대신 **`face`**(검사 중인 면), **`count`**(그 검사의 몇 번째 장, 1~5) |
 > | `product_end` | `faces`, `faces_seen`, `complete`, `end_reason` `gap` | 대신 **`face`**, **`best_seq`**(대표 프레임 — FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막), `end_reason` `done`. 완료된 검사만 온다 |
 > | `defect_label` | 확정을 만든 프레임 | 점수가 가장 높은 결함 프레임 |
@@ -262,6 +267,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | `faces`, `faces_seen`, `complete` | | 끝날 때의 면 진행 (§3.3) |
 | `best_result_id` | string 또는 null | 점수가 가장 높은 저장 결함 프레임. 확대 보기(§4.2)에 쓴다. 합격이면 대개 `null` |
 | `result_ids` | string[] | 이 제품의 저장 결함 프레임, 점수 높은 순 |
+| `defect_seqs` | int[] | 이 검사의 결함 프레임(NG·REVIEW) seq 전부, seq 순 (2026-12-03). 결함이 없으면 `[]` |
 | `end_reason` | string | `gap`(1초 무소식) — `disconnect`(연결 끊김)는 메시지로 오지 않는다 (§7) |
 | `feedback_mode`, `feedback` | string | 이 연결의 모드와 피드백 초기값: `manual` → `NOT_ENTERED`(미입력), `auto` → `NONE`(피드백 없음) |
 

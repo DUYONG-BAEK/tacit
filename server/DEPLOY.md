@@ -2,6 +2,8 @@
 
 기준: 2026-11-23 코드 (면 검사 — 아래 변경 표시). 그 전 2026-11-06 코드(제품 단위 판정·작업자 피드백·제품 프레임 사진 저장)를 gpudev에 **2026-11-09 배포**했고, 앱(ST-02) 연결의 로그로 처리 속도를 실측했다 (§8). 같은 날 면 기준을 3 → 5장으로 바꾸고 (`stream.FACE_MIN_FRAMES`, §3.4), DB `sessions`에 연결별 판정 설정값(`config`)·연결 통계(`stats`)를 더했다 (§4.3) — 올리려면 §6.1로 API를 다시 빌드한다 (스키마는 기동 때 열만 더한다).
 
+> **2026-12-03 변경 (판정 규칙·임곗값·결함 사진 목록)**: 면 검사 1건이 **같은 면 연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함 프레임이 **2장 이상**이면 불합격(`DEFECT_MIN_FRAMES` 1 → 2). `PD_CONF`·`QI_CONF` 0.25 → **0.3** (NG > 0.33, REVIEW 0.27~0.33, QI 하한 0.27). `product_end`·`GET /products[/{id}]`에 **`defect_seqs`**(결함 프레임 seq 전부, seq 순)를 더하고 DB `products.defect_seqs` 열을 더한다 (기동 때 자동, 옛 행은 NULL → API는 `[]`). 앱은 불합격 검사의 결함 사진을 전부 가로로 보인다(최근 검사 카드·이력). HMD 송출 초당 8 → 10장이라 판정은 약 0.8초마다. 올리려면 §6.1로 **API만** 다시 빌드하고 폰·HMD 앱을 새로 설치한다 — 게이트웨이는 그대로.
+
 > **2026-11-23 변경 (면 검사)**: "1초 동안 제품이 안 보이면 제품 끝" 대신 **같은 면 연속 5장 = 검사 1건**으로 판정한다 (§3.4). 현장에서는 제품이 화면에서 완전히 사라지지 않아 `product_end`가 거의 나지 않았기 때문이다. `inspect`·`product_end`에 `face`가 실리고 `faces`·`faces_seen`·`complete`는 빠진다. DB `products`에 `face`·`best_seq` 열을 더한다 (기동 때 자동). 올리려면 §6.1로 **API만** 다시 빌드한다 — 게이트웨이는 그대로. 폰·HMD 앱도 함께 새로 설치한다 (BLE `RESULT`에 면이 들어가고 `FACES`가 없어졌다). 결정과 근거는 `PLAN_product_feedback.md` §15.
 
 이상탐지(DINOv2 + memory bank) 서버를 내리고, **PD(제품 탐지) → QI(불량 탐지)** 두 YOLO 모델로 다시 올린다. 이 문서가 서버의 기준 문서다.
@@ -138,8 +140,8 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
                                        NG·REVIEW이고 마지막 저장 후 SAVE_INTERVAL_S(1초) 지남 → 저장
 ```
 
-- **면 검사** (`stream.Inspections`, 2026-11-23 — 그 전의 "1초 무소식이면 제품 끝"(`stream.Products`)을 대신한다): 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨(엣지·상면·하면비닐). 면이 잡히면 검사를 시작하고, **같은 면이 연속 `INSPECT_FRAMES`(5)장**이면 판정해 `product_end`(`end_reason` `done`)를 보낸다. 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`)로 두고 그 면으로 새로 시작, 면이 없는 프레임이 오면 미완료. 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건). 미완료·연결 끊김(`disconnect`)은 `products` 행에 기록만 하고 (`decision` NULL) 앱에는 보내지 않는다. 시간 규칙이 없어 타이머도 없다. 제품 경계는 알지 못한다 (추적기 없음).
-- **판정**: 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 1)장 이상이면 `FAIL` — 그중 NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
+- **면 검사** (`stream.Inspections`, 2026-11-23 — 그 전의 "1초 무소식이면 제품 끝"(`stream.Products`)을 대신한다): 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨(엣지·상면·하면비닐). 면이 잡히면 검사를 시작하고, **같은 면이 연속 `INSPECT_FRAMES`(8, 2026-12-03 전 5)장**이면 판정해 `product_end`(`end_reason` `done`)를 보낸다. 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`)로 두고 그 면으로 새로 시작, 면이 없는 프레임이 오면 미완료. 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건). 미완료·연결 끊김(`disconnect`)은 `products` 행에 기록만 하고 (`decision` NULL) 앱에는 보내지 않는다. 시간 규칙이 없어 타이머도 없다. 제품 경계는 알지 못한다 (추적기 없음).
+- **판정**: 8장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상이면 `FAIL` — 그중 NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `defect_seqs`는 결함 프레임 seq 전부(seq 순, 2026-12-03 — 앱이 사진을 가로로 늘어놓는다). `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
 - **피드백 모드**: `/ws?mode=manual|auto`(게이트웨이는 `/offer`의 `feedback_mode`를 넘긴다). 제품의 피드백 초기값이 수동이면 `NOT_ENTERED`(미입력), 자동이면 `NONE`(피드백 없음). 사람은 `PUT /products/{id}/feedback`으로 `CORRECT`·`WRONG`·`UNSURE`를 넣고 바꾼다 (누구나, 변경 기록 `feedback_log`).
 - **저장**: 제품 프레임은 **전부** 사진(§4.2)과 `frames` 행을 남긴다. 결함 프레임(NG·REVIEW)은 그와 별도로 **연결마다 1초에 최대 1장** 오버레이와 `results` 행을 남기고, 그 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙는다 (나머지는 `null`).
 - 순서: `inspect`를 **먼저 보내고** 사진·오버레이·DB 행은 뒤에서 쓴다. 기록은 연결마다 한 줄로 차례대로 한다 (`products` → `results` → `frames` 외래 키 순서). 그래서 `inspect`를 받자마자 오버레이를 요청하면 `404`일 수 있다 (앱은 0.5초 뒤 한 번 더).
@@ -150,15 +152,15 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 
 | 파일 | 이름 | 값 | 뜻 |
 |---|---|---|---|
-| `api/detect.py` | `QI_CONF` | 0.25 (임시) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 |
-| | `PD_CONF` | 0.25 | PD 상자로 인정하는 conf (Ultralytics 기본값) |
+| `api/detect.py` | `QI_CONF` | 0.3 (2026-12-03, 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.3 → NG > 0.33, REVIEW 0.27~0.33, 하한 0.27) |
+| | `PD_CONF` | 0.3 (2026-12-03, 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격 (학습 격자) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
 | | `DEVICE` | 0 | 컨테이너에 보이는 첫 GPU |
 | `api/stream.py` | `REVIEW_MARGIN` | 0.1 | REVIEW 폭 (T 대비) |
-| | `INSPECT_FRAMES` | 5 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23) |
-| | `DEFECT_MIN_FRAMES` | 1 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23, 현장 시험으로 2·3 등으로 조정) |
+| | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
+| | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
 | `api/api.py` | `SAVE_INTERVAL_S` | 1.0 | 결함 프레임(오버레이·`results`) 저장 간격 (연결마다) |
 | | `FRAME_JPEG_QUALITY` | 90 | 제품 프레임 사진 JPEG 품질 (I420 원본을 받았을 때. JPEG를 받으면 그대로 저장) |
 | | `STORAGE_SCAN_S` | 300 | `/storage` 용량 계산 간격 |
@@ -193,7 +195,7 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 | `inspect_saved` | 결함 프레임을 저장한 뒤 (연결마다 1초에 최대 1건) | result_id, session, source, client, station, seq, decision, defect_label, score, detections, products(개수), frame_size, threshold, checkpoint, file(원본 경로, 실패면 null), ms(decode/pd/qi) |
 | `frame_save_error` | 제품 프레임 사진 저장 실패 (디스크 등) | session, seq, error |
 | `result_save_error` | 오버레이 저장 실패 | result_id, error |
-| `product_end` | 면 검사가 끝난 뒤 (DB 행을 채운 뒤). 미완료도 남는다 | session, source, client, station, mode, product_id, face, started_at, ended_at, end_reason(`done`/`incomplete`/`disconnect`), decision(미완료는 null), ai_decision, defect_label, frames, defect_frames, best_seq, best_result_id, result_ids, threshold, feedback_mode, feedback |
+| `product_end` | 면 검사가 끝난 뒤 (DB 행을 채운 뒤). 미완료도 남는다 | session, source, client, station, mode, product_id, face, started_at, ended_at, end_reason(`done`/`incomplete`/`disconnect`), decision(미완료는 null), ai_decision, defect_label, frames, defect_frames, best_seq, defect_seqs, best_result_id, result_ids, threshold, feedback_mode, feedback |
 | `feedback` | `PUT /products/{id}/feedback` 성공 | product_id, value, source(`live`/`history`), device |
 | `storage_scan`, `storage_scan_error` | `/storage` 용량 계산 (`STORAGE_SCAN_S`마다) | ms, data_bytes / error |
 | `write_error`, `write_timeout` | 연결의 기록 줄에서 예외 · 끊긴 뒤 60초 안에 남은 기록을 못 끝냄 | error / pending |
@@ -244,13 +246,13 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 
 ### 4.3 DB (`a4-db`, PostgreSQL 17)
 
-스키마는 `a4-api` 기동 시 없으면 만든다 (`db.py`의 `SCHEMA`, `CREATE … IF NOT EXISTS`·`ALTER … ADD COLUMN IF NOT EXISTS`). 기록 주체는 `a4-api`뿐이다. 2026-11-06에 `products`·`frames`·`feedback_log` 테이블과 `sessions.feedback_mode`를, 2026-11-09에 `sessions.config`·`sessions.stats`를, 2026-11-23에 `products.face`·`products.best_seq`를 더했다 — 옛 테이블·행은 그대로 둔다 (옛 행의 새 열은 NULL).
+스키마는 `a4-api` 기동 시 없으면 만든다 (`db.py`의 `SCHEMA`, `CREATE … IF NOT EXISTS`·`ALTER … ADD COLUMN IF NOT EXISTS`). 기록 주체는 `a4-api`뿐이다. 2026-11-06에 `products`·`frames`·`feedback_log` 테이블과 `sessions.feedback_mode`를, 2026-11-09에 `sessions.config`·`sessions.stats`를, 2026-11-23에 `products.face`·`products.best_seq`를, 2026-12-03에 `products.defect_seqs`를 더했다 — 옛 테이블·행은 그대로 둔다 (옛 행의 새 열은 NULL).
 
 | 테이블 | 내용 |
 |---|---|
 | `stations` | 등록된 스테이션. SQL로 추가한다 (§5 ⑥) |
 | `sessions` | `/ws` 세션. `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `api.CONFIG`: `checkpoint`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등 13개. 2026-11-23 전 세션은 `segment_end_s`·`confirm_window`·`confirm_hits`·`face_min_frames`), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
-| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
+| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`(결함 프레임 seq 전부, 2026-12-03), `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
 | `frames` | **제품 프레임 하나**: (`session_id`, `seq`), `product_id`, `ts`, `decision`, `score`, `defect_label`, `products`(PD 상자), `detections`, `frame_size`, `file`(사진 경로), `result_id`. 스테이션 하나당 초당 약 12행 (앱이 보내는 만큼) |
 | `feedback_log` | 피드백 변경 한 줄: `product_id`, `before`, `after`, `source`(live/history), `device`, `changed_at` |
 | `results` | **저장한 결함 프레임 하나** (1초에 1장): `status`(항상 `done`), `decision`(NG·REVIEW), `defect_label`, `score`, `scores`(`[score]`), `threshold`, `detections`, `frame_size`, `checkpoint`, `frames_dir`(사진 경로 — `frames.file`과 같다), `overlay_path`, `attempt`(그 연결의 `seq`), `captured_at` = `result_at` |
@@ -334,7 +336,7 @@ FROM sessions WHERE station_id = 'ST-02' ORDER BY opened_at DESC LIMIT 10;
 SQL
 ```
 
-**② 면 검사 (최근 20건)** — 완료(`end` `done`)는 `frames` 5·`decision` 있음, 미완료(`incomplete`·`disconnect`)는 `frames` 1~4·`decision` 비어 있음. 한 면을 오래 비추면 같은 면 `done`이 여러 건 이어진다. `best_seq`는 앱 카드 사진의 프레임. `feedback`은 수동 모드면 누르기 전 `NOT_ENTERED`, 자동 모드면 `NONE`.
+**② 면 검사 (최근 20건)** — 완료(`end` `done`)는 `frames` 8(2026-12-03 전 5)·`decision` 있음, 미완료(`incomplete`·`disconnect`)는 `frames` 1~7·`decision` 비어 있음. 한 면을 오래 비추면 같은 면 `done`이 여러 건 이어진다. `best_seq`는 앱 카드 사진의 프레임. `feedback`은 수동 모드면 누르기 전 `NOT_ENTERED`, 자동 모드면 `NONE`.
 
 ```bash
 docker exec -i a4-db psql -U a4 -d a4 <<'SQL'
@@ -654,7 +656,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 echo; echo '══ ⑥ 스테이션 등록'
@@ -812,7 +814,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -867,7 +869,7 @@ IMG=$(ls samples/*.jpg | head -1); echo "$IMG"
 curl -s -F "file=@$IMG" localhost:8000/predict | python3 -c "
 import sys, json; r = json.load(sys.stdin)
 print(len(r['products']), r['decision'], r['defect_label'], [(d['label'], round(d['conf'], 2)) for d in r['detections']], round(r['score'], 3), r['threshold'])"
-#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.25 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
+#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.3 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
 #   KeyError가 나면 422(제품 없음)다 — PD가 그 사진에서 제품을 못 찾은 것이니 다른 사진으로 바꾼다
 for i in 1 2 3; do curl -s -o /dev/null -F "file=@$IMG" localhost:8000/predict; done
 grep '"event": "predict"' logs/a4-api/$D.jsonl | tail -n 3 | python3 -c "

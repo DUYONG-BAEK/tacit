@@ -160,6 +160,7 @@
     <a class="nav-item s-dev" href="#review-1202">HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 흐름 삭제</a>
     <a class="nav-item s-dev" href="#transport-1202">영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2</a>
     <a class="nav-item s-dev" href="#hmd-sound-1203">HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤</a>
+    <a class="nav-item s-dev" href="#inspect-8-1203">판정 8장 중 2장 · 불합격 사진 전부 · 송출 10장</a>
   </nav>
 </aside>
 
@@ -1030,6 +1031,63 @@ M-01에서 고를 수 있게 했다. 문제가 생기면 통신 로그·서버 �
   <li class="done">JVM 단위 시험 <code>SoundCuesTest</code> 6건 통과 — 시작 · 교대 마감 · 끊김과 복구 · 다시 그리기 소리 없음 · 검사 전 끊김 소리 없음 · 결과음. 작성 환경에 Android SDK가 없어 이 시험만 따로 돌렸다</li>
   <li>Android Studio 빌드 · HMD 단위 시험 전체</li>
   <li>실기기: BLE 없이 쪽지 넣어 4가지 소리 듣기(HMD README "BLE 없이 화면 확인") · 제품을 계속 비출 때 "띵"이 이어지는지 · 연속 불합격 부저 · 폰 블루투스 끄고 켜서 멈춤·시작음 · 교대 마감 멈춤음 · 공장 소음 속에서 들리는지(경보 볼륨)</li>
+</ul>
+</section>
+
+  <section id="inspect-8-1203">
+<div class="section-head">
+  <h3>판정 8장 중 2장 · 불합격 사진 전부 · 송출 초당 10장 · HMD 유실 로그</h3>
+  <span class="date-badge">2026-12-03</span>
+  <span class="status dev">작성 완료 · 실기기·실서버 확인 대기</span>
+</div>
+
+<p>판정이 너무 빨라 알림음이 정신없다는 현장 의견에서 시작했다. 코드를 보니 버그가 아니라 규칙대로였다 — 같은 면을 비추는 동안 5장마다 검사 1건이
+끝나고(초당 8장이면 0.625초마다), HMD는 결과마다 합격 "띵"·불합격 부저를 낸다. 그래서 한 건을 더 길게(8장) 보고, 결함이 2장 이상일 때만 불합격으로 바꿨다.
+"같은 면 연속 재판정 막기"도 검토했지만, 제품을 내려놓자마자 다음 제품이 들어오는 현장에서는 빈 화면이 안 생겨 다음 제품을 검사하지 못할 수 있어 하지 않았다
+(5·8장이 끝나면 다음 프레임부터 새 검사 — 지금 그대로).</p>
+
+<h4>1. 바꾼 값</h4>
+<table class="col-table">
+  <tr><th style="width:26%">항목</th><th style="width:18%">전</th><th style="width:18%">후</th><th>위치 · 영향</th></tr>
+  <tr><td>HMD → 폰 송출</td><td>1440×1080 · 초당 8장</td><td>1440×1080 · 초당 <strong>10장</strong></td><td>HMD <code>MainActivity.MJPEG_FPS</code>. 품질 80 · HMD JPEG 압축 그대로. 폰 → 서버(압축 · 압축 안 함 선택)는 고치지 않았다(압축 안 함의 초당 10장 상한과 같다)</td></tr>
+  <tr><td>면 검사 1건</td><td>같은 면 연속 5장</td><td>연속 <strong>8장</strong></td><td><code>stream.INSPECT_FRAMES</code>. 초당 10장이면 결과·알림음이 약 0.8초마다</td></tr>
+  <tr><td>불합격</td><td>결함 1장 이상</td><td>결함 <strong>2장 이상</strong></td><td><code>stream.DEFECT_MIN_FRAMES</code>. 결함 = NG·REVIEW 프레임</td></tr>
+  <tr><td>PD 신뢰도</td><td>0.25</td><td><strong>0.3</strong></td><td><code>detect.PD_CONF</code>. 제품을 놓치는 프레임이 늘면 8장을 못 채운 미완료가 는다 — 서버 <code>incomplete</code> 수로 본다</td></tr>
+  <tr><td>QI 기준값 T</td><td>0.25</td><td><strong>0.3</strong></td><td><code>detect.QI_CONF</code>. NG &gt; 0.33 · REVIEW 0.27~0.33 · 하한 0.27</td></tr>
+  <tr><td>HMD 앱</td><td>0.4.0(4)</td><td>0.4.1(5)</td><td>쪽지 규격 2 그대로</td></tr>
+</table>
+
+<h4>2. 불합격 사진 전부 — <code>defect_seqs</code></h4>
+<p>전에는 검사마다 대표 사진 1장(<code>best_seq</code>)만 폰 카드에 나왔다. 서버는 원래 제품 프레임을 <strong>전부</strong> 사진·결함 상자와 함께 저장하므로
+(<code>frames</code> 표), 어느 프레임이 결함이었는지만 알려 주면 된다.</p>
+<table class="col-table">
+  <tr><th style="width:22%">곳</th><th>내용</th></tr>
+  <tr><td>서버</td><td><code>product_end</code>·<code>GET /products[/{id}]</code>에 <code>defect_seqs</code>(결함 프레임 seq 전부, seq 순). DB <code>products.defect_seqs</code>(기동 때 자동 추가, 옛 행은 NULL → API <code>[]</code>). 사진은 기존 <code>/products/{id}/frames/{seq}.jpg?overlay=1</code>(결함 상자·이름을 그려서)</td></tr>
+  <tr><td>M-07 최근 검사 카드</td><td>불합격이면 결함 사진 전부(최대 8장)를 가로로(넘치면 옆으로 밀어 본다), 합격이면 대표 사진 1장 그대로. 지금 교대에서 방금 끝난 5건만 · 폰 메모리 · 수동 모드 피드백 버튼</td></tr>
+  <tr><td>M-05 이력 목록</td><td>불합격 행 아래에 같은 사진 줄. 서버 기록 전체(50건씩 · 필터 · 지난 교대)</td></tr>
+  <tr><td>사진 받기</td><td><code>ui/screen/DefectStrip.kt</code>. <strong>화면에 보이는 사진만</strong> 받는다(이력 50건을 다 받으면 수백 장 요청). 작게 풀어(1/4 · RGB_565) 24MB 캐시, 화면에서 벗어난 사진은 놓는다. 누르면 원본을 받아 전체 화면(핀치 확대)</td></tr>
+</table>
+<p>서로 다른 곳의 결함이면 사진마다 다른 위치에 상자가 그려져 둘 다 보인다. 같은 곳인지는 가리지 않는다 — HMD가 머리를 따라 움직여 프레임마다 좌표가 달라 같은 위치를 코드로 가리기 어렵다.
+HMD 화면은 지금처럼 직전 결과 한 줄.</p>
+
+<h4>3. HMD → 폰 유실 로그</h4>
+<p>통신 로그 5초 요약에 <strong>"HMD 순번 빠짐 n장"</strong>을 넣었다. HMD는 JPEG마다 <code>X-Seq</code>를 1씩 올려 붙이는데 폰은 지금까지 첫 장에만 썼다.
+받은 순번이 건너뛰면 그 사이 장은 HMD 송출 큐가 차서 버렸거나 막힌 동안 빠진 것이다(<code>ai/LinkLog.kt</code> <code>HmdSeqGap</code>, 압축 · 압축 안 함 공통).</p>
+<table class="col-table">
+  <tr><th style="width:30%">구간</th><th>보는 곳 (5초 요약)</th></tr>
+  <tr><td>HMD → 폰</td><td>"HMD 영상 n장 받음"(정상 약 50) · <strong>"HMD 순번 빠짐 n장"</strong> · "HMD 촬영→폰 수신" 지연(TCP라 막히면 빠지기 전에 지연이 는다)</td></tr>
+  <tr><td>폰 → 서버, 압축</td><td>넣음 · 인코딩 · 전송(폰 변환·VP8에서 버린 장) · 패킷 · <strong>서버 보고 손실</strong>(손실 ÷ 패킷 = 패킷 유실률) · 재전송 · NACK</td></tr>
+  <tr><td>폰 → 서버, 압축 안 함</td><td>"전송 중이라 버림 n장" · Mbps</td></tr>
+  <tr><td>서버 처리</td><td>폰에는 없다 — 서버 <code>ws_stats</code>의 frames · processed · lagged</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 <code>pytest test_stream.py test_ws_stats.py</code> 27건 통과 — 8장 중 2장 규칙 · <code>defect_seqs</code>(결함 프레임 seq 순 · 결함 없으면 <code>[]</code>) 시험 추가</li>
+  <li class="done">모바일 JVM 단위 시험 13건 통과 — <code>AiMessagesTest</code>(<code>defect_seqs</code> 읽기, 없으면 빈 목록) · <code>HmdSeqGapTest</code>(건너뜀 · 첫 장 · 순번 없음 · HMD 재시작). 작성 환경에 Android SDK가 없어 이 둘만 따로 돌렸다</li>
+  <li>Android Studio 빌드 — 모바일(M-07 · M-05 · <code>DefectStrip</code>) · HMD</li>
+  <li>배포: 판정 서버(a4-api)만 다시 빌드(DEPLOY.md §6.1) — 게이트웨이 그대로. 폰·HMD 앱 새로 설치</li>
+  <li>실기기·실서버: HMD 상태줄 "목표 10/초" · 통신 로그 받음 약 50장/5초 · 순번 빠짐 0 · 같은 면을 비출 때 결과가 약 0.8초마다 · 결함 1장 검사는 합격, 2장 이상은 불합격 · 불합격 카드·이력 사진이 결함 장수만큼 · 이력을 내려도 느려지지 않는지 · 서버 <code>incomplete</code> 비율(PD 0.3)</li>
 </ul>
 </section>
 

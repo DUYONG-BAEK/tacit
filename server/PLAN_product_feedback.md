@@ -409,6 +409,9 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 
 ### 15.1 규칙 (`api/stream.py` `Inspections`)
 
+> 2026-12-03: `INSPECT_FRAMES` 5 → **8**, `DEFECT_MIN_FRAMES` 1 → **2**, `PD_CONF`·`QI_CONF` 0.25 → 0.3, `product_end`에 `defect_seqs`(결함 프레임 seq 전부).
+> 아래 표의 "5장"은 `INSPECT_FRAMES`장으로 읽는다.
+
 | 항목 | 규칙 |
 |---|---|
 | 면 | 한 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨 (엣지·상면·하면비닐) |
@@ -417,9 +420,10 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 | 다른 면 | 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`), 그 프레임부터 새 면 검사 |
 | 면 없음 | 5장 전에 면이 없는 프레임이 오면 미완료, 처음 상태로 |
 | 계속 | 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건, 7장 = 1건 + 뒤 2장은 다음 면·없음이 오면 미완료) |
-| 판정 | 5장 중 결함(NG·REVIEW) 프레임이 **`DEFECT_MIN_FRAMES`(지금 1)장 이상**이면 FAIL — NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 PASS(OK). 숫자만 바꾸면 된다 (2·3 등, 시험도 상수를 따른다) |
+| 판정 | 5장 중 결함(NG·REVIEW) 프레임이 **`DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상**이면 FAIL — NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 PASS(OK). 숫자만 바꾸면 된다 (2·3 등, 시험도 상수를 따른다) |
 | 결함 종류 | 점수가 가장 높은 결함 프레임의 `defect_label` |
 | 대표 프레임 | `best_seq` — FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막 프레임 |
+| 결함 프레임 | `defect_seqs` — 결함 프레임 seq 전부, seq 순 (2026-12-03). 앱이 불합격 검사의 사진을 가로로 늘어놓는다 |
 | 결함 위치 | 지금처럼 아무 PD 상자 안이면 인정 (`detect.filter_in_products`) |
 | 미완료 | `products` 행에 `end_reason` `incomplete`(연결 종료면 `disconnect`), `decision` NULL로 기록만 한다. 앱에 보내지 않는다 |
 

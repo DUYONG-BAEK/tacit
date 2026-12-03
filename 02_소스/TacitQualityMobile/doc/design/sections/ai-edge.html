@@ -21,11 +21,11 @@
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
   <tr><th style="width:18%">단계</th><th>규칙</th></tr>
-  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.25 이상 — <code>detect.PD_CONF</code>) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
+  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.3 초과 — <code>detect.PD_CONF</code>, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
   <tr><td>불량 탐지 (QI)</td><td>같은 프레임 <strong>전체</strong>를 640 타일(간격 512)로 덮어 추론 → 결함 상자의 중심이 PD 상자 안인 것만 남긴다(배경 오탐 제거)</td></tr>
-  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.25(<code>detect.QI_CONF</code>, 가모델) → T×1.1 초과 NG, T×0.9 미만 OK, 사이는 REVIEW(애매)</td></tr>
-  <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 5장</strong>(<code>INSPECT_FRAMES</code>)이면 검사 1건 → <code>product_end</code>. 5장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 5장 뒤에도 같은 면이면 새 검사(같은 면 10장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
-  <tr><td>판정</td><td>5장 중 결함(NG·REVIEW) 프레임이 <strong>1장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임)</td></tr>
+  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.3(<code>detect.QI_CONF</code>, 2026-12-03 전 0.25) → T×1.1(0.33) 초과 NG, T×0.9(0.27) 미만 OK, 사이는 REVIEW(애매)</td></tr>
+  <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 8장</strong>(<code>INSPECT_FRAMES</code>, 2026-12-03 전 5장)이면 검사 1건 → <code>product_end</code>. 8장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 8장 뒤에도 같은 면이면 새 검사(같은 면 16장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
+  <tr><td>판정</td><td>8장 중 결함(NG·REVIEW) 프레임이 <strong>2장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>, 2026-12-03 전 5장 중 1장)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임). <code>defect_seqs</code> = 결함 프레임 seq 전부(seq 순, 2026-12-03) — 폰이 불합격 사진을 전부 보인다</td></tr>
   <tr><td>저장</td><td>제품 프레임 <strong>전부</strong> 사진(JPEG 90) · 결함 프레임은 연결마다 1초에 1장 오버레이(<code>result_id</code>) · 연결마다 설정값·통계(<code>sessions.config</code>·<code>stats</code>)</td></tr>
 </table>
 
@@ -35,7 +35,7 @@
   <tr><td><code>searching</code> · 연결됨</td><td><code>HINT</code> "제품을 비춰 주세요". 결함 표시 중이면 <code>LIVE</code> 지우기</td><td>같은 글자(HMD 화면 따라 그리기)</td></tr>
   <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "&lt;면&gt; 검사 중" (바뀔 때만)</td><td>같은 글자</td></tr>
   <tr><td><code>inspect</code> NG·REVIEW</td><td><code>LIVE</code> <code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[x1,y1,x2,y2]]}</code> — 상자는 영상 기준 0~1000, 겹친 상자 합침, 480B 이내. 최신 1개만 응답 없는 쓰기. ✕ 불합격(빨강)·? 애매(노랑) + 결함 원(지름 40dp 이상), 마지막 결함 뒤 0.5초 유지. M-01 "결함 원 끄기"면 글자만</td><td>같은 글자·원 · <code>result_id</code>가 오면 "최근 결함 프레임" 확대 작은 창</td></tr>
-  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 대표 결함 확대). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
+  <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 사진 — 불합격이면 결함 프레임 사진 전부(<code>defect_seqs</code>, 최대 8장)를 가로로, 합격이면 대표 프레임). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
 </table>
 
 <h4>HMD 알림음 (2026-12-03)</h4>
@@ -44,7 +44,7 @@
 <table class="col-table">
   <tr><th style="width:18%">소리</th><th style="width:20%">파일</th><th>나는 때</th></tr>
   <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code></td><td><code>RESULT</code> FAIL마다(연속이면 겹칠 수 있다)</td></tr>
-  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code></td><td><code>RESULT</code> PASS마다. 제품을 비추는 동안 0.6~1초마다 와서 바코드 스캐너처럼 "검사 중" 신호가 된다(따로 검사 중 소리는 없다)</td></tr>
+  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code></td><td><code>RESULT</code> PASS마다. 제품을 비추는 동안 약 0.8초마다 와서 바코드 스캐너처럼 "검사 중" 신호가 된다(따로 검사 중 소리는 없다)</td></tr>
   <tr><td>시작·복구 — 올라가는 음</td><td><code>Sirrah</code></td><td>연결 대기·대기·H-09 → 조준 화면</td></tr>
   <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초)</td></tr>
 </table>
@@ -59,7 +59,7 @@
   <tr><td>연결 · 재연결</td><td>연결 성공 = <code>searching</code>으로 본다. 생존 신호 없음 — <code>disconnected</code>·<code>failed</code>·<code>closed</code>면 새 <code>POST /offer</code>. 간격 1 → 2 → 4 → 5초, 한 번의 시도는 10초 마감. <code>422</code>·<code>403</code>은 설정 오류로 띄우고 다시 시도하지 않는다. 끊긴 동안 HMD에 "⚠ 서버 지연 · 검사 계속" 띠</td></tr>
   <tr><td>끊긴 검사</td><td>서버는 진행 중이던 검사를 미완료(<code>disconnect</code>)로 기록만 하고 메시지는 보내지 않는다(판정 없음). 다시 붙으면 새로 검사한다</td></tr>
   <tr><td>피드백</td><td>수동 모드: M-07 최근 검사 카드(5건, 새 것이 위)에서 <code>PUT /products/{id}/feedback</code>(source=live). 누르지 않고 카드가 밀려나면 미입력으로 남는다(M-05에서 정리). 자동 모드: 피드백 없음. 모드는 연결 때 서버에 알리므로 검사 중에는 못 바꾼다</td></tr>
-  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
+  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 불합격 행에는 결함 사진(<code>defect_seqs</code>)을 가로로 — 화면에 보이는 사진만 받는다(2026-12-03). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
   <tr><td>M-06 관리</td><td>서버 디스크(<code>GET /storage</code>: 남은 공간 · 종류별 · 날짜별). 서버는 사진을 자동으로 지우지 않는다</td></tr>
   <tr><td>결함 확대 보기</td><td>오버레이를 잘라 크게: 겹친 상자 합침, 정사각 한 변 = max(짧은 변 20%, 상자 긴 변 3배), 핀치 확대·이동. 오버레이 <code>404</code>는 0.5초 뒤, <code>503</code>은 1초 뒤 한 번 더</td></tr>
   <tr><td>HMD 연결</td><td>BLE PING 1초 · SHOW는 순번·ACK(200ms). ACK가 없으면 BLE를 다시 연결하고, 붙으면 지금 화면을 다시 보낸다. HMD는 3초 무소식이면 스스로 수동 판정 화면(H-09). 교대 마감 때는 대기 화면을 보낸 뒤 끊어 장애로 보지 않게 한다</td></tr>
@@ -117,7 +117,7 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <li class="done">단위(JVM, 2026-11-06): 모바일 52건 · HMD 17건</li>
   <li class="done">서버(작성 환경): 제품 단위·피드백 API 42건 + 게이트웨이 종단(2026-11-06), 면 5장 · <code>sessions.config</code>·<code>stats</code>(실제 PostgreSQL 16, 2026-11-09)</li>
   <li class="done">개발 서버 배포 · 앱 연결 로그로 처리 속도·도착 속도·<code>product_end</code>·면 기록 확인 (2026-11-09)</li>
-  <li>면 검사 미완료 비율(PD가 같은 면을 5장 연속 잡는지) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
+  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.3) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
 </ul>
 
 <div class="warn-box"><strong>주의:</strong> 판정 모델은 가모델이다(결함 위치·종류가 자주 틀림). 지금 목표는 <strong>연동과 시나리오 흐름 확인</strong>이다.
