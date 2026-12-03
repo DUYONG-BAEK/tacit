@@ -16,14 +16,14 @@
   <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초). 정상 마감 뒤 끊김은 H-09로 가지 않아 한 번만 난다</td></tr>
 </table>
 <ul class="checklist">
-  <li><span><strong>"검사 중" 소리는 따로 없다 — 바코드 스캐너 방식.</strong> 서버는 같은 면 5장이면 검사 1건을 끝내고(<code>INSPECT_FRAMES</code>), 제품을 비추는 동안 다음 건을 바로 시작한다.
+  <li><strong>"검사 중" 소리는 따로 없다 — 바코드 스캐너 방식.</strong> 서버는 같은 면 5장이면 검사 1건을 끝내고(<code>INSPECT_FRAMES</code>), 제품을 비추는 동안 다음 건을 바로 시작한다.
       HMD 송출이 초당 8장이라 결과가 0.6~1초마다 오므로 "띵 띵 띵" = 검사 중, 조용함 = 제품이 안 잡힘, 부저 = 불합격으로 들린다.
       제품이 잡히는 순간 소리·검사 중 반복음은 결과음과 붙거나 하루 종일 울려(피로·부저가 묻힘) 넣지 않았다.
-      처음 고른 합격음 <code>Heaven</code>(2초)은 결과 간격보다 길어 겹쳐서 짧은 <code>Helium</code>으로 바꿨다</span></li>
-  <li><span>같은 화면을 다시 그리거나(안내·재연결 때 다시 보낸 조준 화면) 판정 화면 → 조준 화면은 소리 없음</span></li>
-  <li><span><strong>수동 판정(H-09) 경보는 따로 두지 않았다.</strong> H-09는 폰 신호가 HMD에 닿지 않는 상황이라 폰에서 끌 수 없고(판정 입력 수단도 없다), 끝나는 때는 폰이 다시 붙을 때뿐이다.
-      끊길 때 멈춤음, 돌아오면 시작음으로 충분하다고 정했다. 소리가 없으면 끊긴 동안 불합격음도 없어 "다 합격"으로 오해할 수 있어 끊길 때 멈춤음은 꼭 낸다</span></li>
-  <li><span>넣지 않은 것: 실시간 결함 <code>LIVE</code>(초당 여러 번) · 면 바뀜 <code>HINT</code> · 서버 지연 띠 · 카메라 이상 · HMD 배터리(안드로이드가 <code>LowBattery</code> 소리를 낸다)</span></li>
+      처음 고른 합격음 <code>Heaven</code>(2초)은 결과 간격보다 길어 겹쳐서 짧은 <code>Helium</code>으로 바꿨다</li>
+  <li>같은 화면을 다시 그리거나(안내·재연결 때 다시 보낸 조준 화면) 판정 화면 → 조준 화면은 소리 없음</li>
+  <li><strong>수동 판정(H-09) 경보는 따로 두지 않았다.</strong> H-09는 폰 신호가 HMD에 닿지 않는 상황이라 폰에서 끌 수 없고(판정 입력 수단도 없다), 끝나는 때는 폰이 다시 붙을 때뿐이다.
+      끊길 때 멈춤음, 돌아오면 시작음으로 충분하다고 정했다. 소리가 없으면 끊긴 동안 불합격음도 없어 "다 합격"으로 오해할 수 있어 끊길 때 멈춤음은 꼭 낸다</li>
+  <li>넣지 않은 것: 실시간 결함 <code>LIVE</code>(초당 여러 번) · 면 바뀜 <code>HINT</code> · 서버 지연 띠 · 카메라 이상 · HMD 배터리(안드로이드가 <code>LowBattery</code> 소리를 낸다)</li>
 </ul>
 
 <h4>2. 소리 고르기</h4>
@@ -42,6 +42,7 @@
   <tr><td><code>hud/SoundCues.kt</code></td><td>언제 어떤 소리 — 화면 바뀜(이전 → 다음)과 <code>RESULT</code> d. 안드로이드 없이 시험하는 순수 로직(<code>LiveHold</code>·<code>ShowGate</code>와 같은 방식)</td></tr>
   <tr><td><code>hud/AlertSounds.kt</code></td><td><code>SoundPool</code> 재생(동시 2개)</td></tr>
   <tr><td><code>hud/HudController.kt</code> · <code>MainActivity.kt</code></td><td>화면을 그릴 때와 <code>RESULT</code>를 받을 때 소리. 교대 마감 때 화면을 뒤로 보내도(<code>moveTaskToBack</code>) 멈춤음은 끊기지 않는다</td></tr>
+  <tr><td>앱 버전</td><td>HMD 0.4.0(4) — 폰 통신 로그 HELLO <code>app</code>으로 알림음이 들어간 앱인지 구별한다. 쪽지 규격은 2 그대로</td></tr>
 </table>
 <div class="warn-box"><strong>알고 둔 동작:</strong> ① BLE가 다시 붙으면 폰이 직전 결과를 다시 보내므로 그 결과음이 한 번 더 난다(막지 않기로 함 — 막으려면 <code>RESULT</code>에 검사 번호가 필요해 두 앱을 고쳐야 한다).
 ② M-07 "HMD 표시 점검"은 직전 결과 칸 점검 때 부저·"띵"이 나고, 원래 결과로 되돌릴 때 그 결과음이 한 번 더 난다 — 소리 점검을 겸한다.
@@ -50,7 +51,7 @@
 
 <h4>시험</h4>
 <ul class="checklist">
-  <li class="done"><span>JVM 단위 시험 <code>SoundCuesTest</code> 6건 통과 — 시작 · 교대 마감 · 끊김과 복구 · 다시 그리기 소리 없음 · 검사 전 끊김 소리 없음 · 결과음. 작성 환경에 Android SDK가 없어 이 시험만 따로 돌렸다</span></li>
-  <li><span>Android Studio 빌드 · HMD 단위 시험 전체</span></li>
-  <li><span>실기기: BLE 없이 쪽지 넣어 4가지 소리 듣기(HMD README "BLE 없이 화면 확인") · 제품을 계속 비출 때 "띵"이 이어지는지 · 연속 불합격 부저 · 폰 블루투스 끄고 켜서 멈춤·시작음 · 교대 마감 멈춤음 · 공장 소음 속에서 들리는지(경보 볼륨)</span></li>
+  <li class="done">JVM 단위 시험 <code>SoundCuesTest</code> 6건 통과 — 시작 · 교대 마감 · 끊김과 복구 · 다시 그리기 소리 없음 · 검사 전 끊김 소리 없음 · 결과음. 작성 환경에 Android SDK가 없어 이 시험만 따로 돌렸다</li>
+  <li>Android Studio 빌드 · HMD 단위 시험 전체</li>
+  <li>실기기: BLE 없이 쪽지 넣어 4가지 소리 듣기(HMD README "BLE 없이 화면 확인") · 제품을 계속 비출 때 "띵"이 이어지는지 · 연속 불합격 부저 · 폰 블루투스 끄고 켜서 멈춤·시작음 · 교대 마감 멈춤음 · 공장 소음 속에서 들리는지(경보 볼륨)</li>
 </ul>
