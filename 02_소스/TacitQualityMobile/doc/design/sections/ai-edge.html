@@ -39,6 +39,19 @@
   <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 대표 결함 확대). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
 </table>
 
+<h4>HMD 알림음 (2026-12-03)</h4>
+<p>520에는 진동이 없어(진동은 폰만) 큼지막한 일만 소리로 알린다. 다른 알림끼리 헷갈리지 않게 <strong>4가지뿐</strong>이고, 뜻이 같은 상황은 같은 소리 — 자세한 내용은 화면으로 구별한다.
+소리는 520 기본 소리에서 골라 HMD 앱 <code>res/raw</code>에 넣었고, 경보 볼륨(<code>USAGE_ALARM</code>)으로 낸다(앱이 볼륨 키를 HMD 버튼으로 쓰므로).</p>
+<table class="col-table">
+  <tr><th style="width:18%">소리</th><th style="width:20%">파일</th><th>나는 때</th></tr>
+  <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code></td><td><code>RESULT</code> FAIL마다(연속이면 겹칠 수 있다)</td></tr>
+  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code></td><td><code>RESULT</code> PASS마다. 제품을 비추는 동안 0.6~1초마다 와서 바코드 스캐너처럼 "검사 중" 신호가 된다(따로 검사 중 소리는 없다)</td></tr>
+  <tr><td>시작·복구 — 올라가는 음</td><td><code>Sirrah</code></td><td>연결 대기·대기·H-09 → 조준 화면</td></tr>
+  <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초)</td></tr>
+</table>
+<p>같은 화면을 다시 그리면 소리 없음. BLE가 다시 붙으면 폰이 직전 결과를 다시 보내므로 그 결과음이 한 번 더 난다(감수).
+<code>LIVE</code> · <code>HINT</code> · 예외 띠 · 카메라 이상 · 배터리는 소리 없음.</p>
+
 <h4>폰 규칙</h4>
 <table class="col-table">
   <tr><th style="width:20%">항목</th><th>규칙</th></tr>
@@ -71,7 +84,8 @@
   <tr><td>HMD → 폰</td><td><code>HELLO</code></td><td><code>{"type":"HELLO","proto":2,"app":"0.3.0(3)","video_url":"http://…:8080","camera":"정상 1440×1080","battery":87,"charging":false,"hmd_name":"HMD-1","hmd_id":"…"}</code></td><td>UP 읽기 — 연결 직후 · 영상이 끊겼을 때 · 30초마다. proto: 쪽지 규격 번호, app: HMD 앱 버전, hmd_name: 블루투스 이름, hmd_id: 고유 값(ANDROID_ID)</td></tr>
 </table>
 <p><strong>HMD 표시 점검</strong>(M-07 버튼, 검사 중·HMD 연결됨): 지금 화면 지시를 다시 보내 ACK 시간을 재고, 안내 글자 → 화면 가운데 결함 원 → 직전 결과 칸("점검") → 예외 띠를 차례로 띄운 뒤 되돌린다(약 7초).
-ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 눈으로 비교한다. 직전 결과 칸은 지우는 쪽지가 없어, 그 교대에 결과가 없었으면 "점검 ✓ 정상"이 첫 검사 결과로 바뀔 때까지 남는다.</p>
+ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 눈으로 비교한다. 직전 결과 칸은 지우는 쪽지가 없어, 그 교대에 결과가 없었으면 "점검 ✓ 정상"이 첫 검사 결과로 바뀔 때까지 남는다.
+직전 결과 칸 점검 때 HMD 부저·합격음이 나고, 원래 결과로 되돌릴 때 그 결과음이 한 번 더 난다(소리 점검을 겸한다).</p>
 
 <h4>실측 (개발 서버, 2026-11-09, 1920×1440)</h4>
 <table class="col-table">
@@ -95,7 +109,7 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <tr><td>모바일 ai/</td><td><code>AiMessages</code>(규격 해석) · <code>AiFlow</code>(LIVE · 면 · 안내 · 제품 결과 넘기기) · <code>AiEdgeLink</code>(압축 — WebRTC · 송출) · <code>AiDirectLink</code>(압축 안 함 — JPEG WebSocket) · <code>AiLink</code> · <code>VideoTransport</code>(전송 선택 · 포트 확인 문구) · <code>LinkLog</code>(통신 로그 5초 요약) · <code>LatencyMeter</code>(구간 지연) · <code>Reconnect</code> · <code>AiResultsApi</code>(조회·피드백) · <code>Feedback</code> · <code>DefectCrop</code>·<code>DefectLoader</code></td></tr>
   <tr><td>모바일 hmd/</td><td><code>ShowWire</code>(SHOW · PING · HINT · LIVE · RESULT · ACK) · <code>HmdHello</code> · <code>HmdProtocol</code>(쪽지 규격 번호) · <code>GattBleLink</code>(BLE · HELLO) · <code>HmdRenderer</code>(순번 · ACK) · <code>HudMirror</code>(M-07 따라 그리기 — HMD <code>Screens</code>·<code>LiveHold</code>와 같은 규칙)</td></tr>
   <tr><td>모바일 화면</td><td><code>M01ShiftPrep</code> · <code>M07LiveView</code> · <code>M05InspectionHistory</code> · <code>ProductViews</code> · <code>DefectViewer</code> · <code>M06AdminDashboard</code> · <code>CommLogView</code></td></tr>
-  <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 직전 결과 칸 · 큰 글자) · <code>hud/MarkerView</code> · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
+  <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 직전 결과 칸 · 큰 글자) · <code>hud/MarkerView</code> · <code>hud/SoundCues</code>(알림음 — 언제 어떤 소리) · <code>hud/AlertSounds</code>(재생 · <code>res/raw</code>) · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
   <tr><td>서버</td><td><code>api/stream.py</code>(판정 · 제품 구간 · 면) · <code>api/detect.py</code>(PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/ws_stats.py</code>(연결 통계) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
 </table>
 

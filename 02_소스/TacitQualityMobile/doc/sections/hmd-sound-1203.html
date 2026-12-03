@@ -1,0 +1,56 @@
+<div class="section-head">
+  <h3>HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤</h3>
+  <span class="date-badge">2026-12-03</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>RealWear 520에는 진동이 없어(진동은 폰만) HMD를 쓴 작업자에게 화면 말고는 알릴 길이 없었다. 큼지막한 일만 소리로 알린다.
+다른 알림인데 소리가 비슷하면 헷갈리므로 <strong>소리는 4가지뿐</strong>이고, 뜻이 같은 상황은 같은 소리를 쓴다. 자세한 내용(마감인지 끊김인지 등)은 화면이 알린다.</p>
+
+<h4>1. 소리 4가지</h4>
+<table class="col-table">
+  <tr><th style="width:16%">소리</th><th style="width:22%">파일 (520 기본 소리)</th><th>나는 때</th></tr>
+  <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code> 1.1초</td><td><code>RESULT</code> FAIL마다. 연속 불합격이면 앞 부저와 겹칠 수 있다(빠뜨리지 않는다)</td></tr>
+  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code>(알림) 0.3초 안</td><td><code>RESULT</code> PASS마다</td></tr>
+  <tr><td>시작·복구 — 올라가는 음</td><td><code>Sirrah</code></td><td>연결 대기·대기·수동 판정(H-09) → 조준 화면(H-01). 검사 시작, 폰 끊김에서 복구</td></tr>
+  <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초). 정상 마감 뒤 끊김은 H-09로 가지 않아 한 번만 난다</td></tr>
+</table>
+<ul class="checklist">
+  <li><span><strong>"검사 중" 소리는 따로 없다 — 바코드 스캐너 방식.</strong> 서버는 같은 면 5장이면 검사 1건을 끝내고(<code>INSPECT_FRAMES</code>), 제품을 비추는 동안 다음 건을 바로 시작한다.
+      HMD 송출이 초당 8장이라 결과가 0.6~1초마다 오므로 "띵 띵 띵" = 검사 중, 조용함 = 제품이 안 잡힘, 부저 = 불합격으로 들린다.
+      제품이 잡히는 순간 소리·검사 중 반복음은 결과음과 붙거나 하루 종일 울려(피로·부저가 묻힘) 넣지 않았다.
+      처음 고른 합격음 <code>Heaven</code>(2초)은 결과 간격보다 길어 겹쳐서 짧은 <code>Helium</code>으로 바꿨다</span></li>
+  <li><span>같은 화면을 다시 그리거나(안내·재연결 때 다시 보낸 조준 화면) 판정 화면 → 조준 화면은 소리 없음</span></li>
+  <li><span><strong>수동 판정(H-09) 경보는 따로 두지 않았다.</strong> H-09는 폰 신호가 HMD에 닿지 않는 상황이라 폰에서 끌 수 없고(판정 입력 수단도 없다), 끝나는 때는 폰이 다시 붙을 때뿐이다.
+      끊길 때 멈춤음, 돌아오면 시작음으로 충분하다고 정했다. 소리가 없으면 끊긴 동안 불합격음도 없어 "다 합격"으로 오해할 수 있어 끊길 때 멈춤음은 꼭 낸다</span></li>
+  <li><span>넣지 않은 것: 실시간 결함 <code>LIVE</code>(초당 여러 번) · 면 바뀜 <code>HINT</code> · 서버 지연 띠 · 카메라 이상 · HMD 배터리(안드로이드가 <code>LowBattery</code> 소리를 낸다)</span></li>
+</ul>
+
+<h4>2. 소리 고르기</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>520에 있는 소리</td><td><code>/product/media/audio</code> — 알람 21 · 알림 75 · 시스템(ui) 24개. 안드로이드 11 기본(AOSP) 소리와 같아 원본으로 길이·음 높이 흐름·크기를 재서 자리마다 1·2순위 후보로 줄이고(비교용 소리 파일) 그중에서 골랐다</td></tr>
+  <tr><td>뺀 것</td><td>시스템(ui) 소리 전부(시스템이 그 상황에 이미 낸다) · 520 기본 알림음 <code>Pixie Dust</code>·알람음 <code>Cesium</code> · 너무 낮은 소리(공장 소음에 묻힘) · 너무 작은 소리 · 긴 멜로디</td></tr>
+  <tr><td>구별</td><td>부저만 거친 소리, 시작은 올라가고 멈춤은 내려가고, 합격은 가장 짧다</td></tr>
+  <tr><td>넣는 방식</td><td>고른 파일을 앱 <code>res/raw</code>에 복사(<code>sound_fail·pass·start·stop.ogg</code>) — 기기 경로를 읽으면 펌웨어가 바뀔 때 소리가 조용히 사라질 수 있다</td></tr>
+  <tr><td>볼륨</td><td>경보 용도(<code>USAGE_ALARM</code>)로 낸다. 이 앱이 볼륨 키를 HMD 버튼으로 쓰므로 앱 안에서는 미디어 볼륨을 바꿀 수 없다(폰 진동도 경보 용도)</td></tr>
+</table>
+
+<h4>3. 코드 (HMD)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">파일</th><th>내용</th></tr>
+  <tr><td><code>hud/SoundCues.kt</code></td><td>언제 어떤 소리 — 화면 바뀜(이전 → 다음)과 <code>RESULT</code> d. 안드로이드 없이 시험하는 순수 로직(<code>LiveHold</code>·<code>ShowGate</code>와 같은 방식)</td></tr>
+  <tr><td><code>hud/AlertSounds.kt</code></td><td><code>SoundPool</code> 재생(동시 2개)</td></tr>
+  <tr><td><code>hud/HudController.kt</code> · <code>MainActivity.kt</code></td><td>화면을 그릴 때와 <code>RESULT</code>를 받을 때 소리. 교대 마감 때 화면을 뒤로 보내도(<code>moveTaskToBack</code>) 멈춤음은 끊기지 않는다</td></tr>
+</table>
+<div class="warn-box"><strong>알고 둔 동작:</strong> ① BLE가 다시 붙으면 폰이 직전 결과를 다시 보내므로 그 결과음이 한 번 더 난다(막지 않기로 함 — 막으려면 <code>RESULT</code>에 검사 번호가 필요해 두 앱을 고쳐야 한다).
+② M-07 "HMD 표시 점검"은 직전 결과 칸 점검 때 부저·"띵"이 나고, 원래 결과로 되돌릴 때 그 결과음이 한 번 더 난다 — 소리 점검을 겸한다.
+③ 폰은 불합격마다 진동 3회 — 연속 불합격이면 진동이 이어진다(바꾸지 않음).
+쪽지 규격은 그대로(2) — 폰 앱은 고치지 않았다.</div>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done"><span>JVM 단위 시험 <code>SoundCuesTest</code> 6건 통과 — 시작 · 교대 마감 · 끊김과 복구 · 다시 그리기 소리 없음 · 검사 전 끊김 소리 없음 · 결과음. 작성 환경에 Android SDK가 없어 이 시험만 따로 돌렸다</span></li>
+  <li><span>Android Studio 빌드 · HMD 단위 시험 전체</span></li>
+  <li><span>실기기: BLE 없이 쪽지 넣어 4가지 소리 듣기(HMD README "BLE 없이 화면 확인") · 제품을 계속 비출 때 "띵"이 이어지는지 · 연속 불합격 부저 · 폰 블루투스 끄고 켜서 멈춤·시작음 · 교대 마감 멈춤음 · 공장 소음 속에서 들리는지(경보 볼륨)</span></li>
+</ul>
