@@ -32,7 +32,9 @@ data class SegmentSummary(
  * 면 검사·판정은 **서버가 한다**(2026-11-23: 같은 면 연속 N장 = 1건, product_end). 앱은 받은 것을 그대로 보이고 넘긴다.
  *  - 실시간 표시(R8): NG·REVIEW 프레임마다 [onLive]. searching·끊김이면 표시 중일 때만(마지막 결함 뒤
  *    [markHoldMs] 안) 지우는 표시를 한 번. OK 프레임은 보내지 않는다.
- *  - 안내: inspect 마다 "<면> 검사 중"(바뀔 때만 [onHint], tone INFO = 흰 글자), searching 이면 "제품을 비춰 주세요".
+ *  - 안내: inspect 마다 "<면> 검사 중"(tone INFO = 흰 글자), searching 이면 "제품을 비춰 주세요". 바뀔 때 [onHint].
+ *    "검사 중"은 inspect 가 계속 오는 동안 [HINT_REPEAT_MS] 마다 같은 안내를 다시 보낸다 — HMD 가 받을 때마다 "삐빅"을 낸다
+ *    (2026-12-04, 바코드 스캐너 방식: 삐빅 = 검사 중, 조용함 = 제품이 안 잡힘). 판정이 멈추면(영상 멈춤 · 서버 끊김) 삐빅도 멈춘다.
  *  - 결과: product_end(완료된 검사만 온다)마다 [onProduct] 와 [Event.JudgeResult] 1건(상태 기계·알림 건수용).
  *
  * [onMessage] 는 WebRTC 콜백 스레드, 나머지는 연결 스레드에서 오므로 모두 동기화한다.
@@ -41,13 +43,14 @@ class AiFlow(
     private val emit: (Event) -> Unit,
     private val markHoldMs: Long = 500,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** HMD 조준 화면에 띄울 진행 안내 — 바뀔 때만 부른다(BLE HINT) */
+    /** HMD 조준 화면에 띄울 진행 안내(BLE HINT) — 바뀔 때, 그리고 검사 중에는 [HINT_REPEAT_MS] 마다 */
     private val onHint: (text: String, tone: String) -> Unit = { _, _ -> },
     private val onLive: (LiveMark) -> Unit = {},
     private val onProduct: (AiProduct) -> Unit = {},
 ) {
     private var seq = 0L
     private var lastHint: String? = null
+    private var lastHintAt = 0L
     private var liveAt: Long? = null                      // 마지막 결함 LIVE 를 보낸 시각
 
     /** 화면 안내 문구 — 마지막 서버 상태 */
@@ -74,7 +77,7 @@ class AiFlow(
             }
             is AiMsg.Inspect -> {
                 guide = "검사 중 · ${m.decision}" + (m.defectLabel?.let { " $it %.2f".format(m.score) } ?: "")
-                hint(m.face?.let { "$it 검사 중" } ?: "검사 중", "INFO")
+                hint(m.face?.let { "$it 검사 중" } ?: "검사 중", "INFO", repeatMs = HINT_REPEAT_MS)
                 if (m.decision != "OK") {                                    // 모르는 값도 안전측으로 결함 프레임
                     onLive(LiveMark(m.decision, m.defectLabel, m.detections, m.frameW, m.frameH, m.resultId))
                     liveAt = clock()
@@ -106,9 +109,16 @@ class AiFlow(
         if (now - at < markHoldMs) onLive(LiveMark.CLEAR)    // 이미 꺼졌으면(HMD 가 스스로 지움) 보내지 않는다
     }
 
-    private fun hint(text: String, tone: String) {
-        if (text == lastHint) return
-        lastHint = text
+    /** 같은 안내는 다시 보내지 않는다 — [repeatMs] 가 있으면 그만큼 지난 뒤에는 다시 보낸다 */
+    private fun hint(text: String, tone: String, repeatMs: Long? = null) {
+        val now = clock()
+        if (text == lastHint && (repeatMs == null || now - lastHintAt < repeatMs)) return
+        lastHint = text; lastHintAt = now
         onHint(text, tone)
+    }
+
+    companion object {
+        /** 검사 중 안내를 다시 보내는 간격 = HMD "삐빅"(0.25초) 간격. 면 검사 1건(8장, 약 0.8초)에 두어 번 */
+        const val HINT_REPEAT_MS = 400L
     }
 }

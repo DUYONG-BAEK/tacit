@@ -68,13 +68,26 @@ class AiFlowTest {
         assertTrue(judges.isEmpty()); assertTrue(products.isEmpty())
     }
 
-    @Test fun `검사 중 안내는 면 이름 - 면이 바뀔 때만 보낸다`() {
+    @Test fun `검사 중 안내는 면 이름 - 간격 안에서는 면이 바뀔 때만 보낸다`() {
         inspect("OK", face = "상면", count = 1); inspect("OK", face = "상면", count = 2)
         productEnd("s1-p0001", "PASS", "OK", null)                       // 같은 면 다음 검사 — 안내는 그대로
         inspect("OK", face = "상면", count = 1)
         inspect("OK", face = "하면비닐", count = 1)
         assertEquals(listOf("상면 검사 중", "하면비닐 검사 중"), hints)
         assertEquals(listOf("INFO", "INFO"), tones)
+    }
+
+    @Test fun `판정이 오는 동안 검사 중 안내를 0점4초마다 다시 보낸다 - 멈추면 안 보낸다`() {
+        repeat(10) { inspect("OK", count = it % 8 + 1); step(100) }  // 1초 동안 10장 — 0 · 0.4 · 0.8초에
+        searching()                                                 // 제품이 빠짐 — 한 번
+        step(2_000)                                                 // 아무것도 안 옴(영상 멈춤 · 서버 끊김) — 다시 보내지 않는다
+        inspect("OK")                                               // 다시 잡힘 — 바로
+        assertEquals(listOf("상면 검사 중", "상면 검사 중", "상면 검사 중", "제품을 비춰 주세요", "상면 검사 중"), hints)
+    }
+
+    @Test fun `면이 바뀌면 간격을 기다리지 않고 바로 보낸다`() {
+        inspect("OK", face = "상면"); step(100); inspect("OK", face = "측면"); step(100); inspect("OK", face = "측면")
+        assertEquals(listOf("상면 검사 중", "측면 검사 중"), hints)
     }
 
     @Test fun `LIVE 는 결함 프레임만 보내고 OK 는 보내지 않는다`() {

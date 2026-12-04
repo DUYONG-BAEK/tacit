@@ -1,9 +1,12 @@
 package kr.co.snail.tacitq.hmd
 
 import kr.co.snail.tacitq.hmd.hud.Cue
+import kr.co.snail.tacitq.hmd.hud.InspectBeep
 import kr.co.snail.tacitq.hmd.hud.SoundCues
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 알림음 — 언제 어떤 소리를 내는지 */
@@ -44,5 +47,46 @@ class SoundCuesTest {
         assertEquals(Cue.FAIL, SoundCues.onResult("FAIL"))
         assertEquals(Cue.PASS, SoundCues.onResult("PASS"))
         assertNull(SoundCues.onResult("REVIEW"))
+    }
+
+    @Test fun `검사 중 안내마다 삐빅 - 조준 화면의 INFO 만`() {
+        val b = InspectBeep()
+        assertTrue(b.onHint("INFO", "H-01", 1_000))
+        assertTrue(b.onHint("INFO", "H-01", 1_400))
+        assertFalse(b.onHint("IDLE", "H-01", 1_800))          // 제품을 비춰 주세요
+        assertFalse(b.onHint("INFO", "H-09", 2_200))          // 수동 판정 화면
+        assertFalse(b.onHint("INFO", "WAIT", 2_600))
+    }
+
+    @Test fun `바로 뒤따르는 안내는 한 번만 - 면이 바뀐 안내`() {
+        val b = InspectBeep()
+        assertTrue(b.onHint("INFO", "H-01", 1_000))
+        assertFalse(b.onHint("INFO", "H-01", 1_100))          // 0.1초 뒤 "측면 검사 중"
+        assertTrue(b.onHint("INFO", "H-01", 1_300))
+    }
+
+    @Test fun `결과음이 나는 동안은 쉰다 - 합격 0점3초 불합격 1점1초`() {
+        val b = InspectBeep()
+        b.onPlayed(Cue.PASS, 1_000)
+        assertFalse(b.onHint("INFO", "H-01", 1_200))
+        assertTrue(b.onHint("INFO", "H-01", 1_300))
+        b.onPlayed(Cue.FAIL, 2_000)
+        assertFalse(b.onHint("INFO", "H-01", 2_400))
+        assertFalse(b.onHint("INFO", "H-01", 2_800))
+        assertTrue(b.onHint("INFO", "H-01", 3_100))
+        b.onPlayed(Cue.INSPECT, 3_100)                       // 삐빅 자신은 쉬게 하지 않는다
+        assertTrue(b.onHint("INFO", "H-01", 3_500))
+    }
+
+    @Test fun `제품을 계속 비출 때 - 삐빅 삐빅 띵 삐빅 삐빅 부저 - 띵이 끝나면 바로 다시`() {
+        val b = InspectBeep()
+        val heard = mutableListOf<String>()
+        // 폰: 0.4초마다 안내, 결과는 0.9초 · 1.8초에
+        val events = (0..4).map { it * 400L to "hint" } + listOf(900L to "PASS", 1_800L to "FAIL")
+        for ((t, e) in events.sortedBy { it.first }) when (e) {
+            "hint" -> if (b.onHint("INFO", "H-01", t)) heard += "삐빅@$t"
+            else -> { val c = Cue.valueOf(e); b.onPlayed(c, t); heard += "$e@$t" }
+        }
+        assertEquals(listOf("삐빅@0", "삐빅@400", "삐빅@800", "PASS@900", "삐빅@1200", "삐빅@1600", "FAIL@1800"), heard)
     }
 }
