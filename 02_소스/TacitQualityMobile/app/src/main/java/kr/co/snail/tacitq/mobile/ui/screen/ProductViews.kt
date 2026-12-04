@@ -22,10 +22,10 @@ import kr.co.snail.tacitq.mobile.ai.Feedback
 import kr.co.snail.tacitq.mobile.ui.components.Badge
 import kr.co.snail.tacitq.mobile.ui.theme.T
 
-/** 제품 판정 배지 — 합격 / 불합격 (NG) / 불합격 (REVIEW). 끝나지 않은 제품은 "기록 중단" */
+/** 제품 판정 배지 — 합격 / 불합격 (NG) / 불합격 (REVIEW). 판정이 없는 제품(끊긴 검사·진행 중)은 "판정 없음" */
 @Composable
 fun ProductBadge(p: AiProduct) = when {
-    p.decision == null -> Badge("기록 중단", T.Muted, T.Card)
+    p.decision == null -> Badge("판정 없음", T.Muted, T.Card)
     p.pass -> Badge("합격", T.Green, T.GreenLight)
     p.aiDecision == "REVIEW" -> Badge("불합격 (REVIEW)", T.Amber, T.AmberLight)
     else -> Badge("불합격 (NG)", T.Red, T.RedLight)

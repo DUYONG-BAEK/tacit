@@ -45,7 +45,7 @@
         </activity>
 
         <!--
-          검사 오케스트레이터 (C3 상태 기계 + C4 HmdRenderer + C5 LocalStore).
+          검사 오케스트레이터 (C3 상태 기계 + C4 HmdRenderer). 검사 기록은 서버가 남긴다(폰 기록은 2026-12-04 삭제).
           이벤트를 한 줄로 세워 단일 스레드에서 처리한다. C2 StreamRelay(HMD 영상 → 엣지) 포함. C1 준비 후 실물 BLE 를 붙인다.
         -->
         <service

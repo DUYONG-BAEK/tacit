@@ -3,7 +3,7 @@
 
     앱 ── WebRTC 영상 ──────▶ gateway ── WebSocket(I420 원본 프레임) ──▶ A4 API /ws
     앱 ◀── 데이터 채널(JSON) ── gateway ◀── JSON(searching/inspect/product_end) ── A4 API /ws
-    앱 ── /results/*, /products*, /storage ──▶ gateway ──▶ A4 API   (그대로 넘긴다)
+    앱 ── /results/*, /products*, /summary, /storage ──▶ gateway ──▶ A4 API   (그대로 넘긴다)
 
 프레임은 다시 압축하지 않는다 (PLAN_product_feedback.md §7.1): b"I420" + width·height(uint16 LE) + rx_at(int64 LE,
 게이트웨이가 받은 시각 epoch ms) + Y·U·V 평면. 앱은 HMD 프레임을 받는 대로(초당 약 10장) 보내고 A4 API가 가장 최근 프레임만 처리하므로
@@ -55,7 +55,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 A4_WS_URL = os.environ.get("A4_WS_URL", "ws://localhost:8000/ws")
-A4_HTTP_URL = os.environ.get("A4_HTTP_URL", "http://localhost:8000")  # /results/*·/products*·/storage 프록시 대상
+A4_HTTP_URL = os.environ.get("A4_HTTP_URL", "http://localhost:8000")  # /results/*·/products*·/summary·/storage 프록시 대상
 I420_HEADER = struct.Struct("<4sHHq")  # magic, width, height, rx_at — A4 API detect.I420_HEADER와 같아야 한다
 LOG_DIR = Path("logs")  # 날짜와 시각은 컨테이너 시간대(Dockerfile의 TZ=Asia/Seoul)를 따른다
 STATS_S = 5.0  # 영상 수신 통계(video_stats) 간격 — 앱 통신 로그의 5초 요약과 같다
@@ -290,7 +290,7 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
 
 
 async def proxy(request: Request, path: str) -> Response:
-    """/results/*·/products*·/storage 요청을 A4 API로 그대로 넘긴다 (쿼리 문자열 포함). 이미지는 A4 API 쪽에 있다."""
+    """/results/*·/products*·/summary·/storage 요청을 A4 API로 그대로 넘긴다 (쿼리 문자열 포함). 이미지는 A4 API 쪽에 있다."""
     content_type = request.headers.get("content-type")
     if request.url.query:
         path = f"{path}?{request.url.query}"
@@ -336,6 +336,11 @@ async def product_frames(request: Request, product_id: str) -> Response:
 @app.get("/products/{product_id}/frames/{seq}.jpg")
 async def product_frame_image(request: Request, product_id: str, seq: str) -> Response:
     return await proxy(request, f"/products/{quote(product_id)}/frames/{quote(seq)}.jpg")
+
+
+@app.get("/summary")
+async def products_summary(request: Request) -> Response:
+    return await proxy(request, "/summary")
 
 
 @app.get("/storage")

@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * AI 서버 HTTP — `POST /offer` · `GET /results/{id}` · `GET /results/{id}/overlay` (API §4·§5.2),
- * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /storage`
+ * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /summary` · `GET /storage`
  * (`server/PLAN_product_feedback.md` §4).
  * 블로킹 호출이므로 IO 디스패처에서 부른다.
  *
@@ -32,14 +32,22 @@ class AiResultsApi(
         return call(Request.Builder().url(url("/products/${seg(productId)}/feedback")).put(body.toRequestBody(JSON)).build())
     }
 
-    /** 이력 목록 — 값이 null 인 조건은 빼고 보낸다. [feedback] 은 여러 값(쉼표로 합친다) */
-    fun products(station: String?, feedback: List<String>? = null, decision: String? = null, limit: Int = 50, before: String? = null): Reply {
-        val q = listOfNotNull(
+    /** 이력 목록 — 값이 null 인 조건은 빼고 보낸다. [feedback] 은 여러 값(쉼표로 합친다).
+     *  [from]·[to] 는 시작 날짜 범위(yyyy-MM-dd, 둘 다 포함), [incomplete] 면 끊긴 검사(판정 없음)도 */
+    fun products(station: String?, feedback: List<String>? = null, decision: String? = null, limit: Int = 50, before: String? = null,
+                 from: String? = null, to: String? = null, incomplete: Boolean = false): Reply =
+        get("/products?" + query(
             station?.let { "station" to it }, feedback?.takeIf { it.isNotEmpty() }?.let { "feedback" to it.joinToString(",") },
             decision?.let { "decision" to it }, "limit" to limit.toString(), before?.let { "before" to it },
-        ).joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
-        return get("/products?$q")
-    }
+            from?.let { "from" to it }, to?.let { "to" to it }, if (incomplete) "incomplete" to "1" else null,
+        ))
+
+    /** 기간·스테이션 요약 `GET /summary` — 범위는 [products] 와 같다 */
+    fun summary(station: String?, from: String?, to: String?): Reply =
+        get("/summary?" + query(station?.let { "station" to it }, from?.let { "from" to it }, to?.let { "to" to it }))
+
+    private fun query(vararg kv: Pair<String, String>?): String =
+        kv.filterNotNull().joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
 
     fun product(productId: String): Reply = get("/products/${seg(productId)}")
 

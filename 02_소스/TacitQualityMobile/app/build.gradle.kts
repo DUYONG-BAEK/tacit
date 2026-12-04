@@ -7,7 +7,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
 }
 
 val keystoreProps = Properties().apply {
@@ -82,9 +81,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-
-    // C5 LocalStore 단위 시험(V-M04)을 Robolectric 으로 노트북에서 돌린다.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -104,15 +100,7 @@ dependencies {
     implementation(libs.webrtc)              // 실제 AI 엣지 WebRTC (설계서 §3)
     debugImplementation(libs.androidx.compose.tooling)
 
-    // C5 LocalStore — Room(로컬 이력 + 전송 큐). 강제 종료 후 복구가 목적.
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
-
     // 상태 기계(C3) 단위 시험 V-M05 — 순수 JVM, 장비 없이 노트북에서 돈다
     testImplementation(libs.junit)
-    // C5 LocalStore 단위 시험 V-M04 — Robolectric 으로 실제 Room 을 JVM 에서 검증
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }

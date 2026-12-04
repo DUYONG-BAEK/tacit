@@ -136,4 +136,13 @@ class AiMessagesTest {
             "data_bytes":{"product_frames":312122,"logs":7},"per_day_bytes":[{"date":"2026-11-06","bytes":338031}]}""")
         assertEquals(312122L, s2.data["product_frames"]); assertEquals(listOf("2026-11-06" to 338031L), s2.perDay)
     }
+
+    @Test fun `요약 응답 - 0건이면 불합격률 null`() {
+        val s = AiMessages.parseSummary("""{"total":5,"pass":2,"fail":3,"fail_rate":0.6,"incomplete":1,
+            "feedback":{"CORRECT":1,"WRONG":1,"UNSURE":1,"NOT_ENTERED":1,"NONE":1}}""")
+        assertEquals(listOf(5, 2, 3, 1), listOf(s.total, s.pass, s.fail, s.incomplete))
+        assertEquals(0.6, s.failRate!!, 1e-9); assertEquals(1, s.feedback["NOT_ENTERED"])
+        val e = AiMessages.parseSummary("""{"total":0,"pass":0,"fail":0,"fail_rate":null,"incomplete":0,"feedback":{}}""")
+        assertNull(e.failRate); assertTrue(e.feedback.isEmpty())
+    }
 }

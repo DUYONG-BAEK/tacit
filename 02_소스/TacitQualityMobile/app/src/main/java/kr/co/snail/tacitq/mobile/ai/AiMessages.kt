@@ -113,6 +113,17 @@ data class AiStorage(
     val perDay: List<Pair<String, Long>>,
 )
 
+/** `GET /summary` — total·pass·fail 은 판정이 있는 제품, incomplete 는 끊긴 검사, feedback 은 확인 상태별 건수.
+ *  failRate 는 total 이 0 이면 null */
+data class AiSummary(
+    val total: Int,
+    val pass: Int,
+    val fail: Int,
+    val failRate: Double?,
+    val incomplete: Int,
+    val feedback: Map<String, Int>,
+)
+
 /** `GET /results/{id}` 응답(§4.1) 중 앱이 쓰는 것만 */
 data class AiResultView(
     val resultId: String,
@@ -196,6 +207,16 @@ object AiMessages {
             )
         } ?: emptyList()
         return AiFramePage(items, o.int("total") ?: items.size)
+    }
+
+    /** `GET /summary` */
+    fun parseSummary(text: String): AiSummary {
+        val o = json.parseToJsonElement(text).jsonObject
+        return AiSummary(
+            total = o.int("total") ?: 0, pass = o.int("pass") ?: 0, fail = o.int("fail") ?: 0, failRate = o.dbl("fail_rate"),
+            incomplete = o.int("incomplete") ?: 0,
+            feedback = (o["feedback"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.intOrNull ?: 0 } ?: emptyMap(),
+        )
     }
 
     /** `GET /storage` */

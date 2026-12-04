@@ -331,7 +331,7 @@ def result_overlay_endpoint(result_id: str) -> FileResponse:
 
 # ── 제품·피드백 (PLAN_product_feedback.md §4.2~§4.6) ──
 
-FEEDBACK_STATES = (*db.FEEDBACK_VALUES, "NOT_ENTERED", "NONE")  # 목록 필터에 쓸 수 있는 값
+FEEDBACK_STATES = db.FEEDBACK_STATES  # 목록 필터에 쓸 수 있는 값
 
 
 class FeedbackIn(BaseModel):
@@ -367,6 +367,16 @@ def products_endpoint(station: str | None = None, from_: datetime.date | None = 
     start = _local_midnight(from_) if from_ else None
     end = _local_midnight(to + datetime.timedelta(days=1)) if to else None
     return db.list_products(station, start, end, states, decision, limit, before, incomplete)
+
+
+@app.get("/summary")
+def summary_endpoint(station: str | None = None, from_: datetime.date | None = Query(default=None, alias="from"),
+                     to: datetime.date | None = None) -> dict:
+    """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 작업자 확인 상태별 건수.
+    범위는 /products와 같다(from·to 둘 다 포함, 시작 시각 기준)."""
+    start = _local_midnight(from_) if from_ else None
+    end = _local_midnight(to + datetime.timedelta(days=1)) if to else None
+    return db.summary(station, start, end)
 
 
 @app.get("/products/{product_id}")

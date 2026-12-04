@@ -234,6 +234,7 @@ def _iso(value) -> str | None:
 # ── 제품 (PLAN_product_feedback.md §4·§5) ──
 
 FEEDBACK_VALUES = ("CORRECT", "WRONG", "UNSURE")  # 사람이 넣는 값. NOT_ENTERED·NONE은 서버만 정한다
+FEEDBACK_STATES = (*FEEDBACK_VALUES, "NOT_ENTERED", "NONE")  # 목록 필터·요약에 쓰는 값 전부
 _PRODUCT_LIST_COLUMNS = ("product_id, station_id, face, started_at, ended_at, decision, ai_decision, defect_label,"
                          " frames, defect_frames, complete, best_seq, defect_seqs, best_result_id, feedback_mode, feedback, feedback_at")
 
@@ -309,6 +310,33 @@ def list_products(station: str | None, start, end, feedback: list[str] | None, d
         rows = conn.execute(sql, (*args, limit + 1)).fetchall()
     items = [_product_item(r) for r in rows[:limit]]
     return {"items": items, "next_before": items[-1]["product_id"] if len(rows) > limit else None}
+
+
+def summary(station: str | None, start, end) -> dict:
+    """기간·스테이션의 제품 건수 요약. 범위는 list_products와 같다(started_at, end 미포함).
+    total·pass·fail은 판정이 있는 제품만, incomplete는 판정이 없는 제품(끊긴 검사·진행 중),
+    feedback은 판정이 있는 제품의 작업자 확인 상태별 건수."""
+    where, args = [], []
+    if station is not None:
+        where.append("station_id = %s"); args.append(station)
+    if start is not None:
+        where.append("started_at >= %s"); args.append(start)
+    if end is not None:
+        where.append("started_at < %s"); args.append(end)
+    counts = ["COUNT(*) FILTER (WHERE decision IS NOT NULL) AS total",
+              "COUNT(*) FILTER (WHERE decision = 'PASS') AS pass",
+              "COUNT(*) FILTER (WHERE decision = 'FAIL') AS fail",
+              "COUNT(*) FILTER (WHERE decision IS NULL) AS incomplete"]
+    counts += [f"COUNT(*) FILTER (WHERE decision IS NOT NULL AND feedback = '{v}') AS fb_{v.lower()}"
+               for v in FEEDBACK_STATES]
+    sql = f"SELECT {', '.join(counts)} FROM products" + (" WHERE " + " AND ".join(where) if where else "")
+    with pool.connection() as conn:
+        row = conn.execute(sql, args).fetchone()
+    total = row["total"]
+    return {"total": total, "pass": row["pass"], "fail": row["fail"],
+            "fail_rate": round(row["fail"] / total, 4) if total else None,
+            "incomplete": row["incomplete"],
+            "feedback": {v: row[f"fb_{v.lower()}"] for v in FEEDBACK_STATES}}
 
 
 def get_product(product_id: str) -> dict | None:

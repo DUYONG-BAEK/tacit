@@ -47,7 +47,6 @@ import java.util.Date
 import java.util.Locale
 import kr.co.snail.tacitq.mobile.core.AppState
 import kr.co.snail.tacitq.mobile.core.Event
-import kr.co.snail.tacitq.mobile.core.InspectionRecord
 import kr.co.snail.tacitq.mobile.core.Mode
 import kr.co.snail.tacitq.mobile.core.ShowCommand
 import kr.co.snail.tacitq.mobile.hmd.GattBleLink
@@ -58,12 +57,10 @@ import kr.co.snail.tacitq.mobile.hmd.LiveWire
 import kr.co.snail.tacitq.mobile.hmd.ResultWire
 import kr.co.snail.tacitq.mobile.log.CommLog
 import kr.co.snail.tacitq.mobile.hmd.HmdRenderer
-import kr.co.snail.tacitq.mobile.store.LocalStore
-import kr.co.snail.tacitq.mobile.store.QmsDatabase
 import java.util.concurrent.Executors
 
 /**
- * 검사 서비스 — C3 상태 기계 · C4 HmdRenderer · C5 LocalStore 를 한 줄로 잇는 오케스트레이터.
+ * 검사 서비스 — C3 상태 기계 · C4 HmdRenderer 를 한 줄로 잇는 오케스트레이터. 검사 기록은 서버가 남긴다(폰 기록 C5 는 2026-12-04 삭제).
  * 개발가이드 §2. 폰은 작업자 옆 거치대에 두고 필요할 때만 화면을 누른다 — 화면이 꺼져 있거나 다른 앱을 봐도
  * 이 서비스는 교대 내내(8시간) 살아 있어야 한다.
  *
@@ -86,7 +83,6 @@ class InspectionService : LifecycleService() {
     private val stateDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val stateScope = CoroutineScope(job + stateDispatcher)
 
-    private lateinit var store: LocalStore
     private lateinit var hmd: HmdRenderer
     private lateinit var ble: GattBleLink
     private lateinit var engine: InspectionEngine
@@ -106,7 +102,6 @@ class InspectionService : LifecycleService() {
         startForegroundCompat("검사 대기 중")
         acquireLocks()
 
-        store = LocalStore(QmsDatabase.get(applicationContext).dao())
         // C1 — 실물 BLE. HMD ACK 는 렌더러로 되먹이고, 연결되면 지금 화면을 다시 보낸다.
         ble = GattBleLink(
             this, onAck = { seq -> hmd.onAck(seq) }, onReady = ::resendCurrentScreen,
@@ -354,7 +349,7 @@ class InspectionService : LifecycleService() {
         }
     }
 
-    /** 상태 기계 출력을 실물 부품에 연결. 순서가 중요한 것(persist·enqueue)은 엔진이 순차로 부른다. */
+    /** 상태 기계 출력을 실물 부품에 연결. */
     private val sinks = object : EffectSinks {
         override suspend fun show(cmd: ShowCommand) {
             // M-07 HMD 화면 따라 그리기 — HMD 에 보낸 화면·예외 띠를 기억한다
@@ -362,12 +357,6 @@ class InspectionService : LifecycleService() {
             else hudScreen.value = cmd
             // BLE 가 아직 안 붙었으면 쓰기가 예외를 던진다 — 앱을 죽이지 않고 남긴다(붙으면 resendCurrentScreen)
             try { hmd.show(cmd) } catch (e: Exception) { CommLog.w(CommLog.Ch.HMD, TAG, "화면 지시 ${cmd.screen} 못 보냄: ${e.message}") }
-        }
-        override suspend fun persist(record: InspectionRecord) {
-            store.record(record)
-        }
-        override suspend fun enqueue(payload: ByteArray) {
-            store.enqueue(payload)
         }
         override fun vibrate(times: Int) {
             this@InspectionService.vibrate(times)

@@ -29,9 +29,9 @@ class StateMachine(private var state: AppState = AppState()) {
             mode = Mode.RUNNING, station = e.station, profile = e.profile,
         ) to listOf(Effect.ShowScreen(Screens.guide(e.station, 0, e.profile)))
 
-        // R20 — 교대 마감. 세션 종료, 큐 강제 플러시.
+        // R20 — 교대 마감. 세션 종료. (전송 큐 플러시는 2026-12-04 폰 기록과 함께 삭제)
         is Event.ShiftClosed -> s.copy(mode = Mode.CLOSED) to
-            listOf(Effect.ShowScreen(Screens.idle()), Effect.Enqueue(Payloads.flush()))
+            listOf(Effect.ShowScreen(Screens.idle()))
 
         // ── 판정 수신 — 가장 복잡한 분기 (R01~R07) ────────
         is Event.JudgeResult -> onJudge(s, e)
@@ -46,7 +46,6 @@ class StateMachine(private var state: AppState = AppState()) {
                 p.phase == PartPhase.JUDGED ->
                     s.withPart(p.copy(phase = PartPhase.CONFIRMED)).bump() to listOf(
                         Effect.CancelTimer("confirm:${e.partId}"),
-                        Effect.Persist(Records.confirmed(p, trigger = "TRAY_SENSOR")),
                         Effect.ShowScreen(Screens.guide(s.station, s.doneCount + 1, s.profile)),
                     )
                 else -> s to emptyList()
@@ -69,7 +68,7 @@ class StateMachine(private var state: AppState = AppState()) {
 
         // R18 — 복구
         is Event.EdgeRecovered -> s.copy(mode = Mode.RUNNING) to
-            listOf(Effect.ShowScreen(Screens.overlayOff()), Effect.Enqueue(Payloads.resend()))
+            listOf(Effect.ShowScreen(Screens.overlayOff()))
 
         // 그 외(HELLO·ACK·RelayOverflow 등)는 상태 기계가 관여하지 않는다.
         else -> s to emptyList()
@@ -96,9 +95,9 @@ class StateMachine(private var state: AppState = AppState()) {
             confidence = e.confidence, agreeRate = e.agreeRate, judgedAt = e.arrivedAt,
         )
         // 2026-11-03 규격 — 판정은 제품 구간 1건으로 온다. 실시간 표시(HMD LIVE)·진동은 구간 중에 AiFlow 가 이미 했다.
-        // 판정 화면(H-02·H-03)·확인 타이머는 없다(사람의 최종 판정 절차가 없어짐). 기록만 남긴다.
-        return s.copy(lastSeq = e.seq, handled = s.handled + e.partId).withPart(base).bump() to
-            listOf(Effect.Persist(Records.episode(e, verdict)))
+        // 판정 화면(H-02·H-03)·확인 타이머는 없다(사람의 최종 판정 절차가 없어짐). 건수만 센다(HMD 조준 화면 · 알림줄).
+        // 기록은 서버가 남긴다 — 폰 기록(Persist → Room)은 2026-12-04 삭제(읽는 곳도 보내는 곳도 없었다).
+        return s.copy(lastSeq = e.seq, handled = s.handled + e.partId).withPart(base).bump() to emptyList()
     }
 
     /** 타이머 — R12(확인 초과). */
@@ -108,8 +107,7 @@ class StateMachine(private var state: AppState = AppState()) {
         return when {
             // R12 — 확인 시간 초과. 안전측(불합격)으로 남긴다. 합격으로 바뀌지 않는다.
             e.key.startsWith("confirm:") && p.phase == PartPhase.JUDGED ->
-                s.withPart(p.copy(phase = PartPhase.TIMEOUT)) to
-                    listOf(Effect.Persist(Records.timeout(p)))
+                s.withPart(p.copy(phase = PartPhase.TIMEOUT)) to emptyList()
             else -> s to emptyList()
         }
     }
