@@ -163,6 +163,7 @@
     <a class="nav-item s-dev" href="#inspect-8-1203">판정 8장 중 2장 · 불합격 사진 전부 · 송출 10장</a>
     <a class="nav-item s-dev" href="#log-lead-1204">통신 로그 파일 · 알림줄 실제 상태 · 반장 알림 삭제</a>
     <a class="nav-item s-dev" href="#history-1204">폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API</a>
+    <a class="nav-item s-dev" href="#beep-1204">HMD 검사 중 "삐빅" — 바코드 스캐너 방식</a>
   </nav>
 </aside>
 
@@ -1193,6 +1194,39 @@ SQL 한 번(<code>COUNT(*) FILTER</code>)으로 센다 — <code>server/api/db.p
   <li>Android Studio 빌드 · 전체 단위 시험 — 화면(M-05) · 서비스 · Gradle 변경(Room · KSP · Robolectric 삭제)은 여기서 컴파일하지 못했다</li>
   <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl localhost:8080/summary</code></li>
   <li>실기기: 기간 · 스테이션을 바꾸면 요약과 목록이 함께 바뀐다 · 판정 없는 검사 포함 · 제품 ID 열기(있는 것 · 없는 것) · 앱을 업데이트하면 <code>tacitq.db</code>가 지워진다</li>
+</ul>
+</section>
+<section id="beep-1204">
+<div class="section-head">
+  <h3>HMD 검사 중 "삐빅" — 바코드 스캐너 방식</h3>
+  <span class="date-badge">2026-12-04</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>12-03에는 "검사 중" 소리를 따로 두지 않고 합격 "띵"이 이어지는 것을 검사 중 신호로 삼았다. 현장 요청으로 바코드 스캐너처럼
+<strong>삐빅 = 검사 중 · 조용함 = 제품이 안 잡힘 · 띵 = 합격 · 부저 = 불합격</strong>으로 들리게 바꿨다.
+소리는 520 기본 알람음 <code>Alarm_Beep_02</code>(현장에서 HMD에서 꺼낸 파일, "삐빅" 0.25초 — 0.07초 삑 두 번, 결과음보다 약 10dB 작다)를
+HMD 앱 <code>res/raw/sound_inspect.ogg</code>로 넣었다.</p>
+
+<h4>언제 나는가 — 판정이 실제로 오는 동안만</h4>
+<p>HMD가 "검사 중" 안내를 받은 뒤 스스로 타이머를 돌리면, HMD 영상이 멈추거나 AI 서버가 끊겨 아무것도 검사하지 않는데도 삐빅이 계속 난다.
+안내는 바뀔 때만 오므로 HMD는 그걸 알 수 없다. 그래서 삐빅을 서버 판정에 묶었다.</p>
+<table class="col-table">
+  <tr><th style="width:18%">쪽</th><th>동작</th></tr>
+  <tr><td>폰</td><td><code>inspect</code>가 오는 동안 "&lt;면&gt; 검사 중" 안내(<code>HINT</code> tone INFO)를 <strong>0.4초마다</strong> 다시 보낸다(<code>AiFlow.HINT_REPEAT_MS</code>). 면이 바뀌면 바로. searching·끊김이면 다시 보내지 않는다</td></tr>
+  <tr><td>HMD</td><td>그 안내를 받을 때마다 삐빅(<code>hud/InspectBeep</code>, <code>SoundCues.kt</code>). 조준 화면(H-01)에서만. 다른 소리(띵 0.3초 · 부저 1.1초 · 시작음 · 멈춤음)가 나는 동안은 쉬고, 0.3초 안에 다시 오면 한 번만. 동시에 3개까지(전에는 2개)</td></tr>
+</table>
+<p>제품을 계속 비추면(결과 약 0.8~0.9초마다): <code>삐빅 삐빅 삐빅 띵 삐빅 삐빅 부저 …</code>. 결과 직전 삐빅과 띵이 조금 겹칠 수 있다(HMD는 결과가 언제 올지 모른다 — 띵이 더 크다).
+쪽지 규격은 2 그대로 — 이미 있는 안내 쪽지를 다시 보낼 뿐이라 옛 HMD 앱은 화면만 다시 그린다. BLE 쓰기는 초당 약 2.5건 늘어난다.
+M-07 "HMD 표시 점검"의 안내 글자 단계에서도 삐빅이 한 번 난다(소리 점검을 겸함).</p>
+<p>HMD 앱 <strong>0.5.0(6)</strong> — 폰 통신 로그 HELLO app으로 삐빅이 들어간 앱인지 구별한다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>AiFlowTest</code> 9건 — 판정이 오는 동안 0.4초마다 · 제품이 빠지거나 아무것도 안 오면 멈춤 · 면이 바뀌면 바로</li>
+  <li class="done">HMD <code>SoundCuesTest</code> 10건 — 조준 화면의 INFO만 · 바로 뒤따르는 안내는 한 번 · 띵·부저 동안 쉼 · 계속 비출 때 순서(삐빅 삐빅 삐빅 띵 삐빅 삐빅 부저)</li>
+  <li>Android Studio 빌드(폰 · HMD) — 여기서는 안드로이드와 무관한 파일만 컴파일했다</li>
+  <li>실기기: 제품을 비추는 동안 삐빅이 이어지는지 · 내려놓으면 멈추는지 · HMD 영상을 끊으면(HMD 앱을 뒤로) 멈추는지 · 부저가 삐빅에 묻히지 않는지 · 공장 소음 속 크기</li>
 </ul>
 </section>
 
