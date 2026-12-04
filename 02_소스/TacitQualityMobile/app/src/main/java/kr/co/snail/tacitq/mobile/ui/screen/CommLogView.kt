@@ -1,5 +1,9 @@
 package kr.co.snail.tacitq.mobile.ui.screen
 
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kr.co.snail.tacitq.mobile.BuildConfig
 import kr.co.snail.tacitq.mobile.ai.AiMessages
@@ -34,6 +40,7 @@ import java.util.Locale
 /**
  * 통신 로그 창 — 연결이 안 될 때 원인을 앱 안에서 바로 본다. 탭: 모바일 ↔ AI 서버 / 모바일 ↔ HMD(BLE·영상).
  * 맨 위에 지금 상태, 아래에 최근 로그(새 줄이 오면 맨 아래로). 복사해서 메신저 등으로 보낼 수 있다.
+ * 2026-12-04: 로그 파일([CommLog.files], 최근 7일)을 '공유'로 보낸다 — 앱이 다시 떠도 남은 직전 로그·비정상 종료 스택이 들어 있다.
  */
 @Composable
 fun CommLogDialog(onDismiss: () -> Unit) {
@@ -45,6 +52,7 @@ fun CommLogDialog(onDismiss: () -> Unit) {
         val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
         val running by InspectionService.running.collectAsStateWithLifecycle()
         val clipboard = LocalClipboardManager.current
+        val ctx = LocalContext.current
         val list = rememberLazyListState()
         LaunchedEffect(tab, lines.size) { if (lines.isNotEmpty()) list.scrollToItem(lines.size - 1) }
 
@@ -73,7 +81,7 @@ fun CommLogDialog(onDismiss: () -> Unit) {
             // 지금 상태 — 로그를 읽기 전에 어디가 끊겼는지 먼저 본다
             val now = when (tab) {
                 CommLog.Ch.AI -> if (!running) "검사 시작 전" else
-                    "엣지 ${if (relay?.edgeConnected == true) "연결" else "끊김"} · ${relay?.guide?.replace("\n", " · ") ?: "-"}"
+                    "AI 서버 ${if (relay?.edgeConnected == true) "연결" else "끊김"} · ${relay?.guide?.replace("\n", " · ") ?: "-"}"
                 CommLog.Ch.HMD -> if (!running) "검사 시작 전" else
                     "HMD 영상 ${if (hmdVideo) "수신 중" else "끊김"} · 화면(BLE) $hmdBle · 받은 프레임 ${relay?.received ?: 0}장"
             }
@@ -87,7 +95,7 @@ fun CommLogDialog(onDismiss: () -> Unit) {
                 items(lines) { l ->
                     Text(
                         "${TIME.get()!!.format(Date(l.at))} ${l.text}",
-                        color = if (l.level == 'W') Color(0xFFFF8A80) else Color(0xFFD0D8E0),
+                        color = if (l.level == 'I') Color(0xFFD0D8E0) else Color(0xFFFF8A80),     // W 경고 · E 비정상 종료
                         fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
                         modifier = Modifier.padding(vertical = 1.dp),
                     )
@@ -95,10 +103,26 @@ fun CommLogDialog(onDismiss: () -> Unit) {
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LogButton("복사 (${lines.size}줄)") { clipboard.setText(AnnotatedString("$APP_INFO\n[${tab.label}] 지금: $now\n" + CommLog.format(lines))) }
-                LogButton("지우기") { CommLog.clear(tab) }
+                LogButton("공유 (파일)") { shareLogFiles(ctx) }
+                LogButton("화면 지우기") { CommLog.clear(tab) }       // 파일은 남는다
             }
         }
     }
+}
+
+/** 로그 파일 전부(최근 7일)를 메신저·메일 등으로 보낸다 — 두 탭이 한 파일에 채널(AI·HMD·APP)로 섞여 있다 */
+private fun shareLogFiles(ctx: Context) {
+    val files = CommLog.files()
+    if (files.isEmpty()) { Toast.makeText(ctx, "로그 파일 없음", Toast.LENGTH_SHORT).show(); return }
+    val uris = ArrayList(files.map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.logs", it) })
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE)
+        .setType("text/plain")
+        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        .putExtra(Intent.EXTRA_SUBJECT, "TacitQ 통신 로그 — $APP_INFO")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // 받는 앱이 파일마다 읽을 수 있게 — 고르기 창(createChooser)이 ClipData 의 읽기 권한을 넘겨준다
+    send.clipData = ClipData.newRawUri("", uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+    ctx.startActivity(Intent.createChooser(send, "통신 로그 파일 보내기"))
 }
 
 private val TIME = ThreadLocal.withInitial { SimpleDateFormat("HH:mm:ss", Locale.KOREA) }

@@ -61,12 +61,8 @@ fun AppShell(vm: AppViewModel) {
         }
     }
 
-    // HMD 배터리 부족 — 부족해질 때 한 번 알린다(M-01·M-07 에는 빨간 글자로 계속 보인다)
+    // HMD 배터리 부족 — 충전할 때까지 상단 바 아래 띠로 계속 보인다(2026-12-04: 토스트 한 번은 거치대 폰에서 놓치기 쉬웠다)
     val hmdInfo by InspectionService.hmdInfo.collectAsStateWithLifecycle()
-    val hmdLow = hmdInfo?.batteryLow == true
-    LaunchedEffect(hmdLow) {
-        if (hmdLow) vm.toast("HMD 배터리 ${hmdInfo?.battery}% — 충전이 필요합니다")
-    }
 
     // 잠깐 띄울 안내(HMD 표시 점검 결과 등) — 서비스가 남기면 토스트로 띄우고 지운다
     val notice by InspectionService.notice.collectAsStateWithLifecycle()
@@ -74,12 +70,13 @@ fun AppShell(vm: AppViewModel) {
         notice?.let { vm.toast(it); InspectionService.notice.value = null }
     }
 
-    // AI 서버 설정 오류(포트·스테이션)·응답 없음 · HMD 쪽지 규격 불일치 — 확인을 누를 때까지 띄운다(M-01·통신 로그에도 남는다)
-    val alert by InspectionService.alert.collectAsStateWithLifecycle()
-    alert?.let { text ->
+    // AI 서버 설정 오류(포트·스테이션)·응답 없음 · HMD 쪽지 규격 불일치 — 확인을 누를 때까지 띄운다(M-01·통신 로그에도 남는다).
+    // 여러 개가 쌓이면 확인할 때마다 다음 것을 띄운다
+    val alerts by InspectionService.alerts.collectAsStateWithLifecycle()
+    alerts.firstOrNull()?.let { text ->
         AlertDialog(
-            onDismissRequest = { InspectionService.alert.value = null },
-            confirmButton = { TextButton(onClick = { InspectionService.alert.value = null }) { Text("확인") } },
+            onDismissRequest = { InspectionService.dismissAlert() },
+            confirmButton = { TextButton(onClick = { InspectionService.dismissAlert() }) { Text(if (alerts.size > 1) "확인 (${alerts.size - 1}개 더)" else "확인") } },
             title = { Text("확인 필요") },
             text = { Text(text) },
         )
@@ -96,6 +93,10 @@ fun AppShell(vm: AppViewModel) {
                     else -> T.Purple
                 },
                 onLog = { showLog = true },
+            )
+            if (hmdInfo?.batteryLow == true) Text(
+                "HMD 배터리 ${hmdInfo?.battery}% — 충전이 필요합니다", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth().background(T.Red).padding(horizontal = 14.dp, vertical = 8.dp),
             )
             Column(
                 Modifier

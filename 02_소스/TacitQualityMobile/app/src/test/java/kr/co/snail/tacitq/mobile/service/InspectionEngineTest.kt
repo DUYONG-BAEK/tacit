@@ -30,12 +30,10 @@ class InspectionEngineTest {
         val persists = Collections.synchronizedList(mutableListOf<InspectionRecord>())
         val enqueues = Collections.synchronizedList(mutableListOf<ByteArray>())
         val vibrates = Collections.synchronizedList(mutableListOf<Int>())
-        val notifies = Collections.synchronizedList(mutableListOf<String>())
         override suspend fun show(cmd: ShowCommand) { shows += cmd }
         override suspend fun persist(record: InspectionRecord) { persists += record }
         override suspend fun enqueue(payload: ByteArray) { enqueues += payload }
         override fun vibrate(times: Int) { vibrates += times }
-        override suspend fun notifyLead(alert: String) { notifies += alert }
     }
 
     private class Harness(initial: AppState) {
@@ -67,28 +65,30 @@ class InspectionEngineTest {
         }
     }
 
-    /** 완료 확인 ② — 서로 다른 스레드 8개에서 1000건을 밀어넣어도 하나도 유실되지 않는다. */
+    /**
+     * 완료 확인 ② — 서로 다른 스레드 8개에서 1000건을 밀어넣어도 하나도 유실되지 않는다.
+     * (2026-12-04: 반장 알림을 내던 연속 불량 대신 R18 복구 — 받을 때마다 재전송 요청을 큐에 하나씩 쌓는다)
+     */
     @Test fun `여러 스레드에서 밀어넣어도 유실 없이 모두 처리된다`() {
         val h = running()
         try {
             val threads = 8; val per = 125
-            (0 until threads).map { t ->
-                Thread { repeat(per) { h.engine.send(Event.PatternAlert("WARN", "t$t", 1, 10)) } }
+            (0 until threads).map {
+                Thread { repeat(per) { h.engine.send(Event.EdgeRecovered) } }
             }.onEach { it.start() }.forEach { it.join() }
 
-            waitUntil { h.sinks.notifies.size == threads * per }
-            assertEquals("유실 0건", threads * per, h.sinks.notifies.size)
+            waitUntil { h.sinks.enqueues.size == threads * per }
+            assertEquals("유실 0건", threads * per, h.sinks.enqueues.size)
         } finally { h.close() }
     }
 
-    /** 완료 확인 ① — 한 스레드가 보낸 순서 그대로 처리된다(채널 FIFO + 단일 소비자). */
+    /** 완료 확인 ① — 한 스레드가 보낸 순서 그대로 처리된다(채널 FIFO + 단일 소비자). 순서가 섞이면 R06 이 판정을 버려 저장 수가 준다. */
     @Test fun `이벤트는 보낸 순서대로 처리된다`() {
         val h = running()
         try {
-            repeat(100) { h.engine.send(Event.PatternAlert("WARN", "idx-$it", it, 100)) }
-            waitUntil { h.sinks.notifies.size == 100 }
-            val order = h.sinks.notifies.map { it.substringAfter("· ").trim() }
-            assertEquals((0..99).map { "idx-$it" }, order)
+            (1..100).forEach { h.engine.send(judge(it.toLong(), "idx-$it", Verdict.PASS)) }
+            waitUntil { h.sinks.persists.size == 100 }
+            assertEquals((1..100).map { "idx-$it" }, h.sinks.persists.map { it.partId })
         } finally { h.close() }
     }
 

@@ -75,18 +75,13 @@ class StateMachineTest {
         assertEquals("REVIEW", r.aiDecision)
     }
 
-    /** 연속 불량은 HMD 화면·진동 없이 반장 알림만. */
-    @Test fun `연속 불량은 화면을 바꾸지 않는다`() {
-        val (_, fx) = machine().reduce(Event.PatternAlert("WARN", "DENT", 5, 20))
-        assertTrue(fx.none { it is Effect.ShowScreen || it is Effect.Vibrate })
-        assertTrue(fx.any { it is Effect.NotifyLead })
-    }
-
-    /** R19 — HMD 배터리 부족이면 반장 알림 기록. 충전 중이면 알리지 않는다. */
-    @Test fun `HMD 배터리 부족은 충전 중이 아니면 알린다`() {
+    /** R17·R18 — AI 서버가 끊기면 예외 띠와 DEGRADED, 다시 붙으면 띠를 내리고 RUNNING 으로 돌아온다. */
+    @Test fun `AI 서버 끊김과 복구`() {
         val m = machine()
-        assertTrue(m.reduce(Event.HmdHeartbeat(14)).second.any { it is Effect.NotifyLead })
-        assertTrue(m.reduce(Event.HmdHeartbeat(14, charging = true)).second.isEmpty())
-        assertTrue(m.reduce(Event.HmdHeartbeat(15)).second.isEmpty())
+        val (s1, fx1) = m.reduce(Event.EdgeUnreachable("끊김"))
+        assertEquals(Mode.DEGRADED, s1.mode)
+        assertEquals("OVERLAY", fx1.filterIsInstance<Effect.ShowScreen>().single().command.screen)
+        val (s2, _) = m.reduce(Event.EdgeRecovered)
+        assertEquals(Mode.RUNNING, s2.mode)
     }
 }

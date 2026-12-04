@@ -18,7 +18,6 @@ sealed interface Effect {
     }
     data class StartTimer(val key: String, val millis: Long, val partId: String?) : Effect
     data class CancelTimer(val key: String) : Effect
-    data class NotifyLead(val alert: String) : Effect             // 조장 단말 알림
 }
 
 /**

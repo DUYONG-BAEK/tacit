@@ -1,6 +1,5 @@
 package kr.co.snail.tacitq.mobile.core
 
-import kr.co.snail.tacitq.mobile.hmd.HmdHello
 import kr.co.snail.tacitq.mobile.model.Verdict
 
 /**
@@ -59,16 +58,10 @@ class StateMachine(private var state: AppState = AppState()) {
         // R12 — 확인 대기 만료
         is Event.TimerFired -> onTimer(s, e)
 
-        // R13 — 연속 불량: HMD 화면은 합격·불합격·통신불량 3가지만 쓴다 → 반장 알림 기록만 남긴다.
-        is Event.PatternAlert -> s to listOf(
-            Effect.NotifyLead("연속 불량 ${e.level} · ${e.defectType}"),
-        )
-
+        // R13(연속 불량)·R16(HMD 끊김)·R19(HMD 배터리) — 2026-12-04 삭제: 반장 알림만 하던 규칙이다(현장에 받을 반장 단말이 없다).
+        //   R16 이 남기던 OFFLINE 은 HMD 가 다시 붙어도 풀리지 않아 폰 알림이 '육안 검사 모드'로 굳었다 — 알림은 실제 연결 상태로 만든다
+        //   (service/StatusLine). HMD 는 끊기면 스스로 H-09 를 띄운다.
         // R14·R15(라인 정지·재개) — 2026-12-02 삭제: 정지 요청·승인을 만드는 곳이 없었다
-
-        // R16 — HMD 끊김. 화면 지시를 보낼 수 없다. HMD 가 스스로 H-09 를 띄운다.
-        is Event.HmdLost -> s.copy(mode = Mode.OFFLINE) to
-            listOf(Effect.NotifyLead("HMD 연결 끊김 ${e.gapMs}ms"))
 
         // R17 — Edge 무응답
         is Event.EdgeUnreachable -> s.copy(mode = Mode.DEGRADED) to
@@ -77,11 +70,6 @@ class StateMachine(private var state: AppState = AppState()) {
         // R18 — 복구
         is Event.EdgeRecovered -> s.copy(mode = Mode.RUNNING) to
             listOf(Effect.ShowScreen(Screens.overlayOff()), Effect.Enqueue(Payloads.resend()))
-
-        // R19 — 배터리(충전 중이면 알리지 않음)
-        is Event.HmdHeartbeat ->
-            if (e.battery < HmdHello.BATTERY_LOW && !e.charging) s to listOf(Effect.NotifyLead("HMD 배터리 ${e.battery}%"))
-            else s to emptyList()
 
         // 그 외(HELLO·ACK·RelayOverflow 등)는 상태 기계가 관여하지 않는다.
         else -> s to emptyList()

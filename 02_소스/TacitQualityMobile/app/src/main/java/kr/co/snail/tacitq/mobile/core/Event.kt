@@ -35,16 +35,12 @@ sealed interface Event {
         val defectFrames: Int = 0,                 // 그중 NG·REVIEW
     ) : Event
 
-    data class PatternAlert(val level: String, val defectType: String,              // R13
-                            val hit: Int, val window: Int) : Event
     data class EdgeUnreachable(val reason: String) : Event                          // R17
     data object EdgeRecovered : Event                                               // R18
     data object RelayOverflow : Event
 
     // ── HMD ──────────────────────────────────────────
     data class HmdConnected(val info: DeviceInfo) : Event
-    data class HmdHeartbeat(val battery: Int, val charging: Boolean = false) : Event // R19 — HELLO 배터리(30초마다)
-    data class HmdLost(val gapMs: Long) : Event                                     // R16
     data class ShowAck(val seq: Long) : Event
 
     // ── 현장 ─────────────────────────────────────────

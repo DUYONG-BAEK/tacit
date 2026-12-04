@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kr.co.snail.tacitq.mobile.BuildConfig
 import kr.co.snail.tacitq.mobile.core.Event
 import kr.co.snail.tacitq.mobile.core.Profile
 import kr.co.snail.tacitq.mobile.log.CommLog
@@ -189,7 +190,7 @@ class AiEdgeLink(
         _status.value = StreamRelay.Status(
             edgeConnected = connected, received = received, sent = sent, queued = 0,
             dropped = (received - sent).coerceAtLeast(0), edgeFps = 0.0,
-            lastSegment = flow.lastSegment,
+            lastSegment = flow.lastSegment, configError = configError,
             guide = configError ?: (flow.guide + (sentInfo?.let { "\n$it" } ?: if (width > 0) " · ${width}×$height" else "")),
         )
     }
@@ -335,7 +336,7 @@ class AiEdgeLink(
         override fun onMessage(b: DataChannel.Buffer) {
             val bytes = ByteArray(b.data.remaining()).also { b.data.get(it) }
             val text = String(bytes, Charsets.UTF_8)
-            Log.d(TAG, "← $text")
+            if (BuildConfig.DEBUG) Log.d(TAG, "← $text")       // 서버 메시지 전부 — 릴리즈에서는 남기지 않는다
             val msg = AiMessages.parse(text)
             log.onMessage(msg, text)
             if (msg is AiMsg.Inspect) latency.onInspect(msg.seq, System.currentTimeMillis())

@@ -52,5 +52,16 @@
             android:name=".service.InspectionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- 통신 로그 파일(files/logs) 공유 — 통신 로그 창의 '공유' 버튼 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/log_paths" />
+        </provider>
     </application>
 </manifest>

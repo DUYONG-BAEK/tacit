@@ -44,6 +44,7 @@ class StreamRelay(
         val lastDelayMs: Long? = null,
         val guide: String? = null,                       // AI 서버 진행 상태(제품 없음 · 검사 중 …) — 모의 엣지는 없음
         val lastSegment: kr.co.snail.tacitq.mobile.ai.SegmentSummary? = null,   // AI 서버 마지막 제품 구간 — 모의 엣지는 없음
+        val configError: String? = null,                 // AI 서버 설정 오류(포트·스테이션 — 다시 시도하지 않음). guide 에도 같은 문구
     )
 
     private val _status = MutableStateFlow(Status())
@@ -179,7 +180,7 @@ class StreamRelay(
                 lastDelayMs = now - end
                 emit(m.toEvent(capturedEndAt = end, arrivedAt = now))
             }
-            is EdgeMsg.Pattern -> emit(Event.PatternAlert(m.level, m.defectType, m.hit, m.window))
+            is EdgeMsg.Pattern -> Unit                    // 연속 불량 — 반장 알림(R13) 삭제, 2026-12-04
             is EdgeMsg.Tray -> emit(Event.TrayDetected(m.partId, m.kind, at = clock()))
             is EdgeMsg.Unknown -> Unit
         }

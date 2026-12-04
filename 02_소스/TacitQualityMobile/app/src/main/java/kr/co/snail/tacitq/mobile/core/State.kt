@@ -14,7 +14,7 @@ import kr.co.snail.tacitq.mobile.model.Verdict
  */
 
 /** 앱 전체 상태 — 구조설계서 §2 상위 층 */
-enum class Mode { INIT, READY, RUNNING, DEGRADED, OFFLINE, CLOSED }
+enum class Mode { INIT, READY, RUNNING, DEGRADED, CLOSED }
 
 /** 검사 건별 상태 — 구조설계서 §2 하위 층 */
 enum class PartPhase { CAPTURING, PENDING, JUDGED, CONFIRMED, TIMEOUT }

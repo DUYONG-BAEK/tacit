@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 안드로이드를 모른다(순수 kotlinx.coroutines) — 노트북에서 순서·유실을 시험할 수 있다.
  *
  * **순서 규칙:** 느린 것(ShowScreen 의 ACK 대기, StartTimer 의 delay)만 [effectScope] 로 던지고,
- * 영속화(Persist·Enqueue·NotifyLead)는 상태 루프 안에서 순차로 await 한다.
+ * 영속화(Persist·Enqueue)는 상태 루프 안에서 순차로 await 한다.
  * 그래야 outbox 삽입 순서가 이벤트 처리 순서와 같아진다(C5 "순서가 생명이다").
  *
  * @param stateScope  단일 스레드여야 한다. 이벤트 루프가 여기서 돈다.
@@ -68,7 +68,6 @@ class InspectionEngine(
             // 빠르고 순서가 중요하다 — 루프 안에서 순차로.
             is Effect.Persist -> sinks.persist(e.record)
             is Effect.Enqueue -> sinks.enqueue(e.payload)
-            is Effect.NotifyLead -> sinks.notifyLead(e.alert)
             is Effect.StartTimer -> startTimer(e)
             is Effect.CancelTimer -> cancelTimer(e.key)
         }

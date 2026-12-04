@@ -72,7 +72,7 @@ fun ShiftPrepScreen(vm: AppViewModel) {
             btOn = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
             val s = if (aiUrl.isBlank()) ServerCheck(false, "주소 없음") else withContext(Dispatchers.IO) { checkServer(api, transport, aiUrl) }
             server = s
-            if (s.portError && s.text != alerted) { alerted = s.text; InspectionService.alert.value = s.text }
+            if (s.portError && s.text != alerted) { alerted = s.text; InspectionService.alert(s.text) }
             delay(CHECK_MS)
         }
     }
@@ -159,6 +159,25 @@ fun ShiftPrepScreen(vm: AppViewModel) {
 @Composable
 private fun RunningStatus() {
     val s by InspectionService.relayStatus.collectAsStateWithLifecycle()
+    SectionTitle("검사 중 상태")
+    LinkStatus()
+    s?.lastSegment?.let {
+        Field(
+            "마지막 제품",
+            "${if (it.pass) "합격" else "불합격"} (${it.aiDecision}${it.defectLabel?.let { l -> " $l" } ?: ""}) · 결함 프레임 ${it.defectFrames}/${it.frames}장",
+            accent = if (it.pass) T.Green else T.Red,
+        )
+    }
+}
+
+/**
+ * HMD·AI 서버 연결 상태 — M-01 '검사 중 상태'와 M-07 '상태'가 같이 쓴다(2026-12-04: 두 화면의 항목·이름을 하나로.
+ * 전에는 같은 연결을 M-07 은 '엣지', M-01 은 'AI 서버'라 불렀고 M-07 에는 카메라가 없었다).
+ * 설정 오류(포트·스테이션)는 [StreamRelay.Status.configError] 로 가른다 — 포트 문구는 '설정 오류'로 시작하지 않는다.
+ */
+@Composable
+internal fun LinkStatus() {
+    val s by InspectionService.relayStatus.collectAsStateWithLifecycle()
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
     val hmd by InspectionService.hmdInfo.collectAsStateWithLifecycle()
@@ -166,9 +185,8 @@ private fun RunningStatus() {
     val transport = DevSettings(LocalContext.current).videoTransport   // 검사 중에는 바뀌지 않는다
     val st = s
 
-    SectionTitle("검사 중 상태")
     Row {
-        Field("HMD 연결 (BLE)", hmdBle, accent = if (hmdBle == "HMD 연결됨") null else T.Red, modifier = Modifier.weight(1f))
+        Field("HMD 화면 (BLE)", hmdBle, accent = if (hmdBle == InspectionService.HMD_BLE_OK) null else T.Red, modifier = Modifier.weight(1f))
         Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
     }
     Row {
@@ -181,7 +199,7 @@ private fun RunningStatus() {
         Field("HMD 카메라", cam ?: "-", accent = if (cam == null || cam.startsWith("정상")) null else T.Red, modifier = Modifier.weight(1f))
         Field("HMD 배터리", hmdBatteryText(hmd), accent = if (hmd?.batteryLow == true) T.Red else null, modifier = Modifier.weight(1f))
     }
-    val configError = st?.guide?.takeIf { it.startsWith("설정 오류") }
+    val configError = st?.configError
     Field(
         "AI 서버 · ${VideoTransport.label(transport)}",
         when {
@@ -193,13 +211,6 @@ private fun RunningStatus() {
         accent = if (st?.edgeConnected == true) null else T.Red,
     )
     if (configError == null) st?.guide?.let { Field("서버 진행", it, accent = T.Teal) }
-    st?.lastSegment?.let {
-        Field(
-            "마지막 제품",
-            "${if (it.pass) "합격" else "불합격"} (${it.aiDecision}${it.defectLabel?.let { l -> " $l" } ?: ""}) · 결함 프레임 ${it.defectFrames}/${it.frames}장",
-            accent = if (it.pass) T.Green else T.Red,
-        )
-    }
 }
 
 /** 확인 한 줄 — ok: true 통과 · false 안 됨 · null 확인 중 */

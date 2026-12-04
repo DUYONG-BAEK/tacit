@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
  *  2. **재전송 절제** — ACK 를 200ms 만 기다리고 딱 한 번만 재전송한다. 계속 재전송하면
  *     오래된 화면 지시가 뒤늦게 도착해 새 화면을 덮는다(HMD 순번 검사가 막아주지만 애초에 안 만드는 게 낫다).
  *
- * ACK 실패는 HMD 제어 채널의 문제이므로 [onAckFailed] 콜백으로 서비스에 알린다(예: OFFLINE 전이 판단).
+ * ACK 실패는 HMD 제어 채널의 문제이므로 [onAckFailed] 콜백으로 서비스에 알린다(BLE 재연결).
  * Edge 문제와 섞지 않는다.
  */
 class HmdRenderer(

@@ -43,7 +43,6 @@ import kr.co.snail.tacitq.mobile.ai.FeedbackMode
 import kr.co.snail.tacitq.mobile.ai.DefectCrop
 import kr.co.snail.tacitq.mobile.ai.LiveMark
 import kr.co.snail.tacitq.mobile.core.Profile
-import kr.co.snail.tacitq.mobile.hmd.HmdProtocol
 import kr.co.snail.tacitq.mobile.hmd.HudMirror
 import kr.co.snail.tacitq.mobile.hmd.LiveWire
 import kr.co.snail.tacitq.mobile.relay.DevSettings
@@ -68,8 +67,6 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     val running by InspectionService.running.collectAsStateWithLifecycle()
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
-    val hmdInfo by InspectionService.hmdInfo.collectAsStateWithLifecycle()
-    val hmdPeer by InspectionService.hmdPeer.collectAsStateWithLifecycle()
     val status by InspectionService.relayStatus.collectAsStateWithLifecycle()
     val liveMark by InspectionService.liveMark.collectAsStateWithLifecycle()
     val lastDefectId by InspectionService.lastDefectId.collectAsStateWithLifecycle()
@@ -121,14 +118,14 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         when {
             !running -> Hint("검사 시작 후 HMD 영상이 표시됩니다")
             f == null -> Hint(if (hmdOn) "영상 기다리는 중…" else "HMD 영상 연결 대기 — 5초마다 다시 연결")
-            f.codec != "jpeg" -> Hint("H.265 영상은 폰 미리보기 미지원\n(엣지로는 정상 전송 중)")
+            f.codec != "jpeg" -> Hint("H.265 영상은 폰 미리보기 미지원\n(AI 서버로는 정상 전송 중)")
             b != null -> {
                 // HMD 와 같은 화면 — 영상(자르지 않고 가운데) + HMD 가 그리는 글자·결함 원
                 Image(b.asImageBitmap(), contentDescription = "HMD 영상", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 HmdScreen(HudMirror.view(hudScreen, hudHint, mark, hudOverlay, result), mark, circles = settings.liveMarks)
             }
         }
-        if (running && hmdBle != "HMD 연결됨") Text(
+        if (running && hmdBle != InspectionService.HMD_BLE_OK) Text(
             "HMD 화면(BLE) 연결 안 됨 — 실제 HMD 화면과 다를 수 있음", color = Color.White, fontSize = 11.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
@@ -155,32 +152,20 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
             Field("해상도", if (b != null && f?.codec == "jpeg") "${b.width}×${b.height}" else f?.codec ?: "-", modifier = Modifier.weight(1f))
             Field("초당 장수", if (f != null) "%.0f fps".format(fps) else "-", modifier = Modifier.weight(1f))
         }
-        Row {
-            Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
-            Field("HMD 화면(BLE)", hmdBle, modifier = Modifier.weight(1f))
-        }
-        Row {
-            Field("연결된 HMD", hmdPeerText(hmdPeer, hmdInfo), modifier = Modifier.weight(1f))
-            Field("HMD 배터리", hmdBatteryText(hmdInfo), accent = if (hmdInfo?.batteryLow == true) T.Red else null, modifier = Modifier.weight(1f))
-        }
-        Field("쪽지 규격", HmdProtocol.text(hmdInfo), accent = if (hmdInfo?.let { HmdProtocol.mismatch(it) } != null) T.Red else null)
+        LinkStatus()                                              // HMD·AI 서버 연결 — M-01 검사 중 상태와 같다
+        Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-")
         // HMD 표시 점검 — 견본 쪽지를 HMD 에 보내 안내 글자·가운데 결함 원·직전 결과 칸·예외 띠가 보이는지 본다(위 따라 그리기와 비교)
         val checking by InspectionService.displayCheckRunning.collectAsStateWithLifecycle()
         Spacer(Modifier.height(8.dp))
         PrimaryButton(
             text = if (checking) "HMD 표시 점검 중…" else "HMD 표시 점검",
-            color = T.Teal, enabled = !checking && hmdBle == "HMD 연결됨",
+            color = T.Teal, enabled = !checking && hmdBle == InspectionService.HMD_BLE_OK,
         ) { InspectionService.checkHmdDisplay(ctx) }
         Text(
             "제품을 내려놓고 누르세요. 약 7초 동안 안내 글자 → 가운데 결함 원 → 직전 결과 칸 → 예외 띠를 차례로 띄웁니다. " +
                 "결과 칸의 '점검'은 첫 검사 결과로 바뀝니다.",
             fontSize = 11.sp, color = T.Muted, modifier = Modifier.padding(top = 4.dp),
         )
-        Row {
-            Field("엣지", if (s?.edgeConnected == true) "연결" else "끊김", accent = if (s?.edgeConnected == true) null else T.Red, modifier = Modifier.weight(1f))
-            Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-", modifier = Modifier.weight(1f))
-        }
-        s?.guide?.let { Field("AI 서버 상태", it, accent = if (it.startsWith("설정 오류")) T.Red else T.Teal) }
         val seg = s?.lastSegment                                  // AI 서버 — 마지막 면 검사
         val judge = s?.lastJudge                                  // 모의 엣지 — "부품ID 판정"
         val pass = seg?.pass ?: (judge?.endsWith("PASS") == true)
@@ -192,7 +177,7 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         )
     } else {
         Spacer(Modifier.height(10.dp))
-        NoteBox("안내", "검사 탭에서 '검사 시작'을 누르면 HMD 카메라 영상이 여기에 실시간으로 나옵니다. 엣지로 보내는 영상과 같은 영상입니다.")
+        NoteBox("안내", "검사 탭에서 '검사 시작'을 누르면 HMD 카메라 영상이 여기에 실시간으로 나옵니다. AI 서버로 보내는 영상과 같은 영상입니다.")
     }
 }
 

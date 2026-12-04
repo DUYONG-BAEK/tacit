@@ -79,7 +79,6 @@ class LocalStore(private val dao: QmsDao) {
 
     companion object {
         const val KIND_INSPECTION = "INSPECTION"
-        const val KIND_ALERT = "ALERT"
         const val KIND_ACTION = "ACTION"
     }
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kr.co.snail.tacitq.mobile.BuildConfig
 import kr.co.snail.tacitq.mobile.core.Event
 import kr.co.snail.tacitq.mobile.core.Profile
 import kr.co.snail.tacitq.mobile.log.CommLog
@@ -129,7 +130,7 @@ class AiDirectLink(
         _status.value = StreamRelay.Status(
             edgeConnected = connected, received = received, sent = sent, queued = 0,
             dropped = (received - sent).coerceAtLeast(0), edgeFps = 0.0,
-            lastSegment = flow.lastSegment,
+            lastSegment = flow.lastSegment, configError = configError,
             guide = configError ?: (flow.guide + " · JPEG 그대로"),
         )
     }
@@ -156,7 +157,7 @@ class AiDirectLink(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            Log.d(TAG, "← $text")
+            if (BuildConfig.DEBUG) Log.d(TAG, "← $text")       // 서버 메시지 전부 — 릴리즈에서는 남기지 않는다
             val msg = AiMessages.parse(text)
             onLink {
                 if (!connected) {

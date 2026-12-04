@@ -24,9 +24,6 @@ interface EffectSinks {
     /** Effect.Vibrate — 촉각 피드백(즉시). Navigator 520 에 햅틱이 없어 이 단말이 담당. */
     fun vibrate(times: Int)
 
-    /** Effect.NotifyLead — 조장 단말 알림(큐 적재). */
-    suspend fun notifyLead(alert: String)
-
     /** 매 이벤트 처리 후 최신 상태 — 알림 문구 갱신·스냅샷 저장용. 기본 무동작. */
     suspend fun snapshot(state: AppState) {}
 }

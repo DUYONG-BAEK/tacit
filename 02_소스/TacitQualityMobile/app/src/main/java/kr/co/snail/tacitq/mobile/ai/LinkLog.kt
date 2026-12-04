@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
  *  - 5초 요약: "최근 5초: HMD 영상 n장 받음 · HMD 순번 빠짐 n장 · 서버로 n장 보냄 · 서버 메시지 inspect · searching · product_end"
  *    + 연결마다의 [summary] detail. HMD 순번 빠짐 = HMD 가 만들었지만 폰에 오지 못한 장([HmdSeqGap], 2026-12-03)
  *    (압축: 폰 변환·지연·WebRTC 통계, 압축 안 함: 보낸 KB·Mbps·전송 중이라 버림·지연)
- *  - HMD 영상이 없으면 끊긴 순간 한 줄, 그 뒤 1분마다 한 줄 — 5초마다 남기면 KEEP(300줄)이 25분 만에 차서 시험하던 때의 줄이
+ *  - HMD 영상이 없으면 끊긴 순간 한 줄, 그 뒤 1분마다 한 줄 — 5초마다 남기면 KEEP(당시 300줄)이 25분 만에 차서 시험하던 때의 줄이
  *    밀려난다 (2026-11-10: HMD 를 끄고 앱만 켜 둔 동안 같은 경고만 남았다)
  *  - 첫 서버 메시지 · 면 검사 결과(product_end) 한 줄씩
  *
