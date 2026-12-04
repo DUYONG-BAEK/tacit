@@ -257,7 +257,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><th style="width:16%">위치</th><th>내용</th></tr>
   <tr><td>서버 DB</td><td><code>sessions</code>(연결 · 모드 · <code>config</code> 판정 설정값 · <code>stats</code> 연결 통계) · <code>products</code>(제품 판정 · 면 · 피드백) · <code>frames</code>(제품 프레임마다 판정 · PD 상자 · 결함 · 사진 경로) · <code>results</code>(결함 프레임, 1초 1장) · <code>feedback_log</code>(피드백 변경)</td></tr>
   <tr><td>서버 파일</td><td><code>product_frames/</code> 제품 프레임 전부(JPEG 90, 자동 삭제 없음) · <code>results/</code> 결함 오버레이 · <code>logs/</code> 이벤트 로그(jsonl)</td></tr>
-  <tr><td>폰</td><td>Room <code>inspection</code>·<code>outbox</code>(개발 중 — 스키마가 바뀌면 지우고 다시 만든다) · 통신 로그(메모리, 탭마다 최근 300줄, 복사 가능)</td></tr>
+  <tr><td>폰</td><td>Room <code>inspection</code>·<code>outbox</code>(개발 중 — 스키마가 바뀌면 지우고 다시 만든다) · 통신 로그(창에는 탭마다 최근 1000줄 · <code>files/logs/comm-yyyyMMdd.log</code> 최근 7일 · 복사 · 파일 공유)</td></tr>
   <tr><td>HMD</td><td>기록 없음</td></tr>
 </table>
 </section>
@@ -328,7 +328,8 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>M-06 관리</td><td>서버 디스크(<code>GET /storage</code>: 남은 공간 · 종류별 · 날짜별). 서버는 사진을 자동으로 지우지 않는다</td></tr>
   <tr><td>결함 확대 보기</td><td>오버레이를 잘라 크게: 겹친 상자 합침, 정사각 한 변 = max(짧은 변 20%, 상자 긴 변 3배), 핀치 확대·이동. 오버레이 <code>404</code>는 0.5초 뒤, <code>503</code>은 1초 뒤 한 번 더</td></tr>
   <tr><td>HMD 연결</td><td>BLE PING 1초 · SHOW는 순번·ACK(200ms). ACK가 없으면 BLE를 다시 연결하고, 붙으면 지금 화면을 다시 보낸다. HMD는 3초 무소식이면 스스로 수동 판정 화면(H-09). 교대 마감 때는 대기 화면을 보낸 뒤 끊어 장애로 보지 않게 한다</td></tr>
-  <tr><td>통신 로그</td><td>상단 바 "로그" → 모바일 ↔ AI 서버 / 모바일 ↔ HMD. 5초마다 "HMD 영상 n장 받음 · 서버로 n장 보냄 · 서버 메시지 수 · 지연"(+ 전송별 항목, 위 "영상 전송"), HMD 카메라 상태·이름·고유 값·앱 버전·쪽지 규격(HELLO). 복사·지우기</td></tr>
+  <tr><td>통신 로그</td><td>상단 바 "로그" → 모바일 ↔ AI 서버 / 모바일 ↔ HMD. 5초마다 "HMD 영상 n장 받음 · 서버로 n장 보냄 · 서버 메시지 수 · 지연"(+ 전송별 항목, 위 "영상 전송"), HMD 카메라 상태·이름·고유 값·앱 버전·쪽지 규격(HELLO). 창에는 탭마다 1000줄, 앱 폴더 <code>files/logs/comm-yyyyMMdd.log</code>에 최근 7일(앱이 다시 뜨면 직전 줄을 되살리고, 비정상 종료 스택도 남는다). 복사 · 공유 (파일) · 화면 지우기</td></tr>
+  <tr><td>알림줄</td><td>검사 중 실제 연결 상태 — "ST-02 · 37건 · 정상" / "… · 끊김: HMD 화면, HMD 영상, AI 서버" / "… · AI 서버 설정 오류" (<code>service/StatusLine.kt</code>, 2026-12-04). 반장 알림은 없다(2026-12-04 삭제 — 현장에 받을 반장 단말이 없다)</td></tr>
 </table>
 
 <h4>BLE 쪽지 규격 — 규격 2 (2026-12-02)</h4>
@@ -571,7 +572,7 @@ X-Captured-At: 1727851234567 ← HMD 시계 epoch ms (참고용)</pre>
  "frame_ref":"S-20261002-0930-A/1498.jpg","bbox":[0.31,0.22,0.07,0.06],
  "frame_seq_start":1440,"frame_seq_end":1532}</pre>
     <code>seq</code> = 엣지 판정 순번(세션 내 단조 증가 → 상태기계 R06 근거). <code>verdict</code> = PASS|FAIL|REVIEW. <code>bbox</code> 정규화 [x,y,w,h]</td></tr>
-  <tr><td><code>PATTERN</code></td><td>연속 불량</td><td><code>{"type":"PATTERN","level":"WARN","defect_type":"DENT","hit":5,"window":20}</code> → <code>Event.PatternAlert</code>(R13)</td></tr>
+  <tr><td><code>PATTERN</code></td><td>연속 불량</td><td><code>{"type":"PATTERN","level":"WARN","defect_type":"DENT","hit":5,"window":20}</code> → <code>Event.PatternAlert</code>(R13) — 2026-12-04 삭제(반장 알림), 읽기만 하고 무시</td></tr>
   <tr><td><code>TRAY</code></td><td>시험용</td><td><code>{"type":"TRAY","part_id":"A_0001","kind":"NG"}</code> → <code>Event.TrayDetected</code>(R08). 모의 엣지 [확인] 버튼 = 트레이 센서 대역 (2026-10-05 추가)</td></tr>
 </table>
 

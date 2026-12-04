@@ -59,7 +59,7 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 ├── relay/                       HMD 영상 수신(HmdVideoSource·MjpegReader) · 연결 설정(DevSettings) · 옛 모의 엣지(StreamRelay — 앱에서는 안 씀)
 ├── service/                     InspectionService(포그라운드 서비스, 부품 연결) · InspectionEngine(이벤트 한 줄 세우기)
 ├── store/                       Room v2 — 상태 기계 기록 · 전송 큐 (이력 화면은 서버를 본다)
-├── log/CommLog.kt               통신 로그 (모바일 ↔ AI 서버 / 모바일 ↔ HMD)
+├── log/CommLog.kt               통신 로그 (모바일 ↔ AI 서버 / 모바일 ↔ HMD) — 메모리 + 날짜별 파일
 ├── ui/
 │   ├── AppShell.kt              상단 바("로그" 버튼) · 본문 · 하단 탭(검사 · 영상 · 이력)
 │   └── screen/                  M-01 검사 준비 · M-07 영상 · M-05 이력 · ProductViews · DefectViewer · CommLogView · M-02~M-06(탭에서 숨김)
@@ -75,7 +75,7 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 | M-07 영상 | HMD 영상 + HMD 와 같은 글자·결함 원·직전 검사 결과 · 최근 검사 카드 5건(수동: 맞음·틀림·확인필요) · 최근 결함 프레임 확대 · 연결 상태 |
 | M-05 이력 | 서버 제품 기록(최신 순, 미입력·확인필요·불합격 필터, 더 보기) · 상세: 프레임 사진 넘겨 보기 · 결함 확대 · 피드백 바꾸기 · 변경 기록 |
 | (숨김) M-03·M-04 수거 · M-06 관리 | 샘플 데이터 화면 — 2026-11-11 탭에서 숨김(코드는 남김, `AppShell.TABS`) |
-| 로그(상단 바) | 통신 로그 — 연결 과정 · 5초 요약(HMD 영상 받음 · **HMD 순번 빠짐**(HMD → 폰 유실, 2026-12-03) · 서버로 보냄 … · HMD 영상이 없으면 1분마다 한 줄) · HMD 카메라 상태, 복사·지우기. 화면 위·복사 맨 위에 앱 빌드 시각 |
+| 로그(상단 바) | 통신 로그 — 연결 과정 · 5초 요약(HMD 영상 받음 · **HMD 순번 빠짐**(HMD → 폰 유실, 2026-12-03) · 서버로 보냄 … · HMD 영상이 없으면 1분마다 한 줄) · HMD 카메라 상태. 창에는 탭마다 1000줄, 파일 `files/logs/comm-yyyyMMdd.log`(최근 7일 · 앱이 다시 뜨면 직전 줄을 되살림 · 비정상 종료 스택) — 복사 · 공유 (파일) · 화면 지우기. 화면 위·복사 맨 위에 앱 빌드 시각 |
 
 ## 빌드 · 시험
 
