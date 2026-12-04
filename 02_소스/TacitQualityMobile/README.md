@@ -5,7 +5,7 @@
 
 HMD(RealWear Navigator 520) 영상을 받아 AI 판정 서버로 보내고, 서버가 돌려주는 프레임 판정·제품 판정을
 HMD(BLE)와 폰 화면에 표시하며, 작업자 피드백을 서버로 보내는 안드로이드 앱이다. 판정·기록은 서버가 한다.
-Kotlin · Jetpack Compose · Room · WebRTC. 설계·작업 기록은 `doc/`(설계서 1~3장, 작업일지 마지막 항목).
+Kotlin · Jetpack Compose · WebRTC. 폰에는 검사 기록을 남기지 않는다(2026-12-04 Room 삭제 — 기록은 서버). 설계·작업 기록은 `doc/`(설계서 1~3장, 작업일지 마지막 항목).
 
 ## 동작 요약 (AI 서버 2026-11-06 규격 — 제품 단위 판정은 서버)
 
@@ -15,7 +15,7 @@ HMD ─MJPEG─▶ HmdVideoSource ─┬─ 압축:      AiEdgeLink   ─WebRTC(
                                      ◀─ 같은 메시지: searching · inspect(프레임 판정·결함 상자·면) · product_end(면 검사 판정)
 AiFlow ─┬─ 진행 안내 → BLE HINT · 결함 프레임 → BLE LIVE → HMD 판정 글자·결함 원 (0.5초 유지)
         ├─ product_end → BLE RESULT(HMD 직전 결과 칸, 다음 결과까지) · M-07 결과 카드(수동: 맞음·틀림·확인필요 → PUT /products/{id}/feedback) · 불합격 진동
-        └─ M-05: 서버 이력(GET /products) · 프레임 사진 · 피드백 수정
+        └─ M-05: 서버 이력(GET /products · GET /summary 요약) · 프레임 사진 · 피드백 수정
 ```
 
 | 규칙 | 값 (위치) |
@@ -58,7 +58,6 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 │   └── HudMirror.kt             M-07 HMD 화면 따라 그리기 (HMD Screens·LiveHold 와 같은 규칙)
 ├── relay/                       HMD 영상 수신(HmdVideoSource·MjpegReader) · 연결 설정(DevSettings) · 옛 모의 엣지(StreamRelay — 앱에서는 안 씀)
 ├── service/                     InspectionService(포그라운드 서비스, 부품 연결) · InspectionEngine(이벤트 한 줄 세우기)
-├── store/                       Room v2 — 상태 기계 기록 · 전송 큐 (이력 화면은 서버를 본다)
 ├── log/CommLog.kt               통신 로그 (모바일 ↔ AI 서버 / 모바일 ↔ HMD) — 메모리 + 날짜별 파일
 ├── ui/
 │   ├── AppShell.kt              상단 바("로그" 버튼) · 본문 · 하단 탭(검사 · 영상 · 이력)
@@ -73,7 +72,7 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 |---|---|
 | M-01 검사 | 스테이션 · 시작 전 확인(입력값 · 폰 블루투스 · AI 서버 응답 — 하나라도 안 되면 시작 막힘) · 검사 중 상태(HMD 연결·영상·카메라·배터리, AI 서버) · AI 서버 주소 · 모드(수동/자동) · HMD 결함 원 · 검사 시작/마감 |
 | M-07 영상 | HMD 영상 + HMD 와 같은 글자·결함 원·직전 검사 결과 · 최근 검사 카드 5건(수동: 맞음·틀림·확인필요) · 최근 결함 프레임 확대 · 연결 상태 |
-| M-05 이력 | 서버 제품 기록(최신 순, 미입력·확인필요·불합격 필터, 더 보기) · 상세: 프레임 사진 넘겨 보기 · 결함 확대 · 피드백 바꾸기 · 변경 기록 |
+| M-05 이력 | 서버 제품 기록(최신 순, 더 보기) · 조건: 기간(오늘·어제·7일·30일·전체) · 스테이션(이 스테이션·전체) · 미입력·확인필요·불합격 · 판정 없는 검사(끊김·진행 중) 포함 · 제품 ID로 바로 열기 · 위에 요약(건수 · 불합격률 · 확인 상태별, `GET /summary`) · 상세: 프레임 사진 넘겨 보기 · 결함 확대 · 피드백 바꾸기 · 변경 기록 |
 | (숨김) M-03·M-04 수거 · M-06 관리 | 샘플 데이터 화면 — 2026-11-11 탭에서 숨김(코드는 남김, `AppShell.TABS`) |
 | 로그(상단 바) | 통신 로그 — 연결 과정 · 5초 요약(HMD 영상 받음 · **HMD 순번 빠짐**(HMD → 폰 유실, 2026-12-03) · 서버로 보냄 … · HMD 영상이 없으면 1분마다 한 줄) · HMD 카메라 상태. 창에는 탭마다 1000줄, 파일 `files/logs/comm-yyyyMMdd.log`(최근 7일 · 앱이 다시 뜨면 직전 줄을 되살림 · 비정상 종료 스택) — 복사 · 공유 (파일) · 화면 지우기. 화면 위·복사 맨 위에 앱 빌드 시각 |
 

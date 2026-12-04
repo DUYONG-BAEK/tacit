@@ -1,0 +1,45 @@
+<div class="section-head">
+  <h3>폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API</h3>
+  <span class="date-badge">2026-12-04</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>검사 기록은 폰(Room)과 서버(PostgreSQL)에 함께 쌓이고 있었다. 폰 쪽은 읽는 화면도, 꺼내 보내는 코드도 없었다(이력의 원본은 서버 — 11-06).
+그래서 폰 기록을 삭제했다. 대신 M-05 이력 화면에서 서버 기록을 더 다양한 조건으로 볼 수 있게 했다.
+조회는 지금처럼 M-01의 AI 서버 주소(검사 영상과 같은 포트)로 한다. <code>:8080</code>이면 게이트웨이가 판정 서버로 넘긴다.</p>
+
+<h4>1. 폰 기록 삭제</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th style="width:30%">전</th><th>후</th></tr>
+  <tr><td>검사 기록</td><td>판정마다 Room <code>inspection</code>에 저장(<code>Effect.Persist</code>)</td><td>없음. 건수(알림줄 · M-01)는 지금처럼 상태 기계가 센다</td></tr>
+  <tr><td>전송 큐</td><td>R18(AI 서버 복구) 재전송 요청 · 교대 마감 플러시를 <code>outbox</code>에 쌓음(<code>Effect.Enqueue</code>) — 꺼내 보내는 곳 없음</td><td>없음. 복구 때는 화면 지시만(장애 띠 끄기)</td></tr>
+  <tr><td>코드</td><td><code>core/Records.kt</code> · <code>store/*</code>(LocalStore · QmsDao · QmsDatabase · QmsEntities) · Room · KSP · Robolectric</td><td>삭제. 샘플링 판정 <code>Sampler</code>만 <code>core/Sampler.kt</code>로 옮겼다</td></tr>
+  <tr><td>옛 DB 파일</td><td><code>tacitq.db</code></td><td>앱이 시작할 때 지운다(<code>TacitQApp</code>)</td></tr>
+</table>
+
+<h4>2. M-05 이력 — 조회 조건과 요약</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th style="width:30%">전</th><th>후</th></tr>
+  <tr><td>기간</td><td>없음(처음부터 전부)</td><td><strong>오늘</strong>(기본) · 어제 · 7일 · 30일 · 전체 — 검사 시작 날짜, 서버 시간대(KST)</td></tr>
+  <tr><td>스테이션</td><td>M-01 스테이션만</td><td>이 스테이션 · <strong>전체 스테이션</strong>(행에 스테이션 표시)</td></tr>
+  <tr><td>필터</td><td>전체 · 미입력 · 확인필요 · 불합격</td><td>그대로 + <strong>판정 없는 검사 포함</strong>(끊김 · 진행 중, <code>incomplete=1</code>). 배지는 "기록 중단" → "판정 없음"(진행 중인 검사도 같은 모양이라)</td></tr>
+  <tr><td>제품 찾기</td><td>목록을 넘겨 찾기</td><td><strong>제품 ID로 바로 열기</strong>(정확히 같은 ID). 없으면 "제품이 없습니다 — ID를 확인하세요"</td></tr>
+  <tr><td>요약</td><td>없음</td><td>목록 위 한 칸: "37건 · 합격 34 · 불합격 3 (8.1%) · 판정 없음 1" / "미입력 5 · 확인필요 1 · 맞음 2". 기간 · 스테이션만 따르고 목록 필터와는 무관. 실패하면 요약 칸만 비운다</td></tr>
+</table>
+<p><code>ui/screen/M05InspectionHistory.kt</code>, 기간 계산과 요약 문구는 <code>ui/screen/HistoryQuery.kt</code>(안드로이드와 무관 — 시험 가능),
+<code>ai/AiResultsApi.kt</code>(<code>products</code>에 from · to · incomplete, <code>summary</code>), <code>ai/AiMessages.kt</code>(<code>AiSummary</code> · <code>parseSummary</code>).</p>
+
+<h4>3. 서버 — <code>GET /summary</code></h4>
+<p><code>GET /summary?station=ST-02&amp;from=2026-12-04&amp;to=2026-12-04</code> → <code>{"total", "pass", "fail", "fail_rate", "incomplete", "feedback": {CORRECT, WRONG, UNSURE, NOT_ENTERED, NONE}}</code>.
+범위 쿼리는 <code>/products</code>와 같다. total · pass · fail · feedback은 판정이 있는 제품만, incomplete는 판정이 없는 제품. total이 0이면 fail_rate는 null.
+SQL 한 번(<code>COUNT(*) FILTER</code>)으로 센다 — <code>server/api/db.py</code> <code>summary</code>, <code>api.py</code>, 게이트웨이 프록시 <code>gateway.py</code>. 규격은 <code>server/A4_WEBRTC_API.md</code> §4.9.
+배포하려면 판정 서버와 게이트웨이 둘 다 다시 빌드해야 한다(<code>server/DEPLOY.md</code> §5.1). 게이트웨이만 옛것이면 <code>:8080/summary</code>가 404를 돌려주고, 앱은 요약 칸만 비운다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 JVM 단위 시험 35건 통과 — <code>StateMachineTest</code>(중복 판정은 건수로 · 구간 1건은 건수만 세고 화면·진동·타이머·기록 없음) · <code>InspectionEngineTest</code>(유실 · 순서를 상태 스냅샷으로) · <code>AiMessagesTest</code>(요약 응답 · 0건이면 불합격률 null) · <code>HistoryQueryTest</code>(기간 날짜 · 월이 바뀌는 어제 · 요약 문구) · <code>StatusLineTest</code> · <code>CommLogTest</code> · <code>CommLogFileTest</code>. 작성 환경에 Android SDK가 없어 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li class="done">서버 <code>test_summary.py</code> 3건 — 실제 PostgreSQL 16(작성 환경에 임시로 띄움)에서 실제 스키마로: 전체 · 스테이션과 날짜 · 빈 범위. <code>TEST_DATABASE_URL</code>이 없으면 건너뛴다</li>
+  <li>Android Studio 빌드 · 전체 단위 시험 — 화면(M-05) · 서비스 · Gradle 변경(Room · KSP · Robolectric 삭제)은 여기서 컴파일하지 못했다</li>
+  <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl localhost:8080/summary</code></li>
+  <li>실기기: 기간 · 스테이션을 바꾸면 요약과 목록이 함께 바뀐다 · 판정 없는 검사 포함 · 제품 ID 열기(있는 것 · 없는 것) · 앱을 업데이트하면 <code>tacitq.db</code>가 지워진다</li>
+</ul>

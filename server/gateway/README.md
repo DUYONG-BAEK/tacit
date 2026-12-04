@@ -1,5 +1,7 @@
 # A4 WebRTC 게이트웨이
 
+> **2026-12-04**: 프록시에 `GET /summary`(기간·스테이션 요약, `A4_WEBRTC_API.md` §4.9)를 더했다.
+>
 > **2026-11-06 개정**: 프레임을 JPEG로 다시 압축하지 않고 디코딩한 원본(I420)을 넘긴다 (손실 압축 한 번 줄임). 초당 10장 간격 제한(`FORWARD_FPS`)을 없앴다 — 도착 간격이 조금만 흔들려도 다음 장을 버려 실측 초당 약 7장의 원인으로 봤다. `/offer`에 `feedback_mode`(manual/auto)를 받아 `/ws?mode=`로 넘기고, `product_end` 메시지를 그대로 중계한다. 프록시에 `/products*`(PUT 피드백 포함)·`/storage`를 더했다. 근거는 `PLAN_product_feedback.md`.
 >
 > **2026-11-03 개정**: 판정이 제품 단위(`hold` → `captured` → `result`)에서 **프레임 단위(`inspect`)** 로 바뀌었다 (`PLAN_realtime_inspect.md`). 게이트웨이는 분석하지 않으므로 바뀐 것은 네 가지다 — `result`의 base64 이미지를 지우는 처리 삭제(새 메시지에는 이미지가 없다), `POST /results/<id>/decision` 프록시 삭제, OK `inspect`는 파일 로그에 한 줄씩 남기지 않고 연결 끝에 `relay_summary`로 개수만 남김, 테스트 클라이언트의 `--stop-after-captured` 삭제. 앱 규격은 `A4_WEBRTC_API.md` (2026-11-03), 서버 배포·운영은 `DEPLOY.md`.

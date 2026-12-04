@@ -39,6 +39,7 @@ SECTIONS = [
     ("hmd-sound-1203", "HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤", "s-dev"),
     ("inspect-8-1203", "판정 8장 중 2장 · 불합격 사진 전부 · 송출 10장", "s-dev"),
     ("log-lead-1204", "통신 로그 파일 · 알림줄 실제 상태 · 반장 알림 삭제", "s-dev"),
+    ("history-1204", "폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API", "s-dev"),
 ]
 
 BASE_DIR  = os.path.dirname(os.path.abspath(__file__))

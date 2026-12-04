@@ -44,7 +44,7 @@ server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 
  - gateway/: WebRTC 게이트웨이 (원본 프레임 전달)
 
 02_소스
- - TacitQualityMobile: 모바일 앱 (Kotlin, Jetpack Compose, Room, WebRTC)
+ - TacitQualityMobile: 모바일 앱 (Kotlin, Jetpack Compose, WebRTC)
      AI 서버 연동: app/src/main/java/kr/co/snail/tacitq/mobile/ai/
      검사 서비스: service/InspectionService.kt, 상태 기계: core/StateMachine.kt, 통신 로그: log/CommLog.kt
  - TacitQualityHmd: HMD 앱 (Kotlin, CameraX, BLE GATT 서버)

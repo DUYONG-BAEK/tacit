@@ -4,6 +4,9 @@
 > WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
 > `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
 
+> **2026-12-04 변경 (요약 조회)**: **`GET /summary`**(§4.9)를 더한다 — 기간·스테이션의 건수·불합격률·작업자 확인 상태별 건수.
+> 범위 쿼리는 `GET /products`와 같다. 두 전송 모두(`:8080`은 게이트웨이가 넘긴다). 다른 API는 그대로.
+
 기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다. 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
 
 > **2026-12-03 변경 (판정 규칙·결함 사진 목록)**: 면 검사 1건 = 같은 면 **연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함(NG·REVIEW)
@@ -94,6 +97,7 @@
 | `GET` | `/products/{product_id}` | 제품 상세·피드백 변경 기록 (§4.6) |
 | `GET` | `/products/{product_id}/frames` | 제품의 프레임 목록 (§4.7) |
 | `GET` | `/products/{product_id}/frames/{seq}.jpg` | 프레임 사진 (§4.7) |
+| `GET` | `/summary` | 기간·스테이션 요약 — 건수·불합격률·확인 상태별 (§4.9) |
 | `GET` | `/storage` | 서버 디스크 사용량 (§4.8) |
 
 **WebSocket (압축 안 함) — `:8000`**
@@ -101,7 +105,7 @@
 | 메서드 | 경로 | 용도 |
 |---|---|---|
 | `WebSocket` | `ws://<서버>:8000/ws?station=<station_id>&mode=<manual\|auto>` | 앱 → 서버 JPEG 프레임, 서버 → 앱 메시지 (§6) |
-| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/storage` | 위와 같다. 주소만 `:8000` |
+| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/summary`, `/storage` | 위와 같다. 주소만 `:8000` |
 
 `POST /results/{result_id}/decision`은 없어졌다 (`404`).
 
@@ -380,6 +384,7 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
 | `from`, `to` | 시작 날짜 범위 `YYYY-MM-DD` (둘 다 포함, 서버 시간대 KST) |
 | `limit` | 1~200, 기본 50 |
 | `before` | 이전 응답의 `next_before` — 다음 페이지 |
+| `incomplete` | `1`이면 판정이 없는 제품(끊긴 검사·진행 중)도 넣는다. 기본은 뺀다 (2026-11-23) |
 
 응답:
 
@@ -433,6 +438,25 @@ GET /products/{product_id}/frames/{seq}.jpg[?overlay=1]
 
 - `disk_*`는 요청 때 잰 값, `data_bytes`·`per_day_bytes`는 서버가 5분마다 계산해 둔 값이다 (`measured_at`). 서버 기동 직후에는 `data_bytes`가 `null`일 수 있다.
 - `data_bytes`: `product_frames`(제품 프레임 사진), `results`(결함 오버레이), `frames`(옛 결함 원본), `logs`. 서버는 자동으로 지우지 않으므로 남은 공간을 이 값으로 지켜본다.
+
+### 4.9 `GET /summary` — 기간·스테이션 요약 (2026-12-04)
+
+```
+GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
+```
+
+쿼리는 §4.5의 `station`·`from`·`to`와 같다 (모두 선택, 없으면 전체). 피드백·판정 필터는 받지 않는다.
+
+```json
+{
+  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1,
+  "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 }
+}
+```
+
+- `total`·`pass`·`fail`·`feedback`: 판정이 있는 제품만 센다 — §4.5 목록(기본)과 같은 범위.
+- `fail_rate` = `fail / total` (소수 넷째 자리). `total`이 0이면 `null`.
+- `incomplete`: 판정이 없는 제품(끊긴 검사·진행 중) 수 — §4.5 `incomplete=1`일 때 더 보이는 행.
 
 ---
 
