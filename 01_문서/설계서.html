@@ -326,7 +326,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>연결 · 재연결</td><td>연결 성공 = <code>searching</code>으로 본다. 생존 신호 없음 — <code>disconnected</code>·<code>failed</code>·<code>closed</code>면 새 <code>POST /offer</code>. 간격 1 → 2 → 4 → 5초, 한 번의 시도는 10초 마감. <code>422</code>·<code>403</code>은 설정 오류로 띄우고 다시 시도하지 않는다. 끊긴 동안 HMD에 "⚠ 서버 지연 · 검사 계속" 띠</td></tr>
   <tr><td>끊긴 검사</td><td>서버는 진행 중이던 검사를 미완료(<code>disconnect</code>)로 기록만 하고 메시지는 보내지 않는다(판정 없음). 다시 붙으면 새로 검사한다</td></tr>
   <tr><td>피드백</td><td>수동 모드: M-07 최근 검사 카드(5건, 새 것이 위)에서 <code>PUT /products/{id}/feedback</code>(source=live). 누르지 않고 카드가 밀려나면 미입력으로 남는다(M-05에서 정리). 자동 모드: 피드백 없음. 모드는 연결 때 서버에 알리므로 검사 중에는 못 바꾼다</td></tr>
-  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 2026-12-04: 기간(오늘·어제·7일·30일·전체, 기본 오늘) · 스테이션(이 스테이션·전체 — 전체면 행에 스테이션) · 판정 없는 검사 포함(<code>incomplete=1</code>, 배지 "판정 없음") · 제품 ID로 바로 열기 · 위에 요약(<code>GET /summary</code> — 건수 · 불합격률 · 판정 없음 · 확인 상태별, 기간·스테이션만 따른다). 불합격 행에는 결함 사진(<code>defect_seqs</code>)을 가로로 — 화면에 보이는 사진만 받는다(2026-12-03). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
+  <tr><td>M-05 이력</td><td>원본은 서버(<code>GET /products</code>, 최신 순 · 50개씩 · 전체/미입력/확인필요/불합격 필터). 2026-12-04: 기간(오늘·어제·7일·30일·전체, 기본 오늘) · 스테이션(이 스테이션·전체 — 전체면 행에 스테이션) · 판정 없는 검사 포함(<code>incomplete=1</code>, 배지 "판정 없음") · 제품 ID로 바로 열기 · 위에 요약(<code>GET /summary</code> — 건수 · 불합격률 · 판정 없음 · 확인 상태별, 기간·스테이션만 따른다). 2026-12-08: 기간 "날짜 지정"(직접 입력 <code>2026-12-08</code>·<code>20261208</code>) · 하루짜리 기간(오늘·어제·날짜 지정)은 2시간 단위 시각(하루 전체 · 00–02시 … 22–24시, 서버 <code>from_hour</code>·<code>to_hour</code> — 목록과 요약 모두) · 목록 행과 상세에서 "ID 복사". 불합격 행에는 결함 사진(<code>defect_seqs</code>)을 가로로 — 화면에 보이는 사진만 받는다(2026-12-03). 상세: 프레임 사진 전부 넘겨 보기(결함 프레임은 상자를 그린 사진), 결함 확대, 피드백 수정(source=history, 누구나 · 변경 기록)</td></tr>
   <tr><td>M-06 관리</td><td>서버 디스크(<code>GET /storage</code>: 남은 공간 · 종류별 · 날짜별). 서버는 사진을 자동으로 지우지 않는다</td></tr>
   <tr><td>결함 확대 보기</td><td>오버레이를 잘라 크게: 겹친 상자 합침, 정사각 한 변 = max(짧은 변 20%, 상자 긴 변 3배), 핀치 확대·이동. 오버레이 <code>404</code>는 0.5초 뒤, <code>503</code>은 1초 뒤 한 번 더</td></tr>
   <tr><td>HMD 연결</td><td>BLE PING 1초 · SHOW는 순번·ACK(200ms). ACK가 없으면 BLE를 다시 연결하고, 붙으면 지금 화면을 다시 보낸다. HMD는 3초 무소식이면 스스로 수동 판정 화면(H-09). 교대 마감 때는 대기 화면을 보낸 뒤 끊어 장애로 보지 않게 한다</td></tr>
@@ -338,6 +338,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <p>폰(<code>hmd/ShowWire.kt</code> · <code>HmdHello.kt</code> · <code>HmdProtocol.kt</code>)과 HMD(<code>protocol/Wire.kt</code>)는 따로 빌드되므로 이 표가 기준이다.
 규격 번호는 HMD <code>Wire.PROTOCOL</code> = 폰 <code>HmdProtocol.VERSION</code>. 쪽지 종류·필드 이름·뜻을 바꾸면 양쪽을 함께 올린다(있으면 쓰고 없어도 되는 필드 추가는 올리지 않는다).
 폰은 BLE가 붙을 때마다 HELLO <code>proto</code>를 비교해 다르면(번호가 없는 옛 HMD 앱 = 1) 알림 창·M-01·M-07 "쪽지 규격"·통신 로그로 알린다(검사는 막지 않는다).
+M-01·M-07 "앱 버전" 줄에 폰 앱과 HMD 앱(HELLO <code>app</code>) 버전을 함께 보인다 — "폰 0.3.0(4) · HMD 0.5.1(7)" (2026-12-08). M-07은 검사 전에도 모든 항목을 보이고 값은 "검사 시작 후 표시"다.
 견본 쪽지는 두 앱의 <code>ProtocolSamplesTest</code>에 같은 글자로 있다 — 보내는 쪽은 "만든 쪽지 = 견본", 받는 쪽은 "견본 해석"을 시험한다.</p>
 <table class="col-table">
   <tr><th style="width:9%">방향</th><th style="width:10%">쪽지</th><th style="width:44%">형식 (견본)</th><th>보내는 방법 · 뜻</th></tr>
