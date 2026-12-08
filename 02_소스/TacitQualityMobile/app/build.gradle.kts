@@ -23,8 +23,8 @@ android {
         applicationId = "kr.co.snail.tacitq.mobile"
         minSdk = 30
         targetSdk = 34
-        versionCode = 2             // 2026-12-02 쪽지 규격 2 (hmd/HmdProtocol.kt) · 영상 전송 선택
-        versionName = "0.2.0"
+        versionCode = 3             // 2026-12-08 안내 쪽지(HINT) 최신 1개 · 단조 시계 · 2026-12-02 2 쪽지 규격 2 (hmd/HmdProtocol.kt) · 영상 전송 선택
+        versionName = "0.2.1"
         ndk { abiFilters += "arm64-v8a" }
 
         // 프로파일 기본값 — 서버에서 내려받기 전 폴백으로 쓴다 (TB_PART_PROFILE)
