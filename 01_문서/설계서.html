@@ -220,7 +220,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><th style="width:16%">구간</th><th style="width:22%">방식</th><th>내용</th></tr>
   <tr><td>HMD → 폰 영상</td><td>MJPEG over HTTP <code>http://&lt;HMD-IP&gt;:8080</code></td><td>4:3 1440×1080(목표, 카메라가 고름) · JPEG 품질 80 · 초당 10장 (2026-12-03 — 이전 1440×1080 · 8장(2026-12-02), 960×720 · 10장(2026-11-16), 1440×1080 · 10장(2026-11-10), 그 전 1920×1440 · 95→90 · 12장, 같은 Wi-Fi에서 폰 → 서버 패킷 손실 27%라 영상량을 줄임). HMD IP는 BLE HELLO로 폰이 자동으로 받는다. 끊기면 폰이 5초마다 다시 붙는다</td></tr>
   <tr><td>폰 → HMD 화면</td><td>BLE GATT (HMD = 서버, 폰 = 클라이언트)</td><td>SERVICE <code>9e7a1000-…</code>, DOWN <code>9e7a1001-…</code>(폰 → HMD 쓰기), UP <code>9e7a1002-…</code>(ACK notify · HELLO read).
-      쪽지: <code>SHOW</code>(화면, 순번·ACK) · <code>PING</code>(1초) · <code>HINT</code>(진행 안내) · <code>LIVE</code>(실시간 결함, 응답 없는 쓰기·최신 1개만) · <code>RESULT</code>(직전 검사 결과)</td></tr>
+      쪽지: <code>SHOW</code>(화면, 순번·ACK) · <code>PING</code>(1초) · <code>HINT</code>(진행 안내, 최신 1개만) · <code>LIVE</code>(실시간 결함, 응답 없는 쓰기·최신 1개만) · <code>RESULT</code>(직전 검사 결과)</td></tr>
   <tr><td>폰 → 서버 영상</td><td>WebRTC (<code>POST /offer</code>, ICE 서버 없음)</td><td>HMD JPEG를 받는 대로 I420으로 넣는다(쉬는 간격 없음, 상한 = HMD 초당 10장). VP8 4~12Mbps, <code>maintain-resolution</code>. 연결 때 <code>station_id</code>(ST-02)·<code>feedback_mode</code>(manual·auto)</td></tr>
   <tr><td>서버 → 폰 결과</td><td>WebRTC 데이터 채널 (JSON)</td><td><code>searching</code>(바뀔 때만) · <code>inspect</code>(제품 프레임마다) · <code>product_end</code>(제품마다 한 번). 3장</td></tr>
   <tr><td>폰 ↔ 서버 조회</td><td>HTTP <code>:8080</code> (게이트웨이가 API로 프록시)</td><td>결함 오버레이 · 제품 이력·상세·프레임 사진 · 피드백 <code>PUT</code> · 디스크 사용량</td></tr>
@@ -298,7 +298,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:16%">서버 메시지</th><th style="width:40%">HMD (BLE 쪽지)</th><th>폰 (M-07)</th></tr>
   <tr><td><code>searching</code> · 연결됨</td><td><code>HINT</code> "제품을 비춰 주세요". 결함 표시 중이면 <code>LIVE</code> 지우기</td><td>같은 글자(HMD 화면 따라 그리기)</td></tr>
-  <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "&lt;면&gt; 검사 중" (바뀔 때만)</td><td>같은 글자</td></tr>
+  <tr><td><code>inspect</code> OK</td><td><code>HINT</code> "&lt;면&gt; 검사 중" (바뀔 때 · 판정이 오는 동안 0.4초마다 다시 — HMD "삐빅")</td><td>같은 글자</td></tr>
   <tr><td><code>inspect</code> NG·REVIEW</td><td><code>LIVE</code> <code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[x1,y1,x2,y2]]}</code> — 상자는 영상 기준 0~1000, 겹친 상자 합침, 480B 이내. 최신 1개만 응답 없는 쓰기. ✕ 불합격(빨강)·? 애매(노랑) + 결함 원(지름 40dp 이상), 마지막 결함 뒤 0.5초 유지. M-01 "결함 원 끄기"면 글자만</td><td>같은 글자·원 · <code>result_id</code>가 오면 "최근 결함 프레임" 확대 작은 창</td></tr>
   <tr><td><code>product_end</code></td><td><code>RESULT</code> <code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code> → 조준 화면 오른쪽 위 <strong>직전 검사 결과 칸</strong> "상면 ✕ 칩찍힘"·"상면 ✓ 정상", 다음 결과까지(BLE가 끊기면 HMD가 지운다). 가운데 큰 글자는 LIVE &gt; HINT (면 칩 줄 <code>FACES</code>는 2026-11-23 면 검사로 바뀌며 없앴다)</td><td>결과 카드(판정 · 결함 종류 · 프레임/결함 장수 · 면 · 사진 — 불합격이면 결함 프레임 사진 전부(<code>defect_seqs</code>, 최대 8장)를 가로로, 합격이면 대표 프레임). 수동 모드면 <strong>맞음·틀림·확인필요</strong>. 불합격이면 진동 3회</td></tr>
 </table>
@@ -344,7 +344,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>폰 → HMD</td><td><code>SHOW</code></td><td><code>{"cmd":"SHOW","screen":"H-01","seq":7,"ttl_ms":0,"vibrate":0,"fields":{"part_no":"ST-02"}}</code></td><td>DOWN 응답 있는 쓰기 · 순번(seq) · HMD ACK 200ms, 없으면 한 번 다시. 화면: H-01 조준(<code>part_no</code>=스테이션)·대기(<code>state</code>=IDLE), H-02·H-03(지금 보내지 않음). 480B 이내</td></tr>
   <tr><td>폰 → HMD</td><td><code>SHOW</code> OVERLAY</td><td><code>{"cmd":"SHOW","screen":"OVERLAY","seq":8,…,"fields":{"type":"NET","text":"서버 지연 · 검사 계속","on":"true"}}</code></td><td>예외 띠 켜기·끄기(<code>on</code>). 화면은 그대로</td></tr>
   <tr><td>폰 → HMD</td><td><code>PING</code></td><td><code>{"cmd":"PING","seq":3}</code></td><td>1초마다. HMD는 3초 못 받으면 H-09(수동 판정)</td></tr>
-  <tr><td>폰 → HMD</td><td><code>HINT</code></td><td><code>{"cmd":"HINT","text":"상면 검사 중","tone":"INFO"}</code></td><td>조준 화면 가운데 안내. tone: OK(초록)·WARN·IDLE(회색)·INFO(흰색). 순번·ACK 없음</td></tr>
+  <tr><td>폰 → HMD</td><td><code>HINT</code></td><td><code>{"cmd":"HINT","text":"상면 검사 중","tone":"INFO"}</code></td><td>조준 화면 가운데 안내. tone: OK(초록)·WARN·IDLE(회색)·INFO(흰색). 순번·ACK 없음 · 최신 1개(앞 쓰기가 안 끝났으면 덮어씀 — 밀리거나 순서가 바뀌지 않게, 2026-12-08)</td></tr>
   <tr><td>폰 → HMD</td><td><code>LIVE</code></td><td><code>{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[450,450,550,550]]}</code> · 지우기 <code>{"cmd":"LIVE","d":null}</code></td><td>실시간 결함. d: NG·REVIEW, b: 영상 기준 0~1000 상자(없으면 원 없음). 응답 없는 쓰기 · 최신 1개. HMD는 0.5초 유지</td></tr>
   <tr><td>폰 → HMD</td><td><code>RESULT</code></td><td><code>{"cmd":"RESULT","d":"FAIL","l":"칩찍힘","f":"상면"}</code></td><td>직전 검사 결과 칸. d: PASS·FAIL(그 밖은 불합격으로 그림), l: 결함 종류, f: 면. 다음 결과까지 유지</td></tr>
   <tr><td>HMD → 폰</td><td><code>ACK</code></td><td><code>{"type":"ACK","seq":7,"rendered_at":1700000000000}</code></td><td>UP notify. SHOW를 그린(또는 대기 서비스가 받아 둔) 뒤</td></tr>
