@@ -1,4 +1,4 @@
-<!-- 2612 PPT 화면 재현 (2026-12-04 코드 기준 — 면 검사 · 직전 검사 칸 · 불합격 사진 줄 · 이력 요약) (코드 기준, 실기기 캡처 아님). 글꼴: npm @fontsource/noto-sans-kr · noto-sans-mono 5.0.19 를 ../fonts/package 에 풀면 같은 모양 (없으면 시스템 글꼴).
+<!-- 2612 PPT 화면 재현 (2026-12-08 코드 기준 — 면 검사 · 직전 검사 칸 · 불합격 사진 줄 · 통계 탭) (코드 기준, 실기기 캡처 아님). 글꼴: npm @fontsource/noto-sans-kr · noto-sans-mono 5.0.19 를 ../fonts/package 에 풀면 같은 모양 (없으면 시스템 글꼴).
      캡처: Playwright 로 #hmd_* (배율 2) · #m0* · #commlog (배율 3) 요소를 찍어 img/2612_<id>.png 로 저장      카메라 영상 자리: part.jpg (현장 부품 사진, 1920×1080) 를 4:3 으로 잘라 씀 -->
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
@@ -126,24 +126,24 @@ body{background:#888;font-family:NL,NK,sans-serif;padding:20px;display:flex;flex
       <div style="margin-top:8px;width:60%;aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:#000"><svg data-cam="2" style="width:100%;height:100%"></svg></div>
     </div>
   </div>
-  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div class="on"><div class="i">◉</div><div class="n">영상</div></div><div><div class="i">≣</div><div class="n">이력</div></div></div>
+  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div class="on"><div class="i">◉</div><div class="n">영상</div></div><div><div class="i">≣</div><div class="n">이력</div></div><div><div class="i">▤</div><div class="n">통계</div></div></div>
 </div>
 
-<!-- P2: M-05 이력 — 기간 · 스테이션 · 요약(GET /summary) · 제품 ID 열기 · 불합격 행 결함 사진 줄 -->
-<div class="phone" id="m05_list">
-  <div class="bar" style="background:var(--teal)"><span class="t">검사 이력 조회</span><span class="p">B군</span><span class="log" style="color:var(--teal)">로그</span></div>
+<!-- P2: M-08 통계 — 조건(이력과 같이 씀) · 요약 칸 4개 · 면별 불합격률 · 결함 종류(많은 순) · 추이(아래로 넘기면) -->
+<div class="phone" id="m08">
+  <div class="bar" style="background:var(--teal)"><span class="t">검사 통계</span><span class="p">B군</span><span class="log" style="color:var(--teal)">로그</span></div>
   <div class="body" style="padding-top:6px">
-    <div class="chips"><span class="on">● 오늘</span><span>○ 어제</span><span>○ 7일</span><span>○ 30일</span><span>○ 전체</span></div>
+    <div class="chips"><span>○ 오늘</span><span>○ 어제</span><span class="on">● 7일</span><span>○ 30일</span><span>○ 전체</span><span>○ 날짜 지정</span></div>
     <div class="chips"><span class="on">● 이 스테이션 (ST-02)</span><span>○ 전체 스테이션</span></div>
-    <div style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:4px 0">
-      <div style="font-size:13px;font-weight:700;color:var(--red)">412건 · 합격 398 · 불합격 14 (3.4%) · 판정 없음 6</div>
-      <div style="font-size:11.5px;color:var(--slate)">미입력 9 · 확인필요 2 · 틀림 1 · 맞음 400</div></div>
-    <div style="display:flex;align-items:center"><div class="tf" style="flex:1;margin:10px 0 4px;color:var(--muted);font-size:14px"><span class="lb">제품 ID로 열기</span></div><span style="color:var(--purple);font-weight:700;font-size:14px;padding:12px">열기</span></div>
-    <div style="display:flex;align-items:center"><div class="chips" style="flex:1"><span class="on">● 전체</span><span>○ 미입력</span><span>○ 확인필요</span><span>○ 불합격</span></div><span style="color:var(--purple);font-weight:700;font-size:13px;padding:4px">새로 고침</span></div>
-    <div class="sec" style="padding-top:6px">검사 기록 (최신 순 · 오늘 · ST-02)</div>
-    <div id="histlist"></div>
+    <div class="chips"><span class="on">● 전체 면</span><span>○ 상면</span><span>○ 하면비닐</span><span>○ 엣지</span></div>
+    <div style="display:flex;align-items:flex-end"><div class="sec" style="flex:1">검사 통계 (면 검사 기준 · 7일 · ST-02)</div><span style="color:var(--purple);font-weight:700;font-size:13px;padding-bottom:4px">↻ 다시 조회</span></div>
+    <div id="tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px"></div>
+    <div class="sec">면별</div>
+    <div class="card" id="faces" style="padding:6px 12px"></div>
+    <div class="sec">결함 종류 (불합격 89건)</div>
+    <div class="card" id="defects" style="padding:6px 12px"></div>
   </div>
-  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div><div class="i">◉</div><div class="n">영상</div></div><div class="on"><div class="i">≣</div><div class="n">이력</div></div></div>
+  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div><div class="i">◉</div><div class="n">영상</div></div><div><div class="i">≣</div><div class="n">이력</div></div><div class="on"><div class="i">▤</div><div class="n">통계</div></div></div>
 </div>
 
 <script>
@@ -173,18 +173,24 @@ document.querySelectorAll('circle[data-mark]').forEach(c=>{const [x,y]=camXY(1,.
   src.style.transform=`scale(${k})`; src.style.transformOrigin='0 0'; src.style.position='absolute';
   m.appendChild(src);
 })();
-/* M-05 목록 — [시각, 면, 제품, 설명, 피드백, 피드백색, 배지, 배지색, 결함 사진 수] */
-const H=[
- ['12-17 10:41:02','상면','p0412','칩찍힘, 프레임 8장 · 결함 3장','미입력','amber','불합격 (NG)','red',3],
- ['12-17 10:40:58','엣지','p0411','프레임 8장 · 결함 0장','맞음','green','합격','green',0],
- ['12-17 10:40:55','상면','p0410','프레임 8장 · 결함 1장','맞음','green','합격','green',0],
- ['12-17 10:40:31','하면비닐','p0409','비닐찍힘, 프레임 8장 · 결함 2장','미입력','amber','불합격 (NG)','red',2],
-];
-document.getElementById('histlist').innerHTML=H.map(h=>`<div class="hist" style="flex-direction:column;align-items:stretch"><div style="display:flex;align-items:center"><div class="c">
-  <div class="a">${h[0]}  ${h[1]}  c311ab4b00e5-${h[2]}</div><div class="b">${h[3]}</div>
-  <div class="f" style="color:var(--${h[5]})">피드백 ${h[4]}</div></div>
-  <span class="badge" style="color:var(--${h[7]});background:var(--${h[7]}L)">${h[6]}</span></div>
-  ${h[8]?`<div class="strip" style="margin-top:6px">${[1,2,3].slice(0,h[8]).map(i=>`<svg data-thumb2="${i}" style="width:96px;height:72px"></svg>`).join('')}</div>`:''}</div>`).join('');
-document.querySelectorAll('svg[data-thumb2]').forEach(s=>cam(s,[0,1,4,5][+s.dataset.thumb2],true));
+/* M-08 값(예시) — 요약 칸 · 면별 · 결함 종류. 합계가 맞게: 검사 2860 = 1210 + 905 + 745, 불합격 89 = 41 + 30 + 18 = 31 + 22 + 17 + 11 + 8 */
+const pct=(n,of)=>(n*100/of).toFixed(1)+'%';
+document.getElementById('tiles').innerHTML=[
+ ['검사','2,860건','합격 2,771 · 불합격 89'],['불합격률','3.1%','불합격 89건'],
+ ['애매 판정','37건','AI 판정 REVIEW · 1.3%'],['판정 없음','41건','끊긴 검사 (위 건수에 없음)']]
+ .map(t=>`<div style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+   <div style="font-size:12px;color:var(--muted)">${t[0]}</div><div style="font-size:22px;font-weight:600">${t[1]}</div>
+   <div style="font-size:11px;color:var(--slate)">${t[2]}</div></div>`).join('');
+document.getElementById('faces').innerHTML=[['상면',1210,41],['하면비닐',905,30],['엣지',745,18]]
+ .map(f=>`<div style="padding:5px 0"><div style="display:flex;font-size:13px"><b style="flex:1">${f[0]}</b><span>${f[1].toLocaleString()}건</span></div>
+   <div style="display:flex;align-items:center;padding-top:4px"><div style="flex:1;height:8px;border-radius:4px;background:var(--redL);overflow:hidden">
+   <div style="width:${f[2]*100/f[1]}%;height:100%;border-radius:4px;background:var(--red)"></div></div>
+   <span style="font-size:11.5px;color:var(--slate);padding-left:10px">불합격 ${f[2]} · ${pct(f[2],f[1])}</span></div></div>`).join('');
+const D=[['칩찍힘',31,'상면 20 · 엣지 11'],['비닐찍힘',22,'하면비닐 22'],['스크래치',17,'상면 12 · 엣지 5'],['이물찍힘',11,'하면비닐 6 · 상면 5'],['크랙',8,'상면 4 · 엣지 2 · 하면비닐 2']];
+document.getElementById('defects').innerHTML=D.map(d=>`<div style="padding:5px 0"><div style="display:flex;align-items:center">
+   <b style="width:84px;font-size:13px">${d[0]}</b><div style="flex:1;display:flex;align-items:center">
+   <div style="width:${d[1]/31*82}%;height:14px;border-radius:0 4px 4px 0;background:var(--purple)"></div><span style="font-size:12px;padding-left:6px">${d[1]}</span></div>
+   <span style="color:var(--muted);font-size:15px;padding-left:4px">›</span></div>
+   <div style="font-size:11px;color:var(--slate);padding:2px 0 0 84px">불합격의 ${pct(d[1],89)}  ·  ${d[2]}</div></div>`).join('');
 </script>
 </body></html>

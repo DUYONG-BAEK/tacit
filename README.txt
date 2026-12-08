@@ -37,7 +37,7 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
  - 작업일지.html: 단계별 작업과 시험 결과 (마지막 항목: 2026-12-08 통계 탭 · 이력 면 · 결함 종류 조건)
  - TacitQ_*.pptx: 10월 현황 자료 (11-03 규격 변경 전 내용)
  - 2611_TacitQ_*.pptx: 위 세 자료의 2026-11-11 기준 갱신판 (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2611_*_만들기.py)
- - 2612_월례회의_스네일_품질검사지원앱.pptx: 12월 월례회의(2026-12-17) 스네일 발표 5장, 2026-12-04 코드 기준
+ - 2612_월례회의_스네일_품질검사지원앱.pptx: 12월 월례회의(2026-12-17) 스네일 발표 5장, 2026-12-08 코드 기준
    (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2612_월례회의_만들기.py, 화면 재현: img_src/2612_화면재현.html)
    두 html 은 02_소스/TacitQualityMobile/doc 의 build.py 로 만든 사본입니다 (sections/*.html 을 고친 뒤 build)
 
