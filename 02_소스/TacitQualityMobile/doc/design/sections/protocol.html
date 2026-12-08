@@ -47,7 +47,7 @@ X-Captured-At: 1727851234567 ← HMD 시계 epoch ms (참고용)</pre>
  "frame_ref":"S-20261002-0930-A/1498.jpg","bbox":[0.31,0.22,0.07,0.06],
  "frame_seq_start":1440,"frame_seq_end":1532}</pre>
     <code>seq</code> = 엣지 판정 순번(세션 내 단조 증가 → 상태기계 R06 근거). <code>verdict</code> = PASS|FAIL|REVIEW. <code>bbox</code> 정규화 [x,y,w,h]</td></tr>
-  <tr><td><code>PATTERN</code></td><td>연속 불량</td><td><code>{"type":"PATTERN","level":"WARN","defect_type":"DENT","hit":5,"window":20}</code> → <code>Event.PatternAlert</code>(R13)</td></tr>
+  <tr><td><code>PATTERN</code></td><td>연속 불량</td><td><code>{"type":"PATTERN","level":"WARN","defect_type":"DENT","hit":5,"window":20}</code> → <code>Event.PatternAlert</code>(R13) — 2026-12-04 삭제(반장 알림), 읽기만 하고 무시</td></tr>
   <tr><td><code>TRAY</code></td><td>시험용</td><td><code>{"type":"TRAY","part_id":"A_0001","kind":"NG"}</code> → <code>Event.TrayDetected</code>(R08). 모의 엣지 [확인] 버튼 = 트레이 센서 대역 (2026-10-05 추가)</td></tr>
 </table>
 

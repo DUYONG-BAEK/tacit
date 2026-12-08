@@ -1,7 +1,6 @@
 package kr.co.snail.tacitq.mobile.core
 
 import kr.co.snail.tacitq.mobile.model.Verdict
-import kr.co.snail.tacitq.mobile.model.WorkerAct
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -38,55 +37,49 @@ class StateMachineTest {
     /** R07 — 같은 건이 두 번 와도 한 번만 처리한다 (멱등). */
     @Test fun `중복 판정은 한 번만 처리된다`() {
         val m = machine()
-        val (_, fx1) = m.reduce(judge(10, "A_0003", Verdict.FAIL))
-        val (_, fx2) = m.reduce(judge(11, "A_0003", Verdict.FAIL))  // 같은 부품 재전송
-        assertTrue(fx1.isNotEmpty())
+        val (s1, _) = m.reduce(judge(10, "A_0003", Verdict.FAIL))
+        val (s2, fx2) = m.reduce(judge(11, "A_0003", Verdict.FAIL))  // 같은 부품 재전송
+        assertEquals(1, s1.doneCount)
+        assertEquals("두 번째는 세지 않는다", 1, s2.doneCount)
         assertTrue("두 번째는 무시되어야 한다", fx2.isEmpty())
     }
 
     /** 판정은 AI 결과 그대로 — 늦게 와도, 일치율이 낮아도 폰이 바꾸지 않는다. */
-    @Test fun `AI 결과를 그대로 기록한다`() {
+    @Test fun `AI 결과를 그대로 따른다`() {
         val m = machine()
         val (s1, _) = m.reduce(judge(20, "A_0004", Verdict.PASS, agree = 0.50, delay = 2_600))
         assertEquals(Verdict.PASS, s1.parts["A_0004"]!!.verdict)
         val (s2, fx2) = m.reduce(judge(21, "A_0005", Verdict.FAIL))
         assertEquals(Verdict.FAIL, s2.parts["A_0005"]!!.verdict)
-        assertEquals(Verdict.FAIL.code, fx2.filterIsInstance<Effect.Persist>().single().record.aiVerdict)
+        assertTrue(fx2.isEmpty())
     }
 
-    /** 2026-11-03 — 제품 구간 1건은 기록만. 판정 화면(H-02·H-03)·진동·확인 타이머는 없다(진동은 AiFlow 가 구간 중에). */
-    @Test fun `구간 1건은 기록만 남기고 화면 진동 타이머가 없다`() {
+    /**
+     * 2026-11-03 — 제품 구간 1건은 건수만 센다. 판정 화면(H-02·H-03)·진동·확인 타이머는 없다(진동은 AiFlow 가 구간 중에).
+     * 2026-12-04 — 폰 기록(Persist)도 없다. 기록은 서버가 남긴다.
+     */
+    @Test fun `구간 1건은 건수만 세고 화면 진동 타이머 기록이 없다`() {
         val m = machine()
         val (s, fx) = m.reduce(judge(1, "ST-02-1000", Verdict.FAIL, aiDecision = "NG"))
-        val r = fx.single() as Effect.Persist
-        assertEquals(WorkerAct.NONE.code, r.record.workerAction)
-        assertEquals("NG", r.record.aiDecision)
+        assertTrue(fx.isEmpty())
         assertEquals(PartPhase.CONFIRMED, s.parts["ST-02-1000"]!!.phase)
         assertEquals(1, s.doneCount)
     }
 
-    /** 애매한 판정(REVIEW·알 수 없는 값)은 안전측 불합격 — 원판정 REVIEW 는 따로 남는다. */
-    @Test fun `애매한 판정은 불합격이고 원판정 REVIEW로 기록된다`() {
+    /** 애매한 판정(REVIEW·알 수 없는 값)은 안전측 불합격. */
+    @Test fun `애매한 판정은 불합격`() {
         val m = machine()
-        val (s, fx) = m.reduce(judge(30, "A_0006", Verdict.REVIEW, aiDecision = "REVIEW"))
+        val (s, _) = m.reduce(judge(30, "A_0006", Verdict.REVIEW, aiDecision = "REVIEW"))
         assertEquals(Verdict.FAIL, s.parts["A_0006"]!!.verdict)
-        val r = fx.filterIsInstance<Effect.Persist>().single().record
-        assertEquals(Verdict.FAIL.code, r.aiVerdict)
-        assertEquals("REVIEW", r.aiDecision)
     }
 
-    /** 연속 불량은 HMD 화면·진동 없이 반장 알림만. */
-    @Test fun `연속 불량은 화면을 바꾸지 않는다`() {
-        val (_, fx) = machine().reduce(Event.PatternAlert("WARN", "DENT", 5, 20))
-        assertTrue(fx.none { it is Effect.ShowScreen || it is Effect.Vibrate })
-        assertTrue(fx.any { it is Effect.NotifyLead })
-    }
-
-    /** R19 — HMD 배터리 부족이면 반장 알림 기록. 충전 중이면 알리지 않는다. */
-    @Test fun `HMD 배터리 부족은 충전 중이 아니면 알린다`() {
+    /** R17·R18 — AI 서버가 끊기면 예외 띠와 DEGRADED, 다시 붙으면 띠를 내리고 RUNNING 으로 돌아온다. */
+    @Test fun `AI 서버 끊김과 복구`() {
         val m = machine()
-        assertTrue(m.reduce(Event.HmdHeartbeat(14)).second.any { it is Effect.NotifyLead })
-        assertTrue(m.reduce(Event.HmdHeartbeat(14, charging = true)).second.isEmpty())
-        assertTrue(m.reduce(Event.HmdHeartbeat(15)).second.isEmpty())
+        val (s1, fx1) = m.reduce(Event.EdgeUnreachable("끊김"))
+        assertEquals(Mode.DEGRADED, s1.mode)
+        assertEquals("OVERLAY", fx1.filterIsInstance<Effect.ShowScreen>().single().command.screen)
+        val (s2, _) = m.reduce(Event.EdgeRecovered)
+        assertEquals(Mode.RUNNING, s2.mode)
     }
 }

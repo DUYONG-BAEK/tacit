@@ -14,10 +14,10 @@ import kr.co.snail.tacitq.mobile.model.Verdict
  */
 
 /** 앱 전체 상태 — 구조설계서 §2 상위 층 */
-enum class Mode { INIT, READY, RUNNING, DEGRADED, OFFLINE, LINE_STOPPED, CLOSED }
+enum class Mode { INIT, READY, RUNNING, DEGRADED, CLOSED }
 
 /** 검사 건별 상태 — 구조설계서 §2 하위 층 */
-enum class PartPhase { CAPTURING, PENDING, JUDGED, CONFIRMED, OBJECTED, TIMEOUT, RECOVERED }
+enum class PartPhase { CAPTURING, PENDING, JUDGED, CONFIRMED, TIMEOUT }
 
 /** 검사 1건(부품 1개)의 상태 */
 data class Part(
@@ -41,9 +41,7 @@ data class Profile(
     val framesTarget: Int = 4,
     val agreeReview: Double = 0.75,       // 이 값 미만이면 REVIEW (R04)
     val sampleRatePct: Double = 3.0,      // 랜덤 표본 비율 (R02)
-    val lateMs: Long = 1_500,             // 결과 지연 경계 → 회수 (R05)
     val confirmWaitMs: Long = 10_000,     // 확인 대기 (R12)
-    val commitGraceMs: Long = 1_000,      // 제스처 확정 유예 (R09)
     // ── AI 서버(2026-11-06) — 제품 구간·결함 확정은 서버 stream.py 가 정한다(SEGMENT_END_S·CONFIRM_*) ──
     val markHoldMs: Long = 500,           // 결함 표시 유지 — HMD LiveHold 와 같은 값
     val liveMarks: Boolean = true,        // HMD 에 결함 원(상자)을 보낸다 — 끄면 판정 글자만
@@ -58,7 +56,6 @@ data class AppState(
     val lastSeq: Long = 0,                // R06 — 처리한 마지막 판정 순번
     val handled: Set<String> = emptySet(),// R07 — 이미 처리한 건 (멱등)
     val doneCount: Int = 0,
-    val openWindowId: String? = null,     // 지금 열어둔 제스처 창
 )
 
 /** HMD HELLO 메시지가 싣고 오는 단말 정보 */

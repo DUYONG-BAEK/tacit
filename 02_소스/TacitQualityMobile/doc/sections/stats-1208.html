@@ -1,0 +1,48 @@
+<div class="section-head">
+  <h3>통계 탭 · 이력 면 · 결함 종류 조건</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>이력이 쌓이면서 기간별로 얼마나 검사했고 어떤 결함이 많은지 한눈에 보려는 요청. 모바일 앱 <strong>0.4.0(6)</strong>,
+판정 서버(<code>server/api</code>)와 게이트웨이(<code>server/gateway</code>, 프록시 경로 추가) 다시 배포. HMD 앱은 그대로(0.5.1(7)).
+통계 단위는 <strong>면 검사 1건</strong>(상면 · 하면비닐 · 엣지) — 작업자별 · 제품 단위는 넣지 않았다(서버 기록에 작업자가 없고, 한 건 = 면 검사 1건이라 제품 묶음이 없다).</p>
+
+<h4>1. 서버 — 통계 · 면·결함 이름 · 조건</h4>
+<table class="col-table">
+  <tr><th style="width:22%">API</th><th>내용</th></tr>
+  <tr><td><code>GET /stats</code> (§4.10)</td><td>범위는 <code>/summary</code>와 같다(스테이션 · 날짜 · 시각 · 면). <code>summary</code>(요약 + 애매 판정 수 <code>review</code>) · <code>faces</code>(면별 건수 · 합격 · 불합격) · <code>defects</code>(불합격 검사의 결함 종류별 건수와 면별 나눔, 많은 순) · <code>series</code>(추이 — <code>bucket</code> 2시간 <code>hour2</code> · 하루 <code>day</code> · 한 달 <code>month</code>, 서버 시간대 KST) · <code>stations</code>(스테이션별). 판정이 있는 검사만 센다</td></tr>
+  <tr><td><code>GET /classes</code> (§4.11)</td><td>지금 올라간 모델의 이름 — <code>faces</code>(PD: 엣지 · 상면 · 하면비닐), <code>defects</code>(QI 18종: 칩찍힘 · 라벨불량 · … · 크랙). <code>server/models/*.json</code>의 <code>classNames</code>와 같다. 앱이 조건 목록을 여기서 받으므로 모델을 바꾸면 앱 목록도 따라 바뀐다</td></tr>
+  <tr><td><code>GET /products</code> · <code>/summary</code></td><td><code>face</code>(면) 조건, <code>/products</code>에는 <code>defect_label</code>(결함 종류 — 불합격 검사에만 있으므로 고르면 불합격만)도. 요약에 <code>review</code></td></tr>
+</table>
+<p>결함 종류는 검사마다 하나(그 검사에서 가장 나쁜 결함)로 센다 — 서버 기록이 그렇게 남는다.</p>
+
+<h4>2. 앱 — 통계 탭(M-08)</h4>
+<p>하단 탭에 <strong>통계</strong>를 더했다(검사 · 영상 · 이력 · 통계). 조건은 이력 탭과 <strong>같이 쓴다</strong> — 기간(오늘 · 어제 · 7일 · 30일 · 전체 · 날짜 지정) · 2시간 단위 시각 · 스테이션 · 면. 한쪽에서 바꾸면 다른 쪽도 같은 조건이다.</p>
+<table class="col-table">
+  <tr><th style="width:18%">묶음</th><th>보이는 것</th></tr>
+  <tr><td>요약</td><td>숫자 칸 4개 — 검사(합격 · 불합격) · 불합격률 · 애매 판정(AI 판정 REVIEW) · 판정 없음(끊긴 검사, 위 건수에 없음)</td></tr>
+  <tr><td>면별</td><td>상면 · 하면비닐 · 엣지 순 — 건수와 불합격률 막대(빈 칸은 옅은 빨강 바탕). 면이 없는 옛 기록은 "면 없음"</td></tr>
+  <tr><td>결함 종류</td><td>많은 순 가로 막대(한 색) · 끝에 건수 · 아래에 불합격 중 비율과 면별 나눔. <strong>누르면 그 결함 종류로 이력 탭을 연다</strong></td></tr>
+  <tr><td>추이</td><td>하루(시각 안 고름)는 2시간 12칸, 7일 · 30일은 하루씩, 전체는 한 달씩 — 칸마다 합격(회색) 위에 불합격(빨강)을 쌓는다. 검사가 없는 칸은 0으로 채운다. 막대를 누르면 그 칸의 값, "표로 보기"로 칸별 표. 하루 안의 2시간 하나를 골랐으면 칸이 하나라 뺀다</td></tr>
+  <tr><td>작업자 확인</td><td>AI 판정 틀림 비율 = 맞음 · 틀림으로 확인한 것 중 틀림 · 확인 남음(미입력 · 확인필요). 자동 확인 모드 검사는 넣지 않는다</td></tr>
+  <tr><td>스테이션별</td><td>전체 스테이션을 골랐고 스테이션이 둘 이상일 때 — 건수와 불합격률</td></tr>
+</table>
+<p>제목에 "면 검사 기준"을 적어 제품 수로 읽지 않게 했다. 검사 중이면 새 검사가 끝날 때마다 다시 받는다. 서버가 옛 버전이면(404) "판정 서버 · 게이트웨이 배포 필요"를 띄운다.</p>
+
+<h4>3. 앱 — 이력(M-05) 조건</h4>
+<ul>
+  <li><strong>면</strong> — 전체 면 · 상면 · 하면비닐 · 엣지(서버 목록에 다른 면이 있으면 뒤에). 목록과 위 요약이 모두 따른다</li>
+  <li><strong>결함 종류</strong> — "결함 종류: 전체 ▾"를 누르면 펼침 목록(18종이라 칩 대신). 고르면 그 종류의 불합격 검사만. 위 요약은 따르지 않는다(기간 · 스테이션 · 면만)</li>
+  <li>목록 제목에 고른 면 · 결함 종류가 나온다 — "검사 기록 (최신 순 · 오늘 · ST-02 · 상면 · 스크래치)"</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 <code>test_stats.py</code> 5건(시험용 PostgreSQL 16, 세션 시간대 UTC) — 하루 2시간 칸(23:59 KST가 22시 칸) · 일별 추이 · 월별 · 빈 범위 · 틀린 bucket · 이력 면 · 결함 종류 조건 · 요약이 면을 따름. 기존 <code>test_summary</code> · <code>test_day_range</code> · <code>test_ws_stats</code>와 함께 14건 통과</li>
+  <li class="done">모바일 <code>AiMessagesTest</code> 12건 — 통계 · 면·결함 이름 해석, 요약 <code>review</code>(없으면 0)</li>
+  <li class="done">모바일 <code>HistoryQueryTest</code> 13건 — 면 순서(상면 · 하면비닐 · 엣지 먼저) · 추이 칸 고르기 · 빈 칸 0 채우기(2시간 12칸 · 날짜 · 달) · 비율 · 틀림 비율</li>
+  <li>Android Studio 빌드 — 화면(M-05 · M-08 · <code>HistoryScope.kt</code>)은 작성 환경에 Android SDK · Compose 라이브러리가 없어 컴파일하지 못했다(문법만 확인). 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl "localhost:8080/stats?from=2026-12-08&amp;to=2026-12-08&amp;bucket=hour2"</code> · <code>curl localhost:8080/classes</code></li>
+  <li>실기기: 통계 탭 각 묶음 · 결함 종류 누르면 이력이 그 종류로 열리는지 · 이력 면 · 결함 종류 조건 · 두 탭 조건이 같이 바뀌는지</li>
+</ul>

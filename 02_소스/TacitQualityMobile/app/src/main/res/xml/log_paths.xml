@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 통신 로그 파일만 밖으로 공유한다 (log/CommLog.kt — files/logs/comm-yyyyMMdd.log) -->
+<paths>
+    <files-path name="logs" path="logs/" />
+</paths>

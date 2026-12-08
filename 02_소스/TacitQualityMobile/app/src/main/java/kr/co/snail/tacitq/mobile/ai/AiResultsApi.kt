@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * AI 서버 HTTP — `POST /offer` · `GET /results/{id}` · `GET /results/{id}/overlay` (API §4·§5.2),
- * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /storage`
+ * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /summary` · `GET /storage`,
+ * 통계 `GET /stats` · 면·결함 이름 `GET /classes` (2026-12-08)
  * (`server/PLAN_product_feedback.md` §4).
  * 블로킹 호출이므로 IO 디스패처에서 부른다.
  *
@@ -32,14 +33,38 @@ class AiResultsApi(
         return call(Request.Builder().url(url("/products/${seg(productId)}/feedback")).put(body.toRequestBody(JSON)).build())
     }
 
-    /** 이력 목록 — 값이 null 인 조건은 빼고 보낸다. [feedback] 은 여러 값(쉼표로 합친다) */
-    fun products(station: String?, feedback: List<String>? = null, decision: String? = null, limit: Int = 50, before: String? = null): Reply {
-        val q = listOfNotNull(
+    /** 이력 목록 — 값이 null 인 조건은 빼고 보낸다. [feedback] 은 여러 값(쉼표로 합친다).
+     *  [from]·[to] 는 시작 날짜 범위(yyyy-MM-dd, 둘 다 포함), [fromHour]·[toHour] 는 그 안의 시각(2026-12-08 — from 날짜
+     *  fromHour시 ~ to 날짜 toHour시 전), [incomplete] 면 끊긴 검사(판정 없음)도.
+     *  [face]·[defectLabel] 은 면·결함 종류(2026-12-08 — 결함 종류는 불합격 검사에만 있다) */
+    fun products(station: String?, feedback: List<String>? = null, decision: String? = null, limit: Int = 50, before: String? = null,
+                 from: String? = null, to: String? = null, incomplete: Boolean = false,
+                 fromHour: Int? = null, toHour: Int? = null, face: String? = null, defectLabel: String? = null): Reply =
+        get("/products?" + query(
             station?.let { "station" to it }, feedback?.takeIf { it.isNotEmpty() }?.let { "feedback" to it.joinToString(",") },
             decision?.let { "decision" to it }, "limit" to limit.toString(), before?.let { "before" to it },
-        ).joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
-        return get("/products?$q")
-    }
+            from?.let { "from" to it }, to?.let { "to" to it }, if (incomplete) "incomplete" to "1" else null,
+            fromHour?.let { "from_hour" to it.toString() }, toHour?.let { "to_hour" to it.toString() },
+            face?.let { "face" to it }, defectLabel?.let { "defect_label" to it },
+        ))
+
+    /** 기간·스테이션 요약 `GET /summary` — 범위는 [products] 와 같다(면까지) */
+    fun summary(station: String?, from: String?, to: String?, fromHour: Int? = null, toHour: Int? = null, face: String? = null): Reply =
+        get("/summary?" + scope(station, from, to, fromHour, toHour, face))
+
+    /** 통계 `GET /stats` — 범위는 [summary] 와 같고 [bucket] 은 추이 칸(hour2 · day · month) */
+    fun stats(station: String?, from: String?, to: String?, fromHour: Int?, toHour: Int?, face: String?, bucket: String): Reply =
+        get("/stats?" + scope(station, from, to, fromHour, toHour, face) + "&bucket=$bucket")
+
+    /** 면·결함 종류 이름 `GET /classes` */
+    fun classes(): Reply = get("/classes")
+
+    private fun scope(station: String?, from: String?, to: String?, fromHour: Int?, toHour: Int?, face: String?) = query(
+        station?.let { "station" to it }, from?.let { "from" to it }, to?.let { "to" to it },
+        fromHour?.let { "from_hour" to it.toString() }, toHour?.let { "to_hour" to it.toString() }, face?.let { "face" to it })
+
+    private fun query(vararg kv: Pair<String, String>?): String =
+        kv.filterNotNull().joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
 
     fun product(productId: String): Reply = get("/products/${seg(productId)}")
 
@@ -50,6 +75,9 @@ class AiResultsApi(
         image("/products/${seg(productId)}/frames/$seq.jpg" + if (overlay) "?overlay=1" else "")
 
     fun storage(): Reply = get("/storage")
+
+    /** 서버 프로그램 이름 확인용 — info.title 로 게이트웨이(:8080)·판정 서버(:8000)를 가른다([VideoTransport.server]) */
+    fun openApi(): Reply = get("/openapi.json")
 
     fun result(resultId: String): Reply = get("/results/$resultId")
 

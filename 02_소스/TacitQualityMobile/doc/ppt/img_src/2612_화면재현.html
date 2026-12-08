@@ -1,0 +1,196 @@
+<!-- 2612 PPT 화면 재현 (2026-12-08 코드 기준 — 면 검사 · 직전 검사 칸 · 불합격 사진 줄 · 통계 탭) (코드 기준, 실기기 캡처 아님). 글꼴: npm @fontsource/noto-sans-kr · noto-sans-mono 5.0.19 를 ../fonts/package 에 풀면 같은 모양 (없으면 시스템 글꼴).
+     캡처: Playwright 로 #hmd_* (배율 2) · #m0* · #commlog (배율 3) 요소를 찍어 img/2612_<id>.png 로 저장      카메라 영상 자리: part.jpg (현장 부품 사진, 1920×1080) 를 4:3 으로 잘라 씀 -->
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>TacitQ 화면 재현</title>
+<style>
+@font-face{font-family:NK;font-weight:400;src:url(../fonts/package/files/noto-sans-kr-korean-400-normal.woff2)}
+@font-face{font-family:NK;font-weight:500;src:url(../fonts/package/files/noto-sans-kr-korean-500-normal.woff2)}
+@font-face{font-family:NK;font-weight:700;src:url(../fonts/package/files/noto-sans-kr-korean-700-normal.woff2)}
+@font-face{font-family:NL;font-weight:400;src:url(../fonts/package/files/noto-sans-kr-latin-400-normal.woff2)}
+@font-face{font-family:NL;font-weight:500;src:url(../fonts/package/files/noto-sans-kr-latin-500-normal.woff2)}
+@font-face{font-family:NL;font-weight:700;src:url(../fonts/package/files/noto-sans-kr-latin-700-normal.woff2)}
+@font-face{font-family:NM;src:url(../fonts/package/files/noto-sans-mono-latin-400-normal.woff2)}
+:root{
+  /* 모바일 ui/theme/Theme.kt */
+  --ink:#1B222B;--slate:#44515E;--muted:#7C8896;--line:#DFE3EA;--bg:#F4F5F8;--surface:#FFFFFF;--card:#F7F8FB;
+  --purple:#5B4B8A;--purpleL:#EFECF7;--amber:#C4661F;--amberL:#FDF2E8;--teal:#1F7A8C;--tealL:#E9F3F5;
+  --green:#2E7D5B;--greenL:#E9F4EF;--red:#B4453C;--redL:#FBECEB;
+  /* HMD hud/Screens.kt Tone */
+  --ok:#5FB98F;--bad:#FF6B61;--warn:#F0A95C;--idle:#8FA2B5;--stop:#C9D4E0;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#888;font-family:NL,NK,sans-serif;padding:20px;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+
+/* ── HMD 853×480dp (RealWear 520, activity_main.xml) ── */
+.hmd{position:relative;width:853px;height:480px;background:#000;overflow:hidden;color:var(--stop)}
+.hmd .cam{position:absolute;left:106.5px;top:0;width:640px;height:480px}
+.hmd .marks{position:absolute;inset:0}
+.hmd .hud{position:absolute;inset:0;padding:18px 28px;display:flex;flex-direction:column;
+  text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.hmd .top{display:flex;font-size:20px;font-weight:700;line-height:1.2}
+.hmd .top .l{flex:1}
+.hmd .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.hmd .big{font-size:44px;font-weight:700;line-height:1.2}
+.hmd .lines{font-size:22px;margin-top:10px;line-height:1.45;white-space:pre}
+.hmd .keys{font-size:22px;text-align:center;white-space:pre}
+.hmd .overlay{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:rgba(240,169,92,.9);
+  color:#101620;font-size:20px;font-weight:700;padding:6px 16px;text-shadow:none;white-space:nowrap}
+
+/* ── 폰 360dp ── */
+.phone{width:360px;height:760px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden;color:var(--ink);position:relative}
+.bar{display:flex;align-items:center;padding:13px 14px;color:#fff}
+.bar .t{flex:1;font-size:15px;font-weight:700}
+.bar .p{font-size:11px;font-weight:700;opacity:.75}
+.bar .log{margin-left:10px;background:#fff;border-radius:10px;padding:4px 10px;font-size:11px;font-weight:700}
+.body{flex:1;overflow:hidden;padding:10px 14px}
+.tabs{display:flex;background:var(--surface);padding:6px 0 10px}
+.tabs div{flex:1;text-align:center;color:var(--muted)}
+.tabs .i{font-size:15px;line-height:1.3}.tabs .n{font-size:10px}
+.tabs .on{color:var(--purple)}.tabs .on .n{font-weight:700}
+.sec{font-size:11px;color:var(--muted);font-weight:700;padding:14px 0 4px}
+.fld{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:3px 0}
+.fld .k{font-size:11px;color:var(--muted);font-weight:500}
+.fld .v{font-size:14px;font-weight:500;margin-top:2px}
+.row{display:flex;gap:0}.row>.fld{flex:1}
+.row>.fld+.fld{margin-left:0}
+.badge{display:inline-block;font-size:10px;font-weight:700;border-radius:11px;padding:3px 8px;white-space:nowrap}
+.tf{position:relative;border:1px solid #79747E;border-radius:4px;height:56px;margin:8px 0 4px;padding:0 16px;display:flex;align-items:center;font-size:16px}
+.tf .lb{position:absolute;top:-9px;left:12px;background:var(--bg);padding:0 4px;font-size:12px;color:#49454F}
+.tf.dis{border-color:#CAC4D0;color:#9A979E}.tf.dis .lb{color:#B0ADB4}
+.choice{display:flex;padding-top:8px;font-size:13px}
+.choice .ti{padding-right:14px}.choice .o{padding-right:18px;color:var(--muted)}.choice .o.on{color:var(--purple)}
+.btn{border-radius:9px;padding:13px 0;text-align:center;color:#fff;font-size:14px;font-weight:700}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+.fb{display:flex;gap:8px;margin-top:6px}
+.fb div{flex:1;height:56px;border-radius:10px;border:2px solid;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;background:var(--surface)}
+.hist{display:flex;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:3px 0}
+.hist .c{flex:1}
+.hist .a{font-size:12.5px;font-weight:700}.hist .b{font-size:11px;color:var(--muted)}.hist .f{font-size:11.5px;font-weight:700}
+.mono{font-family:NM,NK,monospace}
+.cap{font-size:12px;color:var(--slate)}
+/* 직전 검사 칸 — HMD activity_main.xml resultBox (반투명 판 · 왼쪽 색 띠 8dp · "직전 검사" 16sp · 결과 36sp) */
+.hmd .rbox{position:absolute;top:12px;right:16px;display:flex;background:rgba(0,0,0,.7);text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.hmd .rbox .bar8{width:8px}
+.hmd .rbox .in{padding:6px 14px;text-align:right}
+.hmd .rbox .k{font-size:16px;color:var(--stop)}
+.hmd .rbox .v{font-size:36px;font-weight:700;line-height:1.2;white-space:nowrap}
+.strip{display:flex;gap:6px;overflow:hidden}
+.strip svg{flex:none;border-radius:6px;background:#000}
+.chips{display:flex;flex-wrap:wrap;font-size:13px;padding:2px 0}
+.chips span{padding:4px 14px 4px 0;color:var(--muted)}.chips .on{color:var(--purple)}
+</style></head>
+<body>
+
+<!-- ═════════ HMD ═════════ -->
+<!-- H1: 조준 화면 — "상면 검사 중"(HINT INFO, 0.4초마다 다시 옴 = 삐빅) + 직전 검사 칸 정상 -->
+<div class="hmd" id="hmd_inspect">
+  <svg class="cam" data-cam="2"></svg>
+  <div class="hud">
+    <div class="top"><span class="l" style="color:var(--bad)">● REC · ST-02</span><span></span></div>
+    <div class="mid"><div class="big" style="color:var(--stop)">상면 검사 중</div></div>
+    <div class="keys"></div>
+  </div>
+  <div class="rbox"><div class="bar8" style="background:var(--ok)"></div><div class="in"><div class="k">직전 검사</div><div class="v" style="color:var(--ok)">상면 ✓ 정상</div></div></div>
+</div>
+
+<!-- H2: 조준 화면 — 실시간 결함(LIVE NG) + 결함 원 + 직전 검사 칸 불합격 -->
+<div class="hmd" id="hmd_fail">
+  <svg class="cam" data-cam="1"></svg>
+  <svg class="marks" viewBox="0 0 853 480"><circle data-mark="NG" r="22" fill="none" stroke="#FF6B61" stroke-width="4"/></svg>
+  <div class="hud">
+    <div class="top"><span class="l" style="color:var(--bad)">● REC · ST-02</span><span></span></div>
+    <div class="mid"><div class="big" style="color:var(--bad)">✕ 불량 · 칩찍힘</div></div>
+    <div class="keys"></div>
+  </div>
+  <div class="rbox"><div class="bar8" style="background:var(--bad)"></div><div class="in"><div class="k">직전 검사</div><div class="v" style="color:var(--bad)">상면 ✕ 칩찍힘</div></div></div>
+</div>
+
+<!-- ═════════ 폰 ═════════ -->
+<!-- P1: M-07 영상 — HMD 따라 그리기 + 최근 검사 카드(불합격 = 결함 사진 전부) -->
+<div class="phone" id="m07">
+  <div class="bar" style="background:var(--purple)"><span class="t">영상 모니터링</span><span class="p">P1</span><span class="log" style="color:var(--purple)">로그</span></div>
+  <div class="body">
+    <div id="mirror" style="width:332px;height:186.75px;border-radius:10px;overflow:hidden;background:#000;position:relative"></div>
+    <div class="sec">최근 검사 (5/5건 · 새 것이 위)</div>
+    <div class="card">
+      <div style="display:flex;align-items:center"><span style="font-size:15px;font-weight:700;padding-right:8px">상면</span><span class="badge" style="color:var(--red);background:var(--redL)">불합격 (NG)</span>
+        <span style="font-size:12.5px;color:var(--slate);padding-left:10px">칩찍힘 · 결함 3/8장</span></div>
+      <div class="strip" style="margin-top:8px"><svg data-thumb="1" style="width:132px;height:99px"></svg><svg data-thumb="2" style="width:132px;height:99px"></svg><svg data-thumb="3" style="width:132px;height:99px"></svg></div>
+      <div style="font-size:14px;font-weight:700;padding-top:10px">AI 판정이 맞나요?</div>
+      <div class="fb"><div style="border-color:var(--green);color:var(--green)">맞음</div><div style="border-color:var(--red);color:var(--red)">틀림</div><div style="border-color:var(--amber);color:var(--amber)">확인필요</div></div>
+    </div>
+    <div class="card" style="margin-top:8px">
+      <div style="display:flex;align-items:center"><span style="font-size:15px;font-weight:700;padding-right:8px">상면</span><span class="badge" style="color:var(--green);background:var(--greenL)">합격</span>
+        <span style="font-size:12.5px;color:var(--slate);padding-left:10px">결함 0/8장</span></div>
+      <div style="margin-top:8px;width:60%;aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:#000"><svg data-cam="2" style="width:100%;height:100%"></svg></div>
+    </div>
+  </div>
+  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div class="on"><div class="i">◉</div><div class="n">영상</div></div><div><div class="i">≣</div><div class="n">이력</div></div><div><div class="i">▤</div><div class="n">통계</div></div></div>
+</div>
+
+<!-- P2: M-08 통계 — 조건(이력과 같이 씀) · 요약 칸 4개 · 면별 불합격률 · 결함 종류(많은 순) · 추이(아래로 넘기면) -->
+<div class="phone" id="m08">
+  <div class="bar" style="background:var(--teal)"><span class="t">검사 통계</span><span class="p">B군</span><span class="log" style="color:var(--teal)">로그</span></div>
+  <div class="body" style="padding-top:6px">
+    <div class="chips"><span>○ 오늘</span><span>○ 어제</span><span class="on">● 7일</span><span>○ 30일</span><span>○ 전체</span><span>○ 날짜 지정</span></div>
+    <div class="chips"><span class="on">● 이 스테이션 (ST-02)</span><span>○ 전체 스테이션</span></div>
+    <div class="chips"><span class="on">● 전체 면</span><span>○ 상면</span><span>○ 하면비닐</span><span>○ 엣지</span></div>
+    <div style="display:flex;align-items:flex-end"><div class="sec" style="flex:1">검사 통계 (면 검사 기준 · 7일 · ST-02)</div><span style="color:var(--purple);font-weight:700;font-size:13px;padding-bottom:4px">↻ 다시 조회</span></div>
+    <div id="tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px"></div>
+    <div class="sec">면별</div>
+    <div class="card" id="faces" style="padding:6px 12px"></div>
+    <div class="sec">결함 종류 (불합격 89건)</div>
+    <div class="card" id="defects" style="padding:6px 12px"></div>
+  </div>
+  <div class="tabs"><div><div class="i">▣</div><div class="n">검사</div></div><div><div class="i">◉</div><div class="n">영상</div></div><div><div class="i">≣</div><div class="n">이력</div></div><div class="on"><div class="i">▤</div><div class="n">통계</div></div></div>
+</div>
+
+<script>
+/* 카메라 영상 자리 — 현장 부품 사진(part.jpg 1920×1080)을 4:3으로 잘라 씀. n: 1~3 = 부품
+   결함 = 사진에 마커로 표시된 찍힘 (원본 424, 490) */
+const CROPS={1:[200,0,1440],2:[300,0,1440],3:[240,0,1440],4:[120,60,1280],5:[330,40,1360]};   // [x0, y0, 폭] — 높이 = 폭 × 3/4
+const DEF=[424,490];
+function camXY(n,x,y){const [x0,y0,w]=CROPS[n],k=640/w;return [(x-x0)*k,(y-y0)*k];}
+function cam(svg, n, withBox){
+  const [x0,y0,w]=CROPS[n], k=640/w;
+  svg.setAttribute('viewBox','0 0 640 480'); svg.setAttribute('preserveAspectRatio','xMidYMid slice');
+  let box='';
+  if(withBox){const [dx,dy]=camXY(n,...DEF);
+    box=`<rect x="${dx-9}" y="${dy-9}" width="18" height="18" fill="none" stroke="#ff2d2d" stroke-width="4"/>`+
+        `<rect x="${dx-9}" y="${dy-45}" width="150" height="36" fill="#ff2d2d"/><text x="${dx-3}" y="${dy-19}" font-size="26" fill="#fff" font-family="NL,NK">칩찍힘 0.6</text>`;}
+  svg.innerHTML=`<image href="part.jpg" x="${-x0*k}" y="${-y0*k}" width="${1920*k}" height="${1080*k}"/>${box}`;
+}
+document.querySelectorAll('svg[data-cam]').forEach(s=>cam(s,+s.dataset.cam, s.dataset.box));
+/* 결함 사진 줄(DefectStrip) — 서버가 결함 상자·이름을 그린 프레임(overlay=1). 프레임마다 머리가 움직여 위치가 조금씩 다르다 */
+document.querySelectorAll('svg[data-thumb]').forEach(s=>cam(s,[0,1,4,5,3,2][+s.dataset.thumb],true));
+/* 결함 원 — 결함 위치를 FIT_CENTER(좌우 106.5 띠)로 HMD 화면 좌표에 (LiveHold.circle, 최소 반지름 20dp) */
+document.querySelectorAll('circle[data-mark]').forEach(c=>{const [x,y]=camXY(1,...DEF);c.setAttribute('cx',106.5+x);c.setAttribute('cy',y);});
+/* M-07 HMD 따라 그리기 — 853×480 HMD 화면을 332px 상자로 줄임 (HmdScreen) */
+(function(){
+  const k=332/853, m=document.getElementById('mirror');
+  const src=document.getElementById('hmd_fail').cloneNode(true); src.removeAttribute('id');
+  src.style.transform=`scale(${k})`; src.style.transformOrigin='0 0'; src.style.position='absolute';
+  m.appendChild(src);
+})();
+/* M-08 값(예시) — 요약 칸 · 면별 · 결함 종류. 합계가 맞게: 검사 2860 = 1210 + 905 + 745, 불합격 89 = 41 + 30 + 18 = 31 + 22 + 17 + 11 + 8 */
+const pct=(n,of)=>(n*100/of).toFixed(1)+'%';
+document.getElementById('tiles').innerHTML=[
+ ['검사','2,860건','합격 2,771 · 불합격 89'],['불합격률','3.1%','불합격 89건'],
+ ['애매 판정','37건','AI 판정 REVIEW · 1.3%'],['판정 없음','41건','끊긴 검사 (위 건수에 없음)']]
+ .map(t=>`<div style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+   <div style="font-size:12px;color:var(--muted)">${t[0]}</div><div style="font-size:22px;font-weight:600">${t[1]}</div>
+   <div style="font-size:11px;color:var(--slate)">${t[2]}</div></div>`).join('');
+document.getElementById('faces').innerHTML=[['상면',1210,41],['하면비닐',905,30],['엣지',745,18]]
+ .map(f=>`<div style="padding:5px 0"><div style="display:flex;font-size:13px"><b style="flex:1">${f[0]}</b><span>${f[1].toLocaleString()}건</span></div>
+   <div style="display:flex;align-items:center;padding-top:4px"><div style="flex:1;height:8px;border-radius:4px;background:var(--redL);overflow:hidden">
+   <div style="width:${f[2]*100/f[1]}%;height:100%;border-radius:4px;background:var(--red)"></div></div>
+   <span style="font-size:11.5px;color:var(--slate);padding-left:10px">불합격 ${f[2]} · ${pct(f[2],f[1])}</span></div></div>`).join('');
+const D=[['칩찍힘',31,'상면 20 · 엣지 11'],['비닐찍힘',22,'하면비닐 22'],['스크래치',17,'상면 12 · 엣지 5'],['이물찍힘',11,'하면비닐 6 · 상면 5'],['크랙',8,'상면 4 · 엣지 2 · 하면비닐 2']];
+document.getElementById('defects').innerHTML=D.map(d=>`<div style="padding:5px 0"><div style="display:flex;align-items:center">
+   <b style="width:84px;font-size:13px">${d[0]}</b><div style="flex:1;display:flex;align-items:center">
+   <div style="width:${d[1]/31*82}%;height:14px;border-radius:0 4px 4px 0;background:var(--purple)"></div><span style="font-size:12px;padding-left:6px">${d[1]}</span></div>
+   <span style="color:var(--muted);font-size:15px;padding-left:4px">›</span></div>
+   <div style="font-size:11px;color:var(--slate);padding:2px 0 0 84px">불합격의 ${pct(d[1],89)}  ·  ${d[2]}</div></div>`).join('');
+</script>
+</body></html>

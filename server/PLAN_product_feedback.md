@@ -3,7 +3,7 @@
 > **2026-11-23: 제품 구간(D2)·결함 확정(D3)·면 진행(D4)을 "면 검사"로 바꿨다 — §15.** 아래 D2~D4·§2·§3의 구간·면 진행 설명은
 > 바꾸기 전 규격이다.
 
-작성: 2026-11-06. **상태: 구현 끝 (2026-11-06), 실서버·실기기 확인 전.** 서버·모바일·HMD 세 쪽을 함께 바꿨다. 구현하며 정하거나 계획과 달리 한 것은 §14. 배포는 `DEPLOY.md` §5.B.
+작성: 2026-11-06. **상태: 구현 끝 (2026-11-06), 실서버·실기기 확인 전.** 서버·모바일·HMD 세 쪽을 함께 바꿨다. 구현하며 정하거나 계획과 달리 한 것은 §14. 배포는 `DEPLOY.md` §5.1.
 
 | 문서 | 역할 |
 |---|---|
@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 
 - `results` 테이블과 결함 프레임 저장(1초에 1장, 오버레이 JPEG)은 그대로 둔다. 실시간 확대 보기와 `best_result_id`가 쓴다.
 - `frames`는 스테이션 하나당 초당 최대 10행이다 (시간당 약 36,000행). PostgreSQL에서 문제없는 양으로 본다.
-- `products` 행은 제품 시작 때 넣고(`decision` NULL), 끝날 때 채운다. 연결이 끊기면 `end_reason = 'disconnect'`로 채운다. 서버가 기록 중 멈춘(재시작 등) 행은 `ended_at`·`decision`이 NULL로 남는다 — GPU마다 API 컨테이너가 DB를 나눠 쓸 수 있어(`DEPLOY.md` §6.4) 기동 때 일괄로 닫지 않는다 (§14 I3).
+- `products` 행은 제품 시작 때 넣고(`decision` NULL), 끝날 때 채운다. 연결이 끊기면 `end_reason = 'disconnect'`로 채운다. 서버가 기록 중 멈춘(재시작 등) 행은 `ended_at`·`decision`이 NULL로 남는다 — GPU마다 API 컨테이너가 DB를 나눠 쓸 수 있어(`DEPLOY.md` §6.3) 기동 때 일괄로 닫지 않는다 (§14 I3).
 
 ---
 
@@ -313,10 +313,10 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 | `ai/AiFlow` | 제품 구간·결함 확정·`JudgeResult` 생성 로직 삭제. `inspect` → 실시간 표시, `product_end` → 결과 카드·HMD 결과, `faces` → 면 칩 |
 | `ai/AiResultsApi` | `putFeedback`, `products`, `product`, `productFrames`, `frameJpeg`, `storage` 추가 |
 | `ai/AiEdgeLink` | `/offer`에 `feedback_mode`. 비트레이트 (§7.3) |
-| 로컬 DB (Room) | 이력 화면은 더 쓰지 않는다. 이력의 원본은 서버다 (상태 기계는 `product_end`마다 지금처럼 기록을 남긴다 — §14 I5) |
+| 로컬 DB (Room) | 이력 화면은 더 쓰지 않는다. 이력의 원본은 서버다 (상태 기계는 `product_end`마다 지금처럼 기록을 남긴다 — §14 I5). **2026-12-04 삭제** — 읽는 곳도 보내는 곳도 없었다. 앱이 시작할 때 옛 `tacitq.db`를 지운다 |
 | M-01 | **모드 수동/자동** 선택 추가. HMD 결함 원 켜기/끄기는 그대로. 모드를 바꾸면 다시 연결 |
 | M-07 | 수동 모드: `product_end`를 받으면 결과 카드(판정, 결함 종류, `best_result_id` 확대 사진, 면 3개) + **맞음 / 틀림 / 확인필요** 버튼. 누르면 `PUT …/feedback`(`source: live`). 새 `product_end`가 오면 카드를 새 제품으로 바꾼다 (이전 제품은 미입력 그대로). 자동 모드: 결과 카드만 |
-| M-05 | 서버 `GET /products`로 목록. 필터(피드백, 판정, 날짜). 상세: 프레임 전체 넘겨 보기(§4.5·§4.6), 결함 확대(기존 `DefectViewer`), 현재 피드백과 **맞음 / 틀림 / 확인필요** 버튼(`source: history`), 변경 기록 |
+| M-05 | 서버 `GET /products`로 목록. 필터(피드백, 판정, 날짜 — 2026-12-04 기간·스테이션·판정 없는 검사·제품 ID 바로 열기, 위에 `GET /summary` 요약). 상세: 프레임 전체 넘겨 보기(§4.5·§4.6), 결함 확대(기존 `DefectViewer`), 현재 피드백과 **맞음 / 틀림 / 확인필요** 버튼(`source: history`), 변경 기록 |
 | M-06 | 디스크 사용량(`GET /storage`): 전체·사용·남음, 종류별, 날짜별. 남은 공간이 정한 값(출발값 10%) 아래면 경고 색 |
 | BLE (폰 → HMD) | 새 쪽지 2종 (§9) |
 
@@ -391,7 +391,7 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 | I2 | 기록 순서 | 뒤에서(스레드) 쓴다 | 연결마다 한 줄(큐 + 작업 하나)로 차례대로 | `products` → `results` → `frames` 외래 키 순서. 스레드를 따로 띄우면 순서가 뒤바뀐다 |
 | I3 | 끝나지 않은 제품 행 | 서버 재시작 때 disconnect로 닫기 | NULL로 둔다 | API 컨테이너 여럿이 DB를 나눠 쓰면 다른 컨테이너의 진행 중 제품까지 닫는다 |
 | I4 | `/ws` 잘못된 mode | 정하지 않음 | close `4422` | 4403(스테이션)과 구분. 게이트웨이는 `/offer`에서 422로 먼저 거른다 |
-| I5 | 폰 기기 DB | 판정 기록 저장 중단 | `product_end`를 상태 기계에 `JudgeResult`로 넘겨 지금처럼 기록·건수(알림 문구)를 유지. M-05는 서버를 본다 | 상태 기계·엔진 시험을 그대로 지키려고. 기기 DB 기록은 화면에 쓰지 않는다 — 정리할지는 나중에 정한다 |
+| I5 | 폰 기기 DB | 판정 기록 저장 중단 | `product_end`를 상태 기계에 `JudgeResult`로 넘겨 지금처럼 기록·건수(알림 문구)를 유지. M-05는 서버를 본다 | 상태 기계·엔진 시험을 그대로 지키려고. 기기 DB 기록은 화면에 쓰지 않는다 — 정리할지는 나중에 정한다. **2026-12-04 기기 DB 삭제** (건수는 그대로 상태 기계가 센다) |
 | I6 | `product_end` 필드 | §3.3 | `threshold` 추가 | 제품 행에 남기는 값과 맞춤 |
 | I7 | `/storage` 디스크 값 | 5분마다 계산한 값 | 디스크 전체·사용·남음은 요청 때, 폴더별·날짜별만 5분마다. 이틀 전까지의 날짜 폴더는 캐시 | 디스크 값은 가볍다. 폴더 훑기만 무겁다 |
 | I8 | 끊긴 사이 끝난 제품 | 재연결 뒤 마지막 제품 조회 | 교대 첫 연결은 빼고, 다시 연결될 때만 | 교대 시작 때 지난 교대의 제품이 카드로 뜨지 않게 |
@@ -409,6 +409,9 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 
 ### 15.1 규칙 (`api/stream.py` `Inspections`)
 
+> 2026-12-03: `INSPECT_FRAMES` 5 → **8**, `DEFECT_MIN_FRAMES` 1 → **2**, `PD_CONF`·`QI_CONF` 0.25 → 0.3, `product_end`에 `defect_seqs`(결함 프레임 seq 전부).
+> 아래 표의 "5장"은 `INSPECT_FRAMES`장으로 읽는다.
+
 | 항목 | 규칙 |
 |---|---|
 | 면 | 한 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨 (엣지·상면·하면비닐) |
@@ -417,9 +420,10 @@ CREATE TABLE IF NOT EXISTS feedback_log (
 | 다른 면 | 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`), 그 프레임부터 새 면 검사 |
 | 면 없음 | 5장 전에 면이 없는 프레임이 오면 미완료, 처음 상태로 |
 | 계속 | 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건, 7장 = 1건 + 뒤 2장은 다음 면·없음이 오면 미완료) |
-| 판정 | 5장 중 결함(NG·REVIEW) 프레임이 **`DEFECT_MIN_FRAMES`(지금 1)장 이상**이면 FAIL — NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 PASS(OK). 숫자만 바꾸면 된다 (2·3 등, 시험도 상수를 따른다) |
+| 판정 | 5장 중 결함(NG·REVIEW) 프레임이 **`DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상**이면 FAIL — NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 PASS(OK). 숫자만 바꾸면 된다 (2·3 등, 시험도 상수를 따른다) |
 | 결함 종류 | 점수가 가장 높은 결함 프레임의 `defect_label` |
 | 대표 프레임 | `best_seq` — FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막 프레임 |
+| 결함 프레임 | `defect_seqs` — 결함 프레임 seq 전부, seq 순 (2026-12-03). 앱이 불합격 검사의 사진을 가로로 늘어놓는다 |
 | 결함 위치 | 지금처럼 아무 PD 상자 안이면 인정 (`detect.filter_in_products`) |
 | 미완료 | `products` 행에 `end_reason` `incomplete`(연결 종료면 `disconnect`), `decision` NULL로 기록만 한다. 앱에 보내지 않는다 |
 

@@ -1,12 +1,17 @@
 package kr.co.snail.tacitq.hmd.link
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
@@ -16,9 +21,11 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
+import kr.co.snail.tacitq.hmd.BuildConfig
 import kr.co.snail.tacitq.hmd.MainActivity
 import kr.co.snail.tacitq.hmd.R
 import kr.co.snail.tacitq.hmd.deviceIp
+import kr.co.snail.tacitq.hmd.protocol.Downlink
 import kr.co.snail.tacitq.hmd.protocol.Wire
 
 /**
@@ -29,8 +36,9 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
  *
  *  - 시작: HMD 부팅 · 앱 설치/업데이트([kr.co.snail.tacitq.hmd.BootReceiver]) · 앱 실행. 정리돼도 다시 뜬다(START_STICKY).
  *  - 폰이 연결하거나 쪽지를 보내면 화면을 앞으로 띄운다(3초에 한 번, 꺼진 화면은 깨움). 카메라는 화면이 떠 있어야 켜진다.
+ *    폰이 교대를 마감하면(H-01 IDLE) 화면이 스스로 뒤로 가고, 다음 연결 전까지는 부르지 않는다.
  *  - 화면이 뜨기 전 SHOW 는 서비스가 대신 ACK 하고 들고 있다가 화면이 붙으면 넘긴다([HeldShow]).
- *  - HELLO(영상 주소 · 카메라 상태 · 배터리)도 서비스가 답한다 — 카메라 상태만 화면에서 받는다.
+ *  - HELLO(쪽지 규격 번호 · 앱 버전 · 영상 주소 · 카메라 상태 · 배터리 · HMD 이름·고유 값)도 서비스가 답한다 — 카메라 상태만 화면에서 받는다.
  *
  * 안드로이드 10+ 는 뒤에서 화면 띄우기를 막으므로 "다른 앱 위에 표시"(SYSTEM_ALERT_WINDOW) 허용이 필요하다(HMD_설치.bat).
  * 설정에서 "강제 종료"하면 서비스도 멈춘다(안드로이드 규칙) — 그때는 재부팅하거나 앱을 한 번 실행한다.
@@ -49,6 +57,8 @@ class LinkService : Service() {
     private var state: BleServer.State? = null
     private val held = HeldShow()
     private var lastBringAt = 0L
+    /** 폰이 교대를 마감함(H-01 IDLE) — 다음 연결이나 다음 화면 지시 전까지 화면을 앞으로 부르지 않는다(마감 뒤 PING 등) */
+    private var shiftClosed = false
     private val battery by lazy { getSystemService(BatteryManager::class.java) }
 
     override fun onCreate() {
@@ -58,18 +68,47 @@ class LinkService : Service() {
             NotificationChannel(CH_ID, "폰 연결 대기", NotificationManager.IMPORTANCE_LOW),
         )
         startForegroundCompat("폰 연결 대기 중")
+        ContextCompat.registerReceiver(
+            this, btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
+    /**
+     * 부팅·업데이트·앱 실행 때 불린다. BLE 가 꺼진 채 멈춰 있으면(블루투스가 꺼진 상태로 시작 · 광고 실패) 다시 시작한다 —
+     * 전에는 한 번 시작에 실패하면 HMD 재부팅이나 강제 중지 전까지 광고하지 않았다(2026-12-02).
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (ble == null) startBle()
+        when {
+            ble == null -> startBle()
+            state == BleServer.State.OFF || state == BleServer.State.UNSUPPORTED -> {
+                Log.i(TAG, "BLE ${state?.label} → 다시 시작")
+                restartBle()
+            }
+        }
         return START_STICKY
+    }
+
+    /** 블루투스 켜짐·꺼짐 — 켜지면 BLE 를 새로 시작한다(꺼진 채 대기 서비스가 켜졌거나, 도중에 껐다 켠 경우) */
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_ON -> {
+                    Log.i(TAG, "블루투스 켜짐 → BLE 다시 시작")
+                    restartBle()
+                }
+                BluetoothAdapter.STATE_OFF -> {
+                    Log.w(TAG, "블루투스 꺼짐 — 켜지면 다시 시작")
+                    stopBle()
+                }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        ble?.stop()
-        ble = null
+        runCatching { unregisterReceiver(btReceiver) }
+        stopBle()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -85,29 +124,46 @@ class LinkService : Service() {
         Log.i(TAG, "BLE 대기 시작")
     }
 
+    private fun stopBle() {
+        ble?.let { runCatching { it.stop() } }
+        ble = null
+    }
+
+    private fun restartBle() {
+        stopBle()
+        startBle()
+    }
+
     /** 폰 → HMD 쪽지(메인 스레드) — 화면을 앞으로 부르고, 화면이 붙어 있으면 넘기고 없으면 SHOW 만 대신 ACK·보관 */
     private fun onDown(bytes: ByteArray) {
+        (Wire.parse(bytes) as? Downlink.Show)?.wire?.takeIf { it.screen != "OVERLAY" }?.let {
+            shiftClosed = it.screen == "H-01" && it.fields["state"] == "IDLE"
+        }
         val u = ui
-        if (u?.isInFront != true) bringToFront()
+        if (u?.isInFront != true && !shiftClosed) bringToFront()
         if (u != null) { u.onDown(bytes); return }
         held.offer(bytes)?.let { seq -> ble?.notify(Wire.ack(seq, System.currentTimeMillis())) }
     }
 
     private fun onState(s: BleServer.State) {
         state = s
-        if (s == BleServer.State.CONNECTED) bringToFront()     // 폰에서 검사 시작 → BLE 연결 → 화면이 앞으로 나와 카메라를 켠다
+        if (s == BleServer.State.CONNECTED) { shiftClosed = false; bringToFront() }     // 폰에서 검사 시작 → BLE 연결 → 화면이 앞으로 나와 카메라를 켠다
         else held.clear()
         notice(if (s == BleServer.State.CONNECTED) "폰 연결됨" else "폰 연결 대기 중 (${s.label})")
         ui?.onLinkState(s)
     }
 
-    /** UP 특성 읽기 응답(BLE 스레드) */
+    /** UP 특성 읽기 응답(BLE 스레드). BLE 권한은 [startBle] 에서 확인했다 */
+    @SuppressLint("MissingPermission")
     private fun hello(): ByteArray = Wire.hello(
         deviceIp()?.let { "http://$it:${MainActivity.PORT}" },
         ui?.cameraState() ?: ("꺼짐 — HMD 앱 화면이 아직 안 뜸(폰 연결 시 자동으로 뜸)" +
             if (!Settings.canDrawOverlays(this)) " · '다른 앱 위에 표시' 권한 없음(화면을 띄우지 못함)" else ""),
         battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 },
         battery.isCharging,
+        name = runCatching { getSystemService(BluetoothManager::class.java)?.adapter?.name }.getOrNull(),
+        id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID),
+        app = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
     )
 
     /** 화면을 맨 앞으로(없으면 새로 띄움). 쪽지마다 부르므로 3초에 한 번만. */

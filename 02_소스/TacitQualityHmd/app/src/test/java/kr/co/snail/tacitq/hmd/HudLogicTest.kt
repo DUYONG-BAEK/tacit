@@ -26,7 +26,7 @@ class HudLogicTest {
         val msg = Wire.parse(failJson.encodeToByteArray()) as Downlink.Show
         assertEquals("H-03", msg.wire.screen)
         assertEquals(7L, msg.wire.seq)
-        assertEquals("OBJECT", msg.wire.gestureWindow)
+        // 옛 모바일이 보내던 gesture_window·window_id 는 무시한다(2026-12-02 규격에서 삭제)
         assertEquals("A_0249", msg.wire.fields["part_id"])
     }
 
@@ -37,13 +37,13 @@ class HudLogicTest {
     }
 
     @Test fun `HELLO 는 영상 주소와 카메라 상태를 싣는다`() {
-        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"꺼짐 — HMD 앱이 화면 뒤에 있음"}""",
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":"http://192.168.1.2:8080","camera":"꺼짐 — HMD 앱이 화면 뒤에 있음"}""",
             Wire.hello("http://192.168.1.2:8080", "꺼짐 — HMD 앱이 화면 뒤에 있음").decodeToString())
-        assertEquals("""{"type":"HELLO","video_url":null}""", Wire.hello(null).decodeToString())
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":null}""", Wire.hello(null).decodeToString())
     }
 
     @Test fun `HELLO 는 배터리와 충전 여부를 싣는다`() {
-        assertEquals("""{"type":"HELLO","video_url":"http://192.168.1.2:8080","camera":"정상","battery":87,"charging":false}""",
+        assertEquals("""{"type":"HELLO","proto":2,"video_url":"http://192.168.1.2:8080","camera":"정상","battery":87,"charging":false}""",
             Wire.hello("http://192.168.1.2:8080", "정상", 87, false).decodeToString())
     }
 
@@ -98,9 +98,6 @@ class HudLogicTest {
         assertEquals("✓ 합격", pass.big)
         assertTrue(pass.lines.contains("신뢰도 98.2%"))
 
-        val review = Screens.from(show("H-04", "part_id" to "A_0250", "confidence" to "0.62", "agree_rate" to "0.5"))
-        assertEquals(listOf("결함 후보 · 신뢰도 62.0%", "검출 일치율 50.0%"), review.lines)
-
         val idle = Screens.from(show("H-01", "state" to "IDLE"))
         assertEquals("검사 대기", idle.big)
         assertEquals("대기 화면은 조준 화면(H-01)과 다른 ID", "IDLE", idle.screen)
@@ -108,8 +105,6 @@ class HudLogicTest {
         assertEquals("H-01", aim.screen)
         assertEquals("● REC · PRS-4410", aim.topLeft)
         assertTrue("처리 건수·프레임 문구 없음", aim.lines.isEmpty() && aim.keys.isEmpty())
-        assertEquals(listOf("과검출 / 결함 아님", "미검출 / 더 있음"),
-            Screens.from(show("H-05", "option_1" to "AI_FALSE_POSITIVE", "option_2" to "AI_FALSE_NEGATIVE")).options)
     }
 
     @Test fun `LIVE 쪽지를 해석한다`() {
@@ -174,6 +169,19 @@ class HudLogicTest {
         assertEquals(Downlink.Result("PASS", null, null), Wire.parse("""{"cmd":"RESULT","d":"PASS","l":null}""".encodeToByteArray()))
         assertTrue(Wire.parse("""{"cmd":"RESULT"}""".encodeToByteArray()) is Downlink.Unknown)
         assertTrue("FACES 는 더 쓰지 않는다", Wire.parse("""{"cmd":"FACES","s":[],"all":[],"c":false}""".encodeToByteArray()) is Downlink.Unknown)
+    }
+
+    @Test fun `고개 동작 입력이 없으므로 끄덕임·가로젓기 안내를 띄우지 않는다`() {
+        val screens = listOf(Screens.manual(null), Screens.from(show("H-02", "part_id" to "A_0248")))
+        screens.forEach { s ->
+            assertFalse("${s.screen} ${s.keys}", s.keys.any { "끄덕" in it || "가로젓" in it })
+        }
+    }
+
+    @Test fun `지운 화면 H-04~H-08 은 알 수 없는 화면으로 그린다`() {
+        listOf("H-04", "H-05", "H-06", "H-07", "H-08").forEach { id ->
+            assertEquals(id, "알 수 없는 화면 $id", Screens.from(show(id, "part_id" to "A_0250")).big)
+        }
     }
 
     @Test fun `직전 검사 결과는 큰 글자를 가리지 않고 다음 결과까지 남는다`() {

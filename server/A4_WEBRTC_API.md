@@ -1,6 +1,26 @@
 # 제품 불량 판정 — 모바일 앱 연동 API
 
-기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다 (`DEPLOY.md` §5.B). 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
+> **2026-12-02 변경 (전송 방식 선택)**: 앱이 M-01에서 영상 전송을 고른다 — **압축**(WebRTC, `:8080`) 또는 **압축 안 함**(JPEG를
+> WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
+> `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
+
+> **2026-12-08 변경 (통계·면·결함 조건)**: **`GET /stats`**(§4.10, 앱 통계 탭 M-08)와 **`GET /classes`**(§4.11, 면·결함 종류 이름)를
+> 더한다. `GET /products`(§4.5)에 **`face`**·**`defect_label`**, `GET /summary`(§4.9)에 **`face`**(선택)를 더하고, 요약에 **`review`**(애매
+> 판정 건수)를 더한다. 판정 서버와 게이트웨이(프록시 경로 `/stats`·`/classes`)가 바뀐다. 다른 API는 그대로.
+
+> **2026-12-08 변경 (시각 범위)**: `GET /products`(§4.5)·`GET /summary`(§4.9)에 **`from_hour`·`to_hour`**(선택)를 더한다 —
+> `from` 날짜 `from_hour`시부터 `to` 날짜 `to_hour`시 전까지로 좁힌다(앱 M-05: 날짜 하나 + 2시간 단위). 없으면 전과 같다(하루 전체).
+> 판정 서버만 바뀐다(게이트웨이는 쿼리를 그대로 넘긴다). 다른 API는 그대로.
+
+> **2026-12-04 변경 (요약 조회)**: **`GET /summary`**(§4.9)를 더한다 — 기간·스테이션의 건수·불합격률·작업자 확인 상태별 건수.
+> 범위 쿼리는 `GET /products`와 같다. 두 전송 모두(`:8080`은 게이트웨이가 넘긴다). 다른 API는 그대로.
+
+기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다. 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
+
+> **2026-12-03 변경 (판정 규칙·결함 사진 목록)**: 면 검사 1건 = 같은 면 **연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함(NG·REVIEW)
+> 프레임이 **2장 이상**이면 FAIL(`DEFECT_MIN_FRAMES` 1 → 2). 기준값 `threshold`(`QI_CONF`)와 `PD_CONF` 0.25 → **0.3**.
+> `product_end`와 `GET /products`·`GET /products/{id}` 항목에 **`defect_seqs`**(int[], 이 검사의 결함 프레임 seq 전부, seq 순 — 결함이
+> 없으면 `[]`, 옛 기록도 `[]`)를 더한다. 사진은 `GET /products/{id}/frames/{seq}.jpg?overlay=1`(결함 상자를 그려서). 다른 필드는 그대로.
 
 > **2026-11-23 변경 (면 검사 — 제품 하나를 끝까지 본다는 가정을 버림, `PLAN_product_feedback.md` §15)**: 제품이 화면에서 완전히
 > 사라지지 않는 현장이라 "1초 무소식이면 제품 끝"이 오지 않았다. 이제 **한 건 = 면 검사 1건**이다. PD가 잡은 면(가장 큰 상자의
@@ -11,7 +31,7 @@
 > | 항목 | 2026-11-06 | 2026-11-23 |
 > |---|---|---|
 > | 한 건 | 제품 하나 (1초 무소식이면 끝) | **면 검사 1건** (같은 면 연속 `INSPECT_FRAMES`=5장) |
-> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 |
+> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 (2026-12-03: 8장 중 2장) |
 > | `inspect` | `faces`, `faces_seen`, `complete` | 대신 **`face`**(검사 중인 면), **`count`**(그 검사의 몇 번째 장, 1~5) |
 > | `product_end` | `faces`, `faces_seen`, `complete`, `end_reason` `gap` | 대신 **`face`**, **`best_seq`**(대표 프레임 — FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막), `end_reason` `done`. 완료된 검사만 온다 |
 > | `defect_label` | 확정을 만든 프레임 | 점수가 가장 높은 결함 프레임 |
@@ -56,8 +76,8 @@
 
 | 전송 | 용도 | 영상 | 메시지 | 서버 주소 |
 |---|---|---|---|---|
-| **WebRTC** | **운영** | WebRTC 영상 트랙 | 데이터 채널 (JSON) | `http://<서버>:8080` |
-| WebSocket | 테스트용 | JPEG 이미지 (바이너리 메시지) | 같은 WebSocket (JSON) | `ws://<서버>:8000/ws` |
+| **WebRTC** | 압축 (앱 기본값) | WebRTC 영상 트랙 (VP8) | 데이터 채널 (JSON) | `http://<서버>:8080` |
+| **WebSocket** | 압축 안 함 | JPEG 이미지 (바이너리 메시지) | 같은 WebSocket (JSON) | `ws://<서버>:8000/ws` |
 
 판정 방식: 서버는 프레임마다 **PD**(제품 탐지)로 제품이 보이는지 보고(제품 종류·개수 무관, 하나라도 보이면 통과), 제품이 보이는 프레임만 **QI**(불량 탐지)로 결함을 찾는다. **제품 상자 안에 있는 결함만** 결과에 넣고, 그 프레임의 판정(OK/NG/REVIEW)과 결함 위치를 바로 보낸다.
 
@@ -73,7 +93,7 @@
 
 ## 1. 엔드포인트 요약
 
-**WebRTC (운영) — `http://<서버>:8080`**
+**WebRTC (압축) — `http://<서버>:8080`**
 
 | 메서드 | 경로 | 용도 |
 |---|---|---|
@@ -85,14 +105,17 @@
 | `GET` | `/products/{product_id}` | 제품 상세·피드백 변경 기록 (§4.6) |
 | `GET` | `/products/{product_id}/frames` | 제품의 프레임 목록 (§4.7) |
 | `GET` | `/products/{product_id}/frames/{seq}.jpg` | 프레임 사진 (§4.7) |
+| `GET` | `/summary` | 기간·스테이션 요약 — 건수·불합격률·확인 상태별 (§4.9) |
+| `GET` | `/stats` | 통계 — 요약·면별·결함 종류별·추이·스테이션별 (§4.10) |
+| `GET` | `/classes` | 면·결함 종류 이름 (§4.11) |
 | `GET` | `/storage` | 서버 디스크 사용량 (§4.8) |
 
-**WebSocket (테스트용) — `:8000`**
+**WebSocket (압축 안 함) — `:8000`**
 
 | 메서드 | 경로 | 용도 |
 |---|---|---|
 | `WebSocket` | `ws://<서버>:8000/ws?station=<station_id>&mode=<manual\|auto>` | 앱 → 서버 JPEG 프레임, 서버 → 앱 메시지 (§6) |
-| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/storage` | 위와 같다. 주소만 `:8000` |
+| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/summary`, `/stats`, `/classes`, `/storage` | 위와 같다. 주소만 `:8000` |
 
 `POST /results/{result_id}/decision`은 없어졌다 (`404`).
 
@@ -207,7 +230,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | `faces` | object | 이 제품에서 지금까지 면(PD 라벨)별로 잡힌 프레임 수. 예 `{"상면": 12, "엣지": 3, "하면비닐": 0}`. 키는 모델이 정한다 — **앱에 하드코딩하지 않는다** |
 | `faces_seen` | string[] | 5장 이상 잡힌 면 (그 면을 본 것으로 친다, 2026-11-09 전에는 3장) |
 | `complete` | bool | 모든 면을 봤는지. 제품을 끝내지는 않는다 |
-| `rx_at` | int 또는 null | 게이트웨이가 이 프레임을 받은 시각 (epoch ms). 지연 측정용. WebSocket 직접 연결이면 `null` |
+| `rx_at` | int | 서버가 이 프레임을 받은 시각 (epoch ms) — WebRTC는 게이트웨이, WebSocket은 판정 서버가 받은 시각. 지연 측정용 (2026-12-02 전에는 WebSocket이면 `null`) |
 
 - `decision`은 서버가 `score`와 `threshold`로 정한다: `score > threshold × 1.1` → NG, `score < threshold × 0.9` → OK, 그 사이 → REVIEW. 앱은 `decision`만 본다.
 - 서버는 `threshold × 0.9` 미만의 결함은 받지 않는다. 그래서 결함이 하나라도 있으면 REVIEW 또는 NG이고, 없으면 OK다.
@@ -258,6 +281,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | `faces`, `faces_seen`, `complete` | | 끝날 때의 면 진행 (§3.3) |
 | `best_result_id` | string 또는 null | 점수가 가장 높은 저장 결함 프레임. 확대 보기(§4.2)에 쓴다. 합격이면 대개 `null` |
 | `result_ids` | string[] | 이 제품의 저장 결함 프레임, 점수 높은 순 |
+| `defect_seqs` | int[] | 이 검사의 결함 프레임(NG·REVIEW) seq 전부, seq 순 (2026-12-03). 결함이 없으면 `[]` |
 | `end_reason` | string | `gap`(1초 무소식) — `disconnect`(연결 끊김)는 메시지로 오지 않는다 (§7) |
 | `feedback_mode`, `feedback` | string | 이 연결의 모드와 피드백 초기값: `manual` → `NOT_ENTERED`(미입력), `auto` → `NONE`(피드백 없음) |
 
@@ -368,8 +392,12 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
 | `feedback` | 피드백 값, 쉼표로 여러 개 (§4.4의 5가지) |
 | `decision` | `PASS` / `FAIL` |
 | `from`, `to` | 시작 날짜 범위 `YYYY-MM-DD` (둘 다 포함, 서버 시간대 KST) |
+| `from_hour`, `to_hour` | (선택, 2026-12-08) 시각으로 좁히기 — `from` 날짜 `from_hour`시(0~23)부터 `to` 날짜 `to_hour`시(1~24, 24 = 다음 날 0시) 전까지. 시각만 주거나 시작이 끝보다 늦으면 422. 예: `from=2026-12-08&to=2026-12-08&from_hour=8&to_hour=10` |
+| `face` | (선택, 2026-12-08) 면 — `상면`·`하면비닐`·`엣지` (§4.11 `faces`) |
+| `defect_label` | (선택, 2026-12-08) 결함 종류 — §4.11 `defects` 중 하나. 결함 종류는 불합격 검사에만 있으므로 불합격만 나온다 |
 | `limit` | 1~200, 기본 50 |
 | `before` | 이전 응답의 `next_before` — 다음 페이지 |
+| `incomplete` | `1`이면 판정이 없는 제품(끊긴 검사·진행 중)도 넣는다. 기본은 뺀다 (2026-11-23) |
 
 응답:
 
@@ -424,9 +452,65 @@ GET /products/{product_id}/frames/{seq}.jpg[?overlay=1]
 - `disk_*`는 요청 때 잰 값, `data_bytes`·`per_day_bytes`는 서버가 5분마다 계산해 둔 값이다 (`measured_at`). 서버 기동 직후에는 `data_bytes`가 `null`일 수 있다.
 - `data_bytes`: `product_frames`(제품 프레임 사진), `results`(결함 오버레이), `frames`(옛 결함 원본), `logs`. 서버는 자동으로 지우지 않으므로 남은 공간을 이 값으로 지켜본다.
 
+### 4.9 `GET /summary` — 기간·스테이션 요약 (2026-12-04)
+
+```
+GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
+```
+
+쿼리는 §4.5의 `station`·`from`·`to`·`from_hour`·`to_hour`·`face`와 같다 (모두 선택, 없으면 전체). 피드백·판정·결함 종류 필터는 받지 않는다.
+
+```json
+{
+  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
+  "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 }
+}
+```
+
+- `total`·`pass`·`fail`·`feedback`: 판정이 있는 제품만 센다 — §4.5 목록(기본)과 같은 범위.
+- `fail_rate` = `fail / total` (소수 넷째 자리). `total`이 0이면 `null`.
+- `incomplete`: 판정이 없는 제품(끊긴 검사·진행 중) 수 — §4.5 `incomplete=1`일 때 더 보이는 행.
+- `review`(2026-12-08): 판정이 있는 검사 중 AI 판정(`ai_decision`)이 애매(`REVIEW`)인 수.
+
+### 4.10 `GET /stats` — 통계 (2026-12-08)
+
+```
+GET /stats?station=ST-02&from=2026-12-01&to=2026-12-07&face=상면&bucket=day
+```
+
+쿼리는 §4.9와 같고(`station`·`from`·`to`·`from_hour`·`to_hour`·`face`), `bucket`으로 추이 칸을 고른다 —
+`hour2`(2시간, `YYYY-MM-DD HH` · HH = 00, 02 … 22), `day`(`YYYY-MM-DD`, 기본), `month`(`YYYY-MM`). 그 밖의 값은 422.
+모두 **면 검사 1건** 단위이고 판정이 있는 검사만 센다(끊긴 검사는 `summary.incomplete`).
+
+```json
+{
+  "summary": { "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
+               "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 } },
+  "faces":    [ { "face": "상면", "total": 20, "pass": 18, "fail": 2 } ],
+  "defects":  [ { "label": "스크래치", "count": 2, "faces": { "상면": 1, "엣지": 1 } } ],
+  "series":   [ { "t": "2026-12-01", "total": 5, "fail": 1 } ],
+  "stations": [ { "station_id": "ST-02", "total": 37, "fail": 3 } ]
+}
+```
+
+- `summary`: §4.9와 같다.
+- `faces`: 면별, 많은 순. 면이 없는 옛 기록은 `face: null`.
+- `defects`: 불합격 검사의 결함 종류별(검사마다 가장 나쁜 결함 하나), 많은 순. `faces`는 면별 나눔(면이 없으면 `"-"`).
+- `series`: 시각 순, 서버 시간대(KST) 기준. 검사가 없는 칸은 빠진다 — 앱이 0으로 채운다.
+- `stations`: 스테이션별, 많은 순 (`station`을 주면 하나).
+
+### 4.11 `GET /classes` — 면·결함 종류 이름 (2026-12-08)
+
+```json
+{ "faces": ["엣지", "상면", "하면비닐"], "defects": ["칩찍힘", "라벨불량", "…", "크랙"] }
+```
+
+- 지금 올라간 모델의 클래스 이름 그대로다(`models/*.json`의 `classNames`와 같다) — `faces`는 PD, `defects`는 QI.
+  앱은 이 목록으로 이력·통계의 면·결함 종류 조건을 만든다.
+
 ---
 
-## 5. WebRTC 전송 (운영)
+## 5. WebRTC 전송 (압축)
 
 ### 5.1 연결 절차
 
@@ -505,9 +589,11 @@ pc.setRemoteDescription(response.body)
 
 ---
 
-## 6. WebSocket 전송 (테스트용)
+## 6. WebSocket 전송 (압축 안 함)
 
-앱의 메시지 처리 코드를 WebRTC 없이 시험할 때 쓴다. 메시지 처리 코드는 WebRTC와 공용으로 쓴다.
+앱이 HMD JPEG를 다시 압축하지 않고 그대로 보낸다 (2026-12-02 — 전에는 시험용). 폰의 JPEG 풀기·VP8 압축이 없어 폰 부담이 줄고,
+서버는 HMD가 만든 JPEG를 그대로 본다. 대신 폰 → 서버 전송량이 VP8보다 크다(1440×1080 품질 80 한 장 약 90KB). TCP라 프레임이
+빠지지 않는 대신 망이 막히면 늦게 도착하므로, 아래 "밀린 프레임은 버린다"를 지킨다. 메시지 처리 코드는 WebRTC와 공용으로 쓴다.
 
 ### 6.1 연결과 프레임 전송
 
@@ -564,7 +650,7 @@ ws://<서버>:8000/ws?station=ST-02&mode=manual
 ## 9. 제약 사항
 
 - **같은 네트워크 전제.** STUN/TURN이 없어 LTE 등 다른 망에서는 연결되지 않는다. 접속할 수 있는 대역은 서버 방화벽 설정을 따른다 (사내 Wi-Fi `192.168.1.0/24` 기준). 연결이 안 되면 서버 관리자에게 확인한다.
-- **USB 연결(`adb reverse`)** 로는 WebRTC가 통하지 않는다 (TCP만 전달). WebRTC는 같은 Wi-Fi에서 시험한다. WebSocket 테스트 전송은 `adb reverse`로도 된다.
+- **USB 연결(`adb reverse`)** 로는 WebRTC가 통하지 않는다 (TCP만 전달). WebRTC는 같은 Wi-Fi에서 시험한다. WebSocket 전송은 `adb reverse`로도 된다.
 - **인증·HTTPS 없음.** `http://`·`ws://` 평문이므로 iOS(ATS), Android(cleartext traffic) 예외 설정이 필요하다.
 - **판정 모델은 가모델이다.** 결함 위치·종류가 자주 틀리고, 결함 없는 곳에서도 검출이 나온다. 프레임마다 판정하므로 이런 오탐이 화면에 그대로 보인다. 지금은 연동과 표시 확인용으로 쓴다.
 - **서버 DB 장애 중**에는 새 연결이 거부된다 (`503`·`4503`). 이미 연결된 세션의 실시간 메시지는 계속되지만, 그동안 저장된 프레임은 조회에서 `404`가 될 수 있다.

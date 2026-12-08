@@ -3,7 +3,7 @@
 
     앱 ── WebRTC 영상 ──────▶ gateway ── WebSocket(I420 원본 프레임) ──▶ A4 API /ws
     앱 ◀── 데이터 채널(JSON) ── gateway ◀── JSON(searching/inspect/product_end) ── A4 API /ws
-    앱 ── /results/*, /products*, /storage ──▶ gateway ──▶ A4 API   (그대로 넘긴다)
+    앱 ── /results/*, /products*, /summary, /stats, /classes, /storage ──▶ gateway ──▶ A4 API   (그대로 넘긴다)
 
 프레임은 다시 압축하지 않는다 (PLAN_product_feedback.md §7.1): b"I420" + width·height(uint16 LE) + rx_at(int64 LE,
 게이트웨이가 받은 시각 epoch ms) + Y·U·V 평면. 앱은 HMD 프레임을 받는 대로(초당 약 10장) 보내고 A4 API가 가장 최근 프레임만 처리하므로
@@ -25,8 +25,9 @@
 
 로그: 연결마다 ID(peer)를 만들어 모든 출력에 붙이고, /ws에 ?client=<ID>로 넘겨 A4 API 로그와 맞춘다.
 출력(print)과 같은 내용을 logs/<날짜>.jsonl에도 남긴다. 날짜가 바뀌면 새 파일에 쓰고, 지우지 않는다.
-decision이 OK인 inspect는 초당 10여 개라 한 줄씩 남기지 않고, 연결이 끝날 때 개수만
-relay_summary 한 줄로 남긴다.
+메시지 흐름(searching, NG·REVIEW inspect, product_end)과 5초 처리 통계는 A4 API가 모든 연결에 같은 항목으로 남긴다
+(ws_message·ws_stats·ws_close, 2026-12-02). 게이트웨이는 연결이 끝날 때 relay_summary(판정별 개수·앱에 못 보낸 수)와
+앱에 못 보낸 메시지(a4_undelivered)만 남긴다.
 영상 수신 통계(video_stats)는 STATS_S초마다와 연결이 끝날 때 한 줄 — 앱이 보낸 프레임이 어디서 빠지는지
 (네트워크 패킷 손실 · aiortc 조립·디코딩) 앱 통신 로그와 맞춰 본다 (2026-11-10: 앱 초당 12장 → A4 API 10.7장).
 """
@@ -54,7 +55,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 A4_WS_URL = os.environ.get("A4_WS_URL", "ws://localhost:8000/ws")
-A4_HTTP_URL = os.environ.get("A4_HTTP_URL", "http://localhost:8000")  # /results/*·/products*·/storage 프록시 대상
+A4_HTTP_URL = os.environ.get("A4_HTTP_URL", "http://localhost:8000")  # /results/*·/products*·/summary·/stats·/classes·/storage 프록시 대상
 I420_HEADER = struct.Struct("<4sHHq")  # magic, width, height, rx_at — A4 API detect.I420_HEADER와 같아야 한다
 LOG_DIR = Path("logs")  # 날짜와 시각은 컨테이너 시간대(Dockerfile의 TZ=Asia/Seoul)를 따른다
 STATS_S = 5.0  # 영상 수신 통계(video_stats) 간격 — 앱 통신 로그의 5초 요약과 같다
@@ -271,7 +272,8 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
     """/ws 메시지를 데이터 채널로 그대로 전달한다. 채널이 없어도 계속 읽는다 —
     읽지 않으면 /ws 쪽 전송이 막혀 판정 세션이 멈춘다.
     summary: inspect 수, decision별 수, 데이터 채널이 닫혀 앱에 못 보낸 메시지 수 (forward가 연결 끝에 남긴다).
-    OK inspect는 파일 로그에 한 줄씩 남기지 않는다 — summary의 개수로만 남는다."""
+    메시지 흐름(searching, NG·REVIEW inspect, product_end)은 A4 API가 모든 연결에 ws_message로 남긴다 (2026-12-02 — 직접 연결과
+    같은 기록). 게이트웨이는 자기만 아는 것 — 데이터 채널이 닫혀 앱에 못 보낸 메시지(a4_undelivered)만 한 줄씩 남긴다."""
     async for text in ws:
         message = json.loads(text)
         ch = channel.result() if channel.done() else None
@@ -281,15 +283,14 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
         if message["state"] == "inspect":
             summary["inspect"] += 1
             summary[message["decision"]] += 1
-        if message["state"] != "inspect" or message["decision"] != "OK":
-            log_event(f"[a4 {peer}] {message}" + ("" if delivered else " (데이터 채널 닫힘 — 앱에 못 보냄)"),
-                      "a4_message", peer=peer, message=message, delivered=delivered)
+        if not delivered:
+            log_event(f"[a4 {peer}] {message} (데이터 채널 닫힘 — 앱에 못 보냄)", "a4_undelivered", peer=peer, message=message)
         if delivered:
             ch.send(json.dumps(message))
 
 
 async def proxy(request: Request, path: str) -> Response:
-    """/results/*·/products*·/storage 요청을 A4 API로 그대로 넘긴다 (쿼리 문자열 포함). 이미지는 A4 API 쪽에 있다."""
+    """/results/*·/products*·/summary·/stats·/classes·/storage 요청을 A4 API로 그대로 넘긴다 (쿼리 문자열 포함). 이미지는 A4 API 쪽에 있다."""
     content_type = request.headers.get("content-type")
     if request.url.query:
         path = f"{path}?{request.url.query}"
@@ -337,6 +338,21 @@ async def product_frame_image(request: Request, product_id: str, seq: str) -> Re
     return await proxy(request, f"/products/{quote(product_id)}/frames/{quote(seq)}.jpg")
 
 
+@app.get("/summary")
+async def products_summary(request: Request) -> Response:
+    return await proxy(request, "/summary")
+
+
 @app.get("/storage")
 async def storage(request: Request) -> Response:
     return await proxy(request, "/storage")
+
+
+@app.get("/stats")
+async def products_stats(request: Request) -> Response:
+    return await proxy(request, "/stats")
+
+
+@app.get("/classes")
+async def model_classes(request: Request) -> Response:
+    return await proxy(request, "/classes")

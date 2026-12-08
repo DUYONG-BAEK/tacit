@@ -2,10 +2,8 @@ package kr.co.snail.tacitq.hmd.hud
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.LinearLayout
 import android.widget.TextView
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
 import kr.co.snail.tacitq.hmd.protocol.Downlink
@@ -17,10 +15,15 @@ import kr.co.snail.tacitq.hmd.protocol.Wire
  *  - SHOW: [ShowGate] 로 순번 검사 → 그리기 → ACK([sendUp]). 같은 seq(재전송)는 ACK 만.
  *  - ttl_ms > 0: 시간이 지나도 더 새 쪽지가 없으면 대기 화면으로 되돌린다(H-02 합격 1.5초 소거).
  *  - 3초 무소식: H-09 수동 판정을 스스로 띄운다(R16).
+ *  - 알림음([SoundCues]): 화면이 바뀔 때(시작·복구 · 마감·끊김)와 검사 결과(RESULT)마다 [play].
+ *    검사 중 "삐빅"([InspectBeep]): 폰이 판정이 오는 동안 0.4초마다 다시 보내는 "검사 중" 안내(HINT INFO)마다(2026-12-04).
  */
 class HudController(
     private val b: ActivityMainBinding,
     private val sendUp: (ByteArray) -> Boolean,
+    /** 모바일이 교대를 마감함(H-01 IDLE) — ACK 를 보낸 뒤 부른다 */
+    private val onShiftClosed: () -> Unit = {},
+    private val play: (Cue) -> Unit = {},
 ) {
     private val gate = ShowGate()
     private val main = Handler(Looper.getMainLooper())
@@ -30,6 +33,7 @@ class HudController(
     private var lastAim: HudSpec? = null          // 마지막 조준 화면 — 판정 화면 ttl 이 끝나면 여기로 돌아간다
     private var hint: Pair<String, Tone>? = null  // AI 서버 진행 안내(HINT) — 조준 화면 가운데에 표시
     private val liveHold = LiveHold()             // 실시간 결함(LIVE) 0.5초 유지 · 직전 검사 결과(RESULT) 다음 결과까지
+    private val beep = InspectBeep()              // 검사 중 "삐빅" — 다른 소리가 나는 동안 쉰다
     private val liveExpire = Runnable { drawLive() }
 
     var lastInfo: String = "-"
@@ -48,7 +52,7 @@ class HudController(
             is Downlink.Ping -> gate.onPing(now)
             is Downlink.Hint -> onHint(msg, now)
             is Downlink.Live -> onLive(msg, now)
-            is Downlink.Result -> { gate.onPing(now); liveHold.onResult(msg); drawLive() }
+            is Downlink.Result -> { gate.onPing(now); liveHold.onResult(msg); drawLive(); SoundCues.onResult(msg.d)?.let(::sound) }
             is Downlink.Unknown -> Log.w(TAG, "모르는 쪽지: ${msg.reason} (${bytes.size}B)")
         }
     }
@@ -90,6 +94,7 @@ class HudController(
         val acked = sendUp(Wire.ack(w.seq, renderedAt))
         lastInfo = "seq=${w.seq} ${w.screen} ack=${if (acked) "보냄" else "못보냄"} ${renderedAt - now}ms"
         Log.i(TAG, "SHOW $lastInfo")
+        if (shiftClosed && w.screen == "H-01") main.post { onShiftClosed() }
     }
 
     /** ttl 만료(합격 1.5초 · 불합격 2초) → 마지막 조준 화면(카메라)으로 */
@@ -108,6 +113,13 @@ class HudController(
         gate.onPing(now)                                      // 살아 있다는 신호로도 친다
         hint = h.text to when (h.tone) { "OK" -> Tone.OK; "WARN" -> Tone.WARN; "INFO" -> Tone.STOP; else -> Tone.IDLE }
         if (current?.screen == "H-01") current?.let(::render)
+        if (beep.onHint(h.tone, current?.screen, SystemClock.elapsedRealtime())) sound(Cue.INSPECT)
+    }
+
+    /** 알림음 — 삐빅이 다른 소리를 덮지 않게 [beep] 에 알린다. [beep] 시각은 단조 시계(벽시계가 바뀌어도 틀어지지 않게) */
+    private fun sound(cue: Cue) {
+        beep.onPlayed(cue, SystemClock.elapsedRealtime())
+        play(cue)
     }
 
     /** 실시간 결함 — 초당 여러 번 오므로 화면 전체가 아니라 큰 글자와 결함 원만 다시 그린다 */
@@ -156,6 +168,7 @@ class HudController(
 
     private fun render(base: HudSpec) {
         if (base.screen == "H-01" && base.big.isEmpty()) lastAim = base     // 안내가 덧씌워지기 전 원본을 기억
+        SoundCues.onScreen(current?.screen, base.screen)?.let(::sound)
         current = base
         val spec = base
         b.hud.setBackgroundColor(spec.bg)
@@ -164,31 +177,12 @@ class HudController(
         b.lines.set(spec.lines.joinToString("\n"), Tone.STOP)
         drawLive()                                            // 큰 글자(LIVE > HINT > 기본값)·직전 검사 결과 칸 — 한 곳에서 정한다
         b.keys.text = spec.keys.joinToString("      ")
-
-        b.options.removeAllViews()
-        spec.options.forEach { label ->
-            b.options.addView(
-                TextView(b.root.context).apply {
-                    text = label
-                    gravity = Gravity.CENTER
-                    setTextColor(Tone.STOP.argb)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                    setBackgroundColor(0x33FFFFFF)
-                    setPadding(dp(18), dp(14), dp(18), dp(14))
-                },
-                LinearLayout.LayoutParams(dp(216), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(12); marginEnd = dp(12)
-                },
-            )
-        }
     }
 
     private fun TextView.set(text: String, tone: Tone) {
         this.text = text
         setTextColor(tone.argb)
     }
-
-    private fun dp(v: Int) = (v * b.root.resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAG = "TacitQ.Hud"

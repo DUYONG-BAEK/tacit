@@ -1,14 +1,13 @@
 # 제품 불량 판정 서버 — 구성·배포·운영
 
-기준: 2026-11-23 코드 (면 검사 — 아래 변경 표시). 그 전 2026-11-06 코드(제품 단위 판정·작업자 피드백·제품 프레임 사진 저장)를 gpudev에 **2026-11-09 배포**했고, 앱(ST-02) 연결의 로그로 처리 속도를 실측했다 (§8). 같은 날 면 기준을 3 → 5장으로 바꾸고 (`stream.FACE_MIN_FRAMES`, §3.4), DB `sessions`에 연결별 판정 설정값(`config`)·연결 통계(`stats`)를 더했다 (§4.3) — 올리려면 §6.1로 API를 다시 빌드한다 (스키마는 기동 때 열만 더한다).
+PD(제품 탐지) → QI(불량 탐지) 두 YOLO 모델로 도는 판정 서버의 기준 문서다. 날짜별로 무엇이 바뀌었는지는 git 이력과 작업일지에 있다.
 
-> **2026-11-23 변경 (면 검사)**: "1초 동안 제품이 안 보이면 제품 끝" 대신 **같은 면 연속 5장 = 검사 1건**으로 판정한다 (§3.4). 현장에서는 제품이 화면에서 완전히 사라지지 않아 `product_end`가 거의 나지 않았기 때문이다. `inspect`·`product_end`에 `face`가 실리고 `faces`·`faces_seen`·`complete`는 빠진다. DB `products`에 `face`·`best_seq` 열을 더한다 (기동 때 자동). 올리려면 §6.1로 **API만** 다시 빌드한다 — 게이트웨이는 그대로. 폰·HMD 앱도 함께 새로 설치한다 (BLE `RESULT`에 면이 들어가고 `FACES`가 없어졌다). 결정과 근거는 `PLAN_product_feedback.md` §15.
-
-이상탐지(DINOv2 + memory bank) 서버를 내리고, **PD(제품 탐지) → QI(불량 탐지)** 두 YOLO 모델로 다시 올린다. 이 문서가 서버의 기준 문서다.
-
-> **2026-11-06 변경**: 제품 구간·결함 확정·제품 판정을 앱에서 **서버로** 옮겼다 (`product_end` 메시지, `products` 테이블). 작업자 피드백(맞음·틀림·확인필요)과 이력 조회 API, 제품이 보인 프레임 **전부의 사진 저장**, 디스크 사용량 API를 더했다. 게이트웨이는 JPEG로 다시 압축하지 않고 원본(I420)을 넘긴다. 결정과 근거는 `PLAN_product_feedback.md`.
->
-> **2026-11-03 변경**: 판정을 제품 단위(같은 제품을 3~10장 모아 한 번)에서 **프레임 단위**(제품이 보이는 프레임마다 `inspect`)로 바꿨다. 작업자가 제품을 든 채 돌려 보며 멈추지 않기 때문이다. 결정과 근거는 `PLAN_realtime_inspect.md`, 앱 규격은 `A4_WEBRTC_API.md`(2026-11-03).
+| 할 일 | 볼 곳 |
+|---|---|
+| 코드·설정값이 바뀌었다 (평소 업데이트) | **§5.1** |
+| 새 서버에 처음 설치 | §5.2 ①~⑧ |
+| 데이터까지 전부 지우고 다시 설치 | §5.3 |
+| 모델 파일 교체 | §6.1 (바꾸기 전 확인은 §6.5) |
 
 | 문서 | 내용 |
 |---|---|
@@ -24,18 +23,19 @@
 ## 1. 구성
 
 ```
-헤드마운트 카메라 → 앱 ─┬─ WebRTC 영상 (운영) ──▶ a4-gateway :8080 ── 원본 프레임(I420) ──▶ a4-api /ws :8000
-                       └─ JPEG 이미지 (테스트) ──────────────────────────────────▶ a4-api /ws :8000
-a4-api: 프레임마다 PD ─(제품 있음)─▶ QI ─▶ inspect (프레임마다) ─▶ 면 검사 (같은 면 연속 5장) ─▶ product_end (검사마다)
+헤드마운트 카메라 → 앱 ─┬─ 압축: WebRTC 영상(VP8) ──▶ a4-gateway :8080 ── 원본 프레임(I420) ──▶ a4-api /ws :8000
+                       └─ 압축 안 함: JPEG 이미지 ─────────────────────────────────▶ a4-api /ws :8000
+   (앱 M-01에서 고른다 — 2026-12-02. 두 경로의 메시지·조회 결과·A4 API 진단 기록은 같다)
+a4-api: 프레임마다 PD ─(제품 있음)─▶ QI ─▶ inspect (프레임마다) ─▶ 면 검사 (같은 면 연속 8장) ─▶ product_end (검사마다)
         제품 프레임은 전부 사진 저장, 결함 프레임은 1초에 1장 오버레이 ─▶ a4-db 기록
 결과: a4-api ──▶ a4-gateway ──▶ 데이터 채널(JSON) ──▶ 앱
-조회: 앱 ──▶ :8080/results/*, /products*, /storage ──▶ (프록시) ──▶ a4-api
+조회: 앱 ──▶ :8080/results/*, /products*, /summary, /stats, /classes, /storage ──▶ (프록시) ──▶ a4-api
 ```
 
 | 컨테이너 | 이미지 | 역할 | GPU | 네트워크 |
 |---|---|---|---|---|
 | `a4-db` | `postgres:17` | 제품·프레임·결함 프레임·피드백 기록 (§4.3) | — | `a4-net` |
-| `a4-api` | `a4-api` (`api/`) | PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, `/results/*`, `/products*`, `/storage`, DB 기록 | 1장 | `a4-net`, `-p 8000:8000` |
+| `a4-api` | `a4-api` (`api/`) | PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, `/results/*`, `/products*`, `/summary`, `/stats`, `/classes`, `/storage`, DB 기록 | 1장 | `a4-net`, `-p 8000:8000` |
 | `a4-gateway` | `a4-gateway` (`gateway/`) | WebRTC 수신·중계. 분석하지 않는다 | — | `--network host` (:8080) |
 
 **모델** (서버는 추론만 한다. 학습은 서버 밖에서 하고 `.pt`만 가져온다)
@@ -61,15 +61,20 @@ $PWD/
 ├── PLAN_realtime_inspect.md 프레임 단위 전환 계획 │
 ├── A4_PLAN.md               보관 (이상탐지 기록) ┘
 ├── api/                     불량 판정 API (이미지 a4-api, 빌드 컨텍스트 = api/)
-│   ├── .dockerignore        __pycache__/, *.pt, *.md 제외
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   ├── api.py               FastAPI: /ws, /predict, /results/*. 로그·프레임·결과 저장
+│   ├── day_range.py         이력 조회 범위 — 날짜 + 시각(from_hour·to_hour) → 시작·끝 시각 (2026-12-08)
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
 │   ├── detect.py            PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
+│   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
-│   └── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
+│   ├── test_day_range.py    이력 조회 범위 시험 (pytest, GPU·DB 없이, 2026-12-08)
+│   ├── test_stats.py        통계·면·결함 종류 조회 시험 (pytest, TEST_DATABASE_URL 필요, 2026-12-08)
+│   ├── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
+│   ├── test_summary.py      /summary 집계 시험 (pytest, 시험용 PostgreSQL — TEST_DATABASE_URL 없으면 건너뜀, 2026-12-04)
+│   └── test_ws_stats.py     연결 통계 시험 (pytest, GPU·DB 없이)
 ├── gateway/                 WebRTC 게이트웨이 (이미지 a4-gateway, 빌드 컨텍스트 = gateway/)
 │   ├── Dockerfile
 │   ├── README.md
@@ -77,14 +82,13 @@ $PWD/
 │   ├── requirements.txt
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
 ├── tools/                   운영 도구 (이미지에 안 들어감)
-│   └── check_models.py      모델 교체 전 확인 (§6.7). a4-api 이미지 안에서 돌린다
+│   └── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
 ├── models/                  ← 사람이 둔다. PD·QI .pt 두 개 (a4-api에 읽기 전용으로 붙인다)
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 몇 장 (.jpg)
 └── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
 ```
 
-- `api/`에 **8개**(숨김 파일 `.dockerignore` 포함, `ls -A api`), `gateway/`에 **5개**가 있어야 한다. 최상위에는 `.py`·`Dockerfile`이 없어야 한다.
-- 이상탐지 코드(`a4_common.py`, `corelib/` 10개, `prepare_a4.py`, `build_a4.py`, `smoke_a4.py`, `bench_a4.py`)는 **없어야 한다** (2026-10 전환 때 지웠다. 처음 설치 ①은 `api/`를 새 코드로 통째로 바꾼다). 남아 있어도 이미지에는 복사되지만 아무도 쓰지 않는다.
+- 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다 (§5.1). `api/`에 **10개**, `gateway/`에 **5개**가 있다. 최상위에는 `.py`·`Dockerfile`이 없어야 한다.
 
 **실행하면 생기는 폴더** (호스트 볼륨, 컨테이너를 지워도 남는다)
 
@@ -96,8 +100,6 @@ frames/<날짜>/<result_id>.jpg     옛 결함 프레임 원본 (2026-11-06 전.
 results/<날짜>/<result_id>/overlay.jpg  결과 오버레이 (§4.2)
 db/                               PostgreSQL 데이터 (a4-db). 호스트에서 직접 건드리지 않는다
 stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 된다)
-archive_a4_<날짜>/                이상탐지 단계의 코드·데이터·기록 보관 (2026-10 전환 때)
-archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤프 보관 (§5.A)
 ```
 
 ---
@@ -135,8 +137,8 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
                                        NG·REVIEW이고 마지막 저장 후 SAVE_INTERVAL_S(1초) 지남 → 저장
 ```
 
-- **면 검사** (`stream.Inspections`, 2026-11-23 — 그 전의 "1초 무소식이면 제품 끝"(`stream.Products`)을 대신한다): 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨(엣지·상면·하면비닐). 면이 잡히면 검사를 시작하고, **같은 면이 연속 `INSPECT_FRAMES`(5)장**이면 판정해 `product_end`(`end_reason` `done`)를 보낸다. 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`)로 두고 그 면으로 새로 시작, 면이 없는 프레임이 오면 미완료. 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건). 미완료·연결 끊김(`disconnect`)은 `products` 행에 기록만 하고 (`decision` NULL) 앱에는 보내지 않는다. 시간 규칙이 없어 타이머도 없다. 제품 경계는 알지 못한다 (추적기 없음).
-- **판정**: 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 1)장 이상이면 `FAIL` — 그중 NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
+- **면 검사** (`stream.Inspections`, 2026-11-23 — 그 전의 "1초 무소식이면 제품 끝"(`stream.Products`)을 대신한다): 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨(엣지·상면·하면비닐). 면이 잡히면 검사를 시작하고, **같은 면이 연속 `INSPECT_FRAMES`(8, 2026-12-03 전 5)장**이면 판정해 `product_end`(`end_reason` `done`)를 보낸다. 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`)로 두고 그 면으로 새로 시작, 면이 없는 프레임이 오면 미완료. 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건). 미완료·연결 끊김(`disconnect`)은 `products` 행에 기록만 하고 (`decision` NULL) 앱에는 보내지 않는다. 시간 규칙이 없어 타이머도 없다. 제품 경계는 알지 못한다 (추적기 없음).
+- **판정**: 8장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상이면 `FAIL` — 그중 NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `defect_seqs`는 결함 프레임 seq 전부(seq 순, 2026-12-03 — 앱이 사진을 가로로 늘어놓는다). `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
 - **피드백 모드**: `/ws?mode=manual|auto`(게이트웨이는 `/offer`의 `feedback_mode`를 넘긴다). 제품의 피드백 초기값이 수동이면 `NOT_ENTERED`(미입력), 자동이면 `NONE`(피드백 없음). 사람은 `PUT /products/{id}/feedback`으로 `CORRECT`·`WRONG`·`UNSURE`를 넣고 바꾼다 (누구나, 변경 기록 `feedback_log`).
 - **저장**: 제품 프레임은 **전부** 사진(§4.2)과 `frames` 행을 남긴다. 결함 프레임(NG·REVIEW)은 그와 별도로 **연결마다 1초에 최대 1장** 오버레이와 `results` 행을 남기고, 그 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙는다 (나머지는 `null`).
 - 순서: `inspect`를 **먼저 보내고** 사진·오버레이·DB 행은 뒤에서 쓴다. 기록은 연결마다 한 줄로 차례대로 한다 (`products` → `results` → `frames` 외래 키 순서). 그래서 `inspect`를 받자마자 오버레이를 요청하면 `404`일 수 있다 (앱은 0.5초 뒤 한 번 더).
@@ -147,22 +149,22 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 
 | 파일 | 이름 | 값 | 뜻 |
 |---|---|---|---|
-| `api/detect.py` | `QI_CONF` | 0.25 (임시) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 |
-| | `PD_CONF` | 0.25 | PD 상자로 인정하는 conf (Ultralytics 기본값) |
+| `api/detect.py` | `QI_CONF` | 0.3 (2026-12-03, 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.3 → NG > 0.33, REVIEW 0.27~0.33, 하한 0.27) |
+| | `PD_CONF` | 0.3 (2026-12-03, 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격 (학습 격자) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
 | | `DEVICE` | 0 | 컨테이너에 보이는 첫 GPU |
 | `api/stream.py` | `REVIEW_MARGIN` | 0.1 | REVIEW 폭 (T 대비) |
-| | `INSPECT_FRAMES` | 5 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23) |
-| | `DEFECT_MIN_FRAMES` | 1 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23, 현장 시험으로 2·3 등으로 조정) |
+| | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
+| | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
 | `api/api.py` | `SAVE_INTERVAL_S` | 1.0 | 결함 프레임(오버레이·`results`) 저장 간격 (연결마다) |
 | | `FRAME_JPEG_QUALITY` | 90 | 제품 프레임 사진 JPEG 품질 (I420 원본을 받았을 때. JPEG를 받으면 그대로 저장) |
 | | `STORAGE_SCAN_S` | 300 | `/storage` 용량 계산 간격 |
 
 - 게이트웨이의 `FORWARD_FPS`(초당 10장 간격 제한)는 2026-11-06에 없앴다. 도착 간격이 조금만 흔들려도 다음 장을 버리므로 2026-11-05 실측 초당 약 7장의 원인으로 봤다. 그러나 없앤 뒤에도 2026-11-09 서버 도착이 초당 6.9장이었다 — 원인은 앱이 프레임을 넣은 뒤 100ms를 쉬어 주기가 100ms + 변환 시간이 된 것이다. 2026-11-09부터 앱은 HMD 프레임을 받는 대로 보낸다 (초당 약 12장, HMD 송출 속도가 상한). API는 가장 최근 프레임만 처리한다.
 
-- 설정값은 코드에 있다. **바꾸면 이미지를 다시 빌드하고 컨테이너를 새로 만든다** (§6.1).
+- 설정값은 코드에 있다. **바꾸면 이미지를 다시 빌드하고 컨테이너를 새로 만든다** (§5.1).
 - 환경변수 `CONSECUTIVE_N`(연속 판정 알림)은 없어졌다. `docker run`에서 넘기지 않았으므로 명령은 바뀌지 않는다.
 
 ### 3.6 `/predict` — 사진 한 장 확인용
@@ -190,11 +192,13 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 | `inspect_saved` | 결함 프레임을 저장한 뒤 (연결마다 1초에 최대 1건) | result_id, session, source, client, station, seq, decision, defect_label, score, detections, products(개수), frame_size, threshold, checkpoint, file(원본 경로, 실패면 null), ms(decode/pd/qi) |
 | `frame_save_error` | 제품 프레임 사진 저장 실패 (디스크 등) | session, seq, error |
 | `result_save_error` | 오버레이 저장 실패 | result_id, error |
-| `product_end` | 면 검사가 끝난 뒤 (DB 행을 채운 뒤). 미완료도 남는다 | session, source, client, station, mode, product_id, face, started_at, ended_at, end_reason(`done`/`incomplete`/`disconnect`), decision(미완료는 null), ai_decision, defect_label, frames, defect_frames, best_seq, best_result_id, result_ids, threshold, feedback_mode, feedback |
+| `product_end` | 면 검사가 끝난 뒤 (DB 행을 채운 뒤). 미완료도 남는다 | session, source, client, station, mode, product_id, face, started_at, ended_at, end_reason(`done`/`incomplete`/`disconnect`), decision(미완료는 null), ai_decision, defect_label, frames, defect_frames, best_seq, defect_seqs, best_result_id, result_ids, threshold, feedback_mode, feedback |
 | `feedback` | `PUT /products/{id}/feedback` 성공 | product_id, value, source(`live`/`history`), device |
 | `storage_scan`, `storage_scan_error` | `/storage` 용량 계산 (`STORAGE_SCAN_S`마다) | ms, data_bytes / error |
 | `write_error`, `write_timeout` | 연결의 기록 줄에서 예외 · 끊긴 뒤 60초 안에 남은 기록을 못 끝냄 | error / pending |
-| `ws_close` | 연결 종료 | session, source, client, station, mode, duration_s, frames, processed, skipped_frames, product_frames, defect_frames, saved, products, done, incomplete, ms_avg(decode/pd/qi), error — duration_s부터 error까지는 DB `sessions.stats`에도 같은 값 (2026-11-09) |
+| `ws_stats` | 연결 중 5초마다 (2026-12-02, 게이트웨이·직접 연결 모두) | session, source, client, station, mode, window_s, frames, kb_avg, mbps, gap_max_ms, broken, processed, lagged, product_frames, decisions(OK/REVIEW/NG), ms_avg(decode/pd/qi), rx_to_send_ms(avg/max), sent(searching/inspect/product_end), send_failed, total_frames, total_processed — 아래 표 |
+| `ws_message` | 앱(또는 게이트웨이)에 보낸 메시지 중 OK `inspect`가 아닌 것 (2026-12-02 — 전에는 게이트웨이 `a4_message`) | session, source, client, station, mode, message(보낸 메시지 그대로 — `searching`, NG·REVIEW `inspect`, `product_end`) |
+| `ws_close` | 연결 종료 | session, source, client, station, mode, duration_s, frames, processed, skipped_frames, product_frames, defect_frames, ms_avg(decode/pd/qi), bytes, gap_max_ms, decisions, rx_to_send_ms, sent, send_failed, saved, products, done, incomplete, error, close — duration_s부터 close까지는 DB `sessions.stats`에도 같은 값 (2026-11-09, 2026-12-02 bytes부터 close까지·sent 등 추가) |
 
 **`ws_close` 숫자** (연결 하나):
 
@@ -209,12 +213,20 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 | `products` | 이 연결에서 시작한 면 검사 수 = `done` + `incomplete` |
 | `done`, `incomplete` | 완료한 검사 수(같은 면 5장, 앱에 결과를 보냄) · 끊긴 검사 수(5장 전에 다른 면·면 없음·연결 끊김). **미완료가 많으면** PD가 같은 면을 5장 연속 못 잡는 것 — 규칙 완화를 검토한다 (2026-11-23) |
 | `ms_avg` | 프레임 한 장 평균 ms. decode·pd는 `processed`로, qi는 `product_frames`로 나눈다 (QI는 제품 프레임에서만 돈다). qi는 타일 하나가 아니라 **프레임 한 장**(1080p 8타일, 4K 32타일) 기준이다 |
+| `bytes` | 받은 바이트. 직접 연결은 JPEG, 게이트웨이 경로는 I420 원본(1440×1080 한 장 약 2.3MB) 크기라 두 경로의 값 크기가 다르다 |
+| `gap_max_ms` | 프레임 도착 간격의 최대값. 네트워크가 막히면 커진다 (직접 연결은 TCP라 손실 대신 멈칫으로 나타난다) |
+| `decisions` | 보낸 `inspect`의 판정별 수 {OK, REVIEW, NG} — 합 = `product_frames`, REVIEW + NG = `defect_frames` |
+| `rx_to_send_ms` | {avg, max} 프레임을 받은 때부터 그 프레임의 메시지를 보낸 때까지 — A4 API 안의 지연(처리가 밀린 대기 + 디코딩·PD·QI) |
+| `sent`, `send_failed` | 보낸 메시지 수 {searching, inspect, product_end} (연결 직후의 첫 `searching`은 빼고) · 보내기 실패 수 |
+| `close` | 끊긴 이유 — `{"by": "client", "code", "reason"}` 앱·게이트웨이가 닫음(1000 정상 종료, 1001 떠남, 1005·1006 닫는 코드 없이 끊김 — 네트워크 끊김·강제 종료) · `{"by": "send_failed", "error"}` 메시지를 보내다 실패 · `{"by": "server", "error"}` 처리 중 예외(`error`와 같다) |
+
+**`ws_stats`** (5초마다): `ws_close`와 같은 이름의 **5초 증가분**이다. 더해 `kb_avg`(한 장 평균 KB), `mbps`(받은 속도), `lagged`(처리가 밀려 건너뛴 수 = frames − processed − broken, 처리 중인 장 때문에 ±1), `broken`(= skipped_frames), `total_frames`·`total_processed`(누적). 앱 통신 로그의 5초 요약, 게이트웨이 `video_stats`와 같은 간격이라 같은 시각끼리 맞춰 본다 — 받은 수가 줄고 `gap_max_ms`가 크면 네트워크, 받은 수는 그대로인데 `lagged`·`rx_to_send_ms`가 크면 서버 처리, `send_failed`면 서버 → 앱 구간.
 
 - **처리가 밀려 건너뛴 수** = `frames − processed − skipped_frames`. 실제 처리 속도(fps)는 `processed / duration_s`다. 단 `duration_s`에는 영상이 오지 않은 시간도 들어가므로, 비추는 동안의 속도는 `frames` 행·`inspect_saved`의 `seq` 간격으로 본다 (2026-11-05 로그 분석).
 - 연결 사이에 합칠 때는 평균의 평균을 내지 않는다 — `ms_avg × 횟수`로 합계를 되살려 더한 뒤 나눈다.
 - `/predict`의 `ms.pd`·`ms.qi`는 모델 락 대기를 포함한다. `/ws`의 `ms`도 같다 (다른 연결·`/predict`와 모델을 나눠 쓴다).
-- `/ws`는 프레임마다 로그를 남기지 않는다 (저장한 결함 프레임만 `inspect_saved`). 메시지 흐름은 게이트웨이 로그 `a4_message`(NG·REVIEW, `searching`)와 `relay_summary`(개수)에서 본다.
-- 게이트웨이 이벤트는 `gateway/README.md`. 두 로그는 `ws_close.client` = 게이트웨이 `peer`로 맞추고, `relay_summary.inspect` = `ws_close.product_frames`여야 한다.
+- `/ws`는 OK `inspect`를 한 줄씩 남기지 않는다(초당 10여 개 — 개수는 `ws_stats`·`ws_close`의 `decisions`). 메시지 흐름은 `ws_message`(`searching`, NG·REVIEW `inspect`, `product_end`)에서 본다. 게이트웨이 경로와 직접 연결이 같은 기록을 남긴다 (2026-12-02 — 전에는 게이트웨이 `a4_message`에만 있었다).
+- 게이트웨이 이벤트는 `gateway/README.md` — WebRTC에만 있는 것(`video_stats`: 패킷·손실·jitter·디코딩, `peer_state`, 앱에 못 보낸 메시지 `a4_undelivered`, `relay_summary`)만 남긴다. 두 로그는 `ws_close.client` = 게이트웨이 `peer`로 맞추고, `relay_summary.inspect` = `ws_close.product_frames`여야 한다.
 - 없어진 이벤트 (2026-11-03): `product_reset`, `ws_frame`, `ws_result`, `result_timeout`, `result_late`, `decision`.
 
 ### 4.2 프레임·결과 저장
@@ -231,13 +243,13 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 
 ### 4.3 DB (`a4-db`, PostgreSQL 17)
 
-스키마는 `a4-api` 기동 시 없으면 만든다 (`db.py`의 `SCHEMA`, `CREATE … IF NOT EXISTS`·`ALTER … ADD COLUMN IF NOT EXISTS`). 기록 주체는 `a4-api`뿐이다. 2026-11-06에 `products`·`frames`·`feedback_log` 테이블과 `sessions.feedback_mode`를, 2026-11-09에 `sessions.config`·`sessions.stats`를, 2026-11-23에 `products.face`·`products.best_seq`를 더했다 — 옛 테이블·행은 그대로 둔다 (옛 행의 새 열은 NULL).
+스키마는 `a4-api` 기동 시 없으면 만든다 (`db.py`의 `SCHEMA`, `CREATE … IF NOT EXISTS`·`ALTER … ADD COLUMN IF NOT EXISTS`). 기록 주체는 `a4-api`뿐이다. 2026-11-06에 `products`·`frames`·`feedback_log` 테이블과 `sessions.feedback_mode`를, 2026-11-09에 `sessions.config`·`sessions.stats`를, 2026-11-23에 `products.face`·`products.best_seq`를, 2026-12-03에 `products.defect_seqs`를 더했다 — 옛 테이블·행은 그대로 둔다 (옛 행의 새 열은 NULL).
 
 | 테이블 | 내용 |
 |---|---|
 | `stations` | 등록된 스테이션. SQL로 추가한다 (§5 ⑥) |
 | `sessions` | `/ws` 세션. `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `api.CONFIG`: `checkpoint`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등 13개. 2026-11-23 전 세션은 `segment_end_s`·`confirm_window`·`confirm_hits`·`face_min_frames`), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
-| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
+| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`(결함 프레임 seq 전부, 2026-12-03), `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
 | `frames` | **제품 프레임 하나**: (`session_id`, `seq`), `product_id`, `ts`, `decision`, `score`, `defect_label`, `products`(PD 상자), `detections`, `frame_size`, `file`(사진 경로), `result_id`. 스테이션 하나당 초당 약 12행 (앱이 보내는 만큼) |
 | `feedback_log` | 피드백 변경 한 줄: `product_id`, `before`, `after`, `source`(live/history), `device`, `changed_at` |
 | `results` | **저장한 결함 프레임 하나** (1초에 1장): `status`(항상 `done`), `decision`(NG·REVIEW), `defect_label`, `score`, `scores`(`[score]`), `threshold`, `detections`, `frame_size`, `checkpoint`, `frames_dir`(사진 경로 — `frames.file`과 같다), `overlay_path`, `attempt`(그 연결의 `seq`), `captured_at` = `result_at` |
@@ -245,7 +257,7 @@ archive_product_mode/            제품 단위 단계의 코드·문서·DB 덤�
 
 - 행은 파일(원본·오버레이)을 쓴 뒤에 `done`으로 한 번에 넣는다. 그래서 조회에 행이 보이면 이미지도 있다.
 - 제품 단위 때의 행(`pending`·`failed`, 여러 장의 `scores`, `alert_id`)도 같은 테이블에 남아 있다. 기간을 섞어 볼 때는 `scores`의 길이나 날짜·`checkpoint`로 나눈다.
-- 엔드포인트: `GET /results/{id}`, `GET /results/{id}/overlay`, `PUT /products/{id}/feedback`, `GET /products`, `GET /products/{id}`, `GET /products/{id}/frames`, `GET /products/{id}/frames/{seq}.jpg`, `GET /storage` (규격은 `A4_WEBRTC_API.md` §4). 조회 응답의 `alert`는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 `null`이다. `POST /results/{id}/decision`은 없어졌다 (`404`).
+- 엔드포인트: `GET /results/{id}`, `GET /results/{id}/overlay`, `PUT /products/{id}/feedback`, `GET /products`, `GET /products/{id}`, `GET /products/{id}/frames`, `GET /products/{id}/frames/{seq}.jpg`, `GET /summary`, `GET /stats`, `GET /classes`, `GET /storage` (규격은 `A4_WEBRTC_API.md` §4). 조회 응답의 `alert`는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 `null`이다. `POST /results/{id}/decision`은 없어졌다 (`404`).
 - 풀 설정(연결 대기 1초, 꺼낼 때 연결 확인)의 근거는 `A4_PLAN.md`(보관) §7.5·§8-16. 이번 전환에서 바뀌지 않았다.
 
 ```bash
@@ -321,7 +333,7 @@ FROM sessions WHERE station_id = 'ST-02' ORDER BY opened_at DESC LIMIT 10;
 SQL
 ```
 
-**② 면 검사 (최근 20건)** — 완료(`end` `done`)는 `frames` 5·`decision` 있음, 미완료(`incomplete`·`disconnect`)는 `frames` 1~4·`decision` 비어 있음. 한 면을 오래 비추면 같은 면 `done`이 여러 건 이어진다. `best_seq`는 앱 카드 사진의 프레임. `feedback`은 수동 모드면 누르기 전 `NOT_ENTERED`, 자동 모드면 `NONE`.
+**② 면 검사 (최근 20건)** — 완료(`end` `done`)는 `frames` 8(2026-12-03 전 5)·`decision` 있음, 미완료(`incomplete`·`disconnect`)는 `frames` 1~7·`decision` 비어 있음. 한 면을 오래 비추면 같은 면 `done`이 여러 건 이어진다. `best_seq`는 앱 카드 사진의 프레임. `feedback`은 수동 모드면 누르기 전 `NOT_ENTERED`, 자동 모드면 `NONE`.
 
 ```bash
 docker exec -i a4-db psql -U a4 -d a4 <<'SQL'
@@ -437,88 +449,41 @@ SQL
 
 ## 5. 배포
 
-**설치는 "처음 설치 ①~⑧"** (단계별, 설명 포함). **전부 지우고 다시 설치할 때는 §5.C** — ①~⑦과 같은 명령을 한 번에 붙여 넣는다 (데이터 영구 삭제). 코드만 바꿀 때는 §6.1. 5.A·5.B는 그때그때의 전환 기록이다.
+평소에는 **§5.1**만 쓴다 — 코드를 받아 바뀐 이미지만 다시 빌드하고 그 컨테이너만 새로 만든다. 새 서버는 §5.2, 데이터까지 지우고 처음부터는 §5.3.
 
-### 5.A 제품 단위 → 프레임 단위 전환 (gpudev, 2026-11)
+### 5.1 코드·설정값이 바뀌었을 때 (업데이트)
 
-이미 PD·QI(제품 단위, 2026-10-29 코드)로 돌고 있는 서버에 이번 코드를 올리는 절차다. `a4-db`와 그 데이터·비밀번호는 그대로 쓴다. 처음 설치하는 서버는 아래 ①~⑧을 따른다. 근거와 변경 내용은 `PLAN_realtime_inspect.md`.
+코드는 **빌드할 때 이미지에 복사된다.** 파일을 바꿔도 다시 빌드하고 컨테이너를 새로 만들기 전에는 옛 코드로 돈다 (`docker restart`도 옛 이미지 그대로). 설정값(§3.5)도 코드라 같다.
+
+- 옛 코드를 따로 보관하거나 옮겨 둘 필요가 없다 — 되돌리려면 옛 코드를 받아(예: `git checkout <커밋>`) 같은 절차를 밟는다.
+- DB·사진·로그는 그대로 둔다. 새 테이블·열은 `a4-api`가 기동 때 스스로 더한다 (`CREATE TABLE IF NOT EXISTS`·`ADD COLUMN IF NOT EXISTS`, 옛 행의 새 열은 빈 값) — 따로 덤프·마이그레이션하지 않는다.
+
+| 바뀐 곳 | 할 일 |
+|---|---|
+| `api/` | 아래 1·2·3 (API만 잠깐 끊긴다) |
+| `gateway/` | 아래 1·4·5 |
+| 둘 다, 또는 응답 필드·`/ws` 연결 방식 | 1~5 (API와 게이트웨이를 같이) |
+| 문서(`*.md`)·`tools/`만 | 1만 (다시 띄울 것 없음) |
 
 ```bash
-cd /home/admin/odServer   # 프로젝트 폴더 ($PWD)
+# 1. 코드 받기 — 서비스는 계속 돈다
+cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
+git pull                  # 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다
+git diff --stat ORIG_HEAD HEAD -- .   # 이번에 바뀐 파일 — api/ 인지 gateway/ 인지 본다 (덮어썼으면 건너뛴다)
+```
 
-# 1. 지금 코드·문서 보관 (되돌릴 때 쓴다) — 서비스는 계속 돈다
-mkdir -p archive_product_mode && cp -a api gateway DEPLOY.md A4_WEBRTC_API.md archive_product_mode/ && ls archive_product_mode
+```bash
+# 2. API 빌드 — 서비스는 계속 돈다. BUILD OK 가 안 나오면 여기서 멈춘다 (3을 실행하면 옛 이미지로 다시 뜬다)
+docker build -t a4-api api/ \
+  && diff <(docker run --rm --entrypoint sh a4-api -c 'sha256sum *.py') <(cd api && sha256sum *.py) \
+  && echo "BUILD OK — 이미지 안 코드 = 지금 코드"
+```
 
-# 2. 새 코드·문서 복사 (예: 묶음을 /tmp/new에 풀었을 때) → 빌드. 빌드가 실패하면 여기서 멈춘다 (서비스 그대로)
-cp -a /tmp/new/api/. api/
-cp -a /tmp/new/gateway/. gateway/
-cp /tmp/new/DEPLOY.md /tmp/new/A4_WEBRTC_API.md /tmp/new/PLAN_realtime_inspect.md .
-ls -A api; ls gateway
-#   기대: api 8개 (.dockerignore Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py)
-#         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
-grep -c "def judge" api/stream.py; grep -c "decision\")" gateway/gateway.py
-#   기대: 1 / 0 (새 stream.py, decision 프록시 없음)
-docker build -t a4-api api/ --no-cache
-docker build -t a4-gateway gateway/ --no-cache
-
-# 3. DB 덤프 — 여기서부터 서비스 중단
-docker exec a4-db pg_dump -U a4 a4 > archive_product_mode/a4_db.sql && ls -l archive_product_mode/a4_db.sql
-docker rm -f a4-gateway a4-api
-
-# 4. 옛 pending 행 정리 — 새 코드에는 만료 처리가 없다. API를 지운 뒤에 해야 새 pending이 생기지 않는다
-docker exec a4-db psql -U a4 -d a4 -c "UPDATE results SET status = 'failed' WHERE status = 'pending';"
-
-# 5. API·게이트웨이 기동 — §6.1처럼 비밀번호를 읽고 §5 ⑤의 docker run(바뀌지 않음), startup·db_ready 확인, 이어서 §5 ⑦
-export A4_DB_PASSWORD=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
+```bash
+# 3. API 다시 띄우기 — 모델을 읽는 동안(수십 초) 판정이 끊긴다. 앱은 스스로 다시 연결한다
+A4_DB_PASSWORD=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
 [ -n "$A4_DB_PASSWORD" ] && echo "password set" || echo "EMPTY — 여기서 멈춘다"
-```
-
-- 6. §5 ⑧ 확인. 7. `A4_WEBRTC_API.md` 머리말을 배포 날짜와 확인 결과로 고치고, §8의 "확인하지 않은 것"을 옮긴다. 8. 앱 개발자에게 알린다 (개발 서버가 새 규격으로 바뀐다).
-- **되돌리기**: `archive_product_mode/`의 `api`·`gateway`를 제자리로 복사해 다시 빌드하고 같은 명령으로 띄운다. DB는 새 행이 더해지기만 하므로 그대로 둬도 된다 (옛 코드는 새 행을 제품 단위 결과로 조회할 뿐이다).
-- 옛 제품 단위 코드의 연속 판정 알림은 되돌린 뒤 새 행(결함 프레임)까지 세게 된다. 되돌린 뒤 알림이 이상하면 스테이션별 마지막 알림 이후 행을 확인한다.
-
-### 5.B 프레임 단위 → 제품 단위·피드백 (gpudev, 2026-11-06 코드)
-
-2026-11-03 코드(프레임 단위)로 돌고 있는 서버에 이번 코드를 올린다. `a4-db`와 데이터·비밀번호는 그대로 쓰고, 새 테이블은 API가 기동하며 만든다. **`product_frames/` 폴더를 새로 붙여야 한다** — 빠뜨리면 사진이 컨테이너 안에 쌓였다가 컨테이너를 다시 만들 때 사라지고, `/storage`의 디스크 값도 컨테이너 기준이 된다.
-
-**블록마다 따로 붙여 넣고, 기대한 결과가 나왔을 때만 다음 블록으로 간다.** 한 번에 붙여 넣으면 빌드가 실패해도 다음 줄이 그대로 실행돼 옛 이미지로 다시 뜬다 (2026-11-09 gpudev에서 실제로 그랬다).
-
-```bash
-# 1. 지금 코드·문서 보관 — 서비스는 계속 돈다
-cd /home/admin/odServer   # 프로젝트 폴더 ($PWD)
-mkdir -p archive_frame_mode && cp -a api gateway DEPLOY.md A4_WEBRTC_API.md archive_frame_mode/ && ls archive_frame_mode
-#   기대: api gateway DEPLOY.md A4_WEBRTC_API.md
-```
-
-```bash
-# 2. 새 코드·문서 복사
-cp -a /tmp/new/api/. api/
-cp -a /tmp/new/gateway/. gateway/
-cp /tmp/new/DEPLOY.md /tmp/new/A4_WEBRTC_API.md /tmp/new/PLAN_product_feedback.md .
-grep -c "class Inspections" api/stream.py; grep -c "def to_i420" gateway/gateway.py
-#   기대: 1 / 1 (2026-11-23 전 코드로 이 절차를 밟을 때는 "class Products")
-```
-
-```bash
-# 3. 빌드 — 서비스는 계속 돈다. BUILD OK가 안 나오면 여기서 멈춘다
-#    --no-cache를 쓰지 않는다: Dockerfile·requirements.txt가 그대로라 apt·pip 층은 캐시를 쓰고 코드(COPY)만 새로 들어간다.
-#    gpudev는 컨테이너 안에서 archive.ubuntu.com:80에 닿지 않아(2026-11-09) apt를 다시 돌리면 빌드가 실패한다.
-docker build -t a4-api api/ && docker build -t a4-gateway gateway/ && echo "BUILD OK"
-docker run --rm --entrypoint grep a4-api -c "class Inspections" stream.py
-docker run --rm --entrypoint grep a4-gateway -c "def to_i420" gateway.py
-#   기대: BUILD OK, 1, 1 — 0이면 이미지가 옛 코드다
-```
-
-```bash
-# 4. 사진 폴더, DB 덤프 — 여기서부터 서비스 중단
-mkdir -p product_frames archive_frame_mode
-docker exec a4-db pg_dump -U a4 a4 > archive_frame_mode/a4_db.sql && ls -l archive_frame_mode/a4_db.sql
-#   기대: 파일 크기가 0보다 크다
-docker rm -f a4-gateway a4-api
-
-# 5. API 다시 띄우기 — 비밀번호를 a4-db 설정에서 읽는다. EMPTY면 여기서 멈춘다 (비면 DB 접속 실패로 재시작만 반복)
-export A4_DB_PASSWORD=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
-[ -n "$A4_DB_PASSWORD" ] && echo "password set" || echo "EMPTY — 여기서 멈춘다"
+docker rm -f a4-api
 docker run -d --name a4-api --gpus '"device=0"' -p 8000:8000 --restart unless-stopped \
   --network a4-net \
   -e DATABASE_URL="postgresql://a4:$A4_DB_PASSWORD@a4-db:5432/a4" \
@@ -532,152 +497,40 @@ docker run -d --name a4-api --gpus '"device=0"' -p 8000:8000 --restart unless-st
 timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; done' \
   && echo "API ready" || docker logs --tail 30 a4-api
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2
-#   기대: startup 다음 db_ready (db_ready가 없으면 비밀번호·DB 확인)
-
+#   기대: startup (pd_conf·qi_conf 등 지금 설정값) 다음 db_ready
+docker image prune -f   # 태그가 떨어진 옛 이미지 정리
 ```
 
 ```bash
-# 6. 게이트웨이 다시 띄우기 — 여기서 서비스 재개
-docker run -d --name a4-gateway --network host --restart unless-stopped \
-  -v $PWD/logs/a4-gateway:/app/logs \
-  --log-opt max-size=50m --log-opt max-file=3 \
-  a4-gateway
-until curl -sf -o /dev/null localhost:8080/docs; do sleep 1; done; echo "gateway ready"
-
-```
-
-```bash
-# 7. 새 테이블·마운트 확인
-docker exec a4-db psql -U a4 -d a4 -c '\dt'
-#   기대: alerts, decisions, feedback_log, frames, products, results, sessions, stations
-docker inspect a4-api --format '{{range .Mounts}}{{.Destination}} {{end}}'
-#   기대: /app/product_frames 가 들어 있다
-```
-
-- 8. §5 ⑧ 확인에 더해: 앱(또는 `webrtc_client.py --mode manual`)으로 제품을 비췄다 치우면 `product_end`가 오는지, `GET :8080/products?station=ST-02&limit=1`에 그 제품이 보이는지, `product_frames/<오늘>/`에 사진이 쌓이는지, `GET :8080/storage`가 200인지.
-- 9. `A4_WEBRTC_API.md` 머리말을 배포 날짜와 확인 결과로 고치고, 앱 개발자에게 알린다.
-- 5·6의 명령은 §5 ⑤·⑦과 같다 (한쪽을 고치면 다른 쪽도 고친다). 스테이션(§5 ⑥)은 DB에 그대로 있으므로 다시 등록하지 않는다.
-- **되돌리기**: `archive_frame_mode/`의 `api`·`gateway`를 제자리로 복사해 다시 빌드하고, 옛 명령(`product_frames` 마운트 없이)으로 띄운다. 새 테이블은 옛 코드가 쓰지 않으므로 그대로 둬도 된다.
-
-### 5.C 전부 지우고 다시 설치 — 한 번에 (데이터 영구 삭제)
-
-아래 블록 **전체를 한 번에 붙여 넣는다.** 붙여 넣으면 먼저 DB 비밀번호(영문·숫자)를 묻고, 입력하면 나머지가 끝까지 혼자 돈다. 명령은 처음 설치 ①~⑦과 같고 (설명은 거기), 하나의 `bash -euo pipefail`로 돌아 **오류나 `[멈춤]`이 나면 그 자리에서 멈춘다.** ②에서 멈추면 아무것도 지우지 않은 채 옛 서비스가 그대로 돈다. ③에서 10초 기다리는 동안 Ctrl+C면 전체가 취소된다.
-
-- 준비: 새 코드 묶음(저장소 `server/` 폴더)을 `/tmp/new`에, 모델은 `models/`에.
-- **DB·사진·오버레이·로그를 보관하지 않고 지운다** (지우는 것·남는 것은 처음 설치 ③). 데이터를 남기려면 먼저 §6.5 DB 덤프.
-- 끝에 `REDEPLOY OK`가 나오면 처음 설치 ⑧로 확인한다. 중간에 멈췄으면 `[멈춤]` 줄과 바로 위 출력으로 원인을 고친 뒤 블록을 처음부터 다시 붙여 넣는다.
-
-```bash
-cd /home/admin/odServer && bash -euo pipefail <<'REDEPLOY'
-# ── 처음 설치 ①~⑦과 같은 명령 (DEPLOY.md §5.C). ③이 전부 지운다. 오류가 나면 그 자리에서 멈춘다 ──
-echo; echo '══ ① 준비'
-read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; echo
-[[ "$A4_DB_PASSWORD" =~ ^[A-Za-z0-9]+$ ]] && echo "password set" \
-  || { echo "[멈춤] 비밀번호가 비었거나 영문·숫자가 아닌 문자가 있다 — @ : / 등은 DATABASE_URL 을 깨뜨린다. 첫 블록(read)부터 다시"; false; }
-cd /home/admin/odServer   # 프로젝트 폴더 ($PWD)
-#   새 코드 묶음(저장소의 server/ 폴더 — api/ gateway/ DEPLOY.md A4_WEBRTC_API.md PLAN_*.md)을 /tmp/new 에 풀어 둔다
-ls /tmp/new/api/api.py /tmp/new/gateway/gateway.py /tmp/new/DEPLOY.md >/dev/null && echo "새 코드 OK" || { echo "[멈춤] /tmp/new 에 새 코드가 없다"; false; }
-rm -rf api gateway
-cp -a /tmp/new/api /tmp/new/gateway .
-cp /tmp/new/*.md .
-ls -A api; ls gateway
-#   기대: api 8개 (.dockerignore Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py)
-#         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
-#   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
-for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
-  ls -l "models/$m" || { echo "[멈춤] models/$m 없음"; false; }
-done
-
-echo; echo '══ ② 빌드'
-#   --no-cache: 캐시 없이 처음부터 빌드한다 (apt·pip 패키지도 새로 받는다).
-#   a4-api 의 apt 는 mirror.kakao.com 을 쓴다 — gpudev DNS 가 archive.ubuntu.com 을 접속 안 되는 주소로 알려 주기 때문 (2026-11-09, Dockerfile)
-docker build --no-cache -t a4-api api/
-docker build --no-cache -t a4-gateway gateway/
-diff <(docker run --rm --entrypoint sh a4-api -c 'sha256sum *.py') <(cd api && sha256sum *.py) \
+# 4. 게이트웨이 빌드 (gateway/ 가 바뀌었을 때만) — 서비스는 계속 돈다. BUILD OK 가 안 나오면 여기서 멈춘다
+docker build -t a4-gateway gateway/ \
   && diff <(docker run --rm --entrypoint sh a4-gateway -c 'sha256sum *.py') <(cd gateway && sha256sum *.py) \
-  && echo "BUILD OK — 이미지 안 코드 = 새 코드" \
-  || { echo "[멈춤] 빌드 실패 또는 이미지 안 코드가 다르다 — 옛 서비스는 그대로 돈다. ③으로 가지 않는다"; false; }
-echo; echo '══ ③ 내리기·지우기'
-#   여기서부터 서비스 중단. 컨테이너·네트워크를 지우고 데이터를 보관하지 않고 지운다 (남기려면 먼저 §6.5 DB 덤프).
-#   처음 설치하는 서버에서는 지울 것이 없어 그냥 지나간다. 지우기 전 10초 — §5.C 로 한 번에 실행할 때는 이때 Ctrl+C 면 전체가 취소된다
-docker ps -a --format '{{.Names}}  {{.Status}}' | grep '^a4-' || echo "(a4- 컨테이너 없음)"
-du -sh db product_frames results frames logs stream_out webrtc_out 2>/dev/null || true
-echo "10초 뒤 위 컨테이너와 데이터를 지운다"; sleep 10
-docker rm -f a4-gateway a4-api a4-api-1 a4-db 2>/dev/null || true
-docker network rm a4-net 2>/dev/null || true
-rm -rf db product_frames results frames logs stream_out webrtc_out
-mkdir -p db product_frames results frames logs/a4-api logs/a4-gateway
-docker ps -a --format '{{.Names}}' | grep '^a4-' || echo "a4- 컨테이너 없음 — OK"
-echo; echo '══ ④ DB'
-#   비밀번호는 ①의 첫 블록에서 입력한 값 (a4-db 설정에 들어간다). 새 셸이면 ①의 첫 블록(read)을 다시 실행한다
-[ -n "$A4_DB_PASSWORD" ] && echo "password set" || { echo "[멈춤] 비밀번호가 없다 — ①의 첫 블록(read)부터"; false; }
-docker network create a4-net
-docker run -d --name a4-db --network a4-net --restart unless-stopped \
-  -e POSTGRES_USER=a4 -e POSTGRES_PASSWORD="$A4_DB_PASSWORD" -e POSTGRES_DB=a4 -e TZ=Asia/Seoul \
-  -v $PWD/db:/var/lib/postgresql/data \
-  postgres:17
-#   처음 만들 때는 초기화용 서버가 한 번 떴다 내려간 뒤 진짜 서버가 뜬다 — "ready" 두 번째를 기다린다 (최대 2분)
-for i in $(seq 120); do
-  [ "$(docker logs a4-db 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && break
-  sleep 1
-done
-[ "$(docker logs a4-db 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && echo "DB ready" \
-  || { docker logs --tail 20 a4-db; echo "[멈춤] DB 가 2분 안에 준비되지 않았다"; false; }
-echo; echo '══ ⑤ API'
-A4_DB_PASSWORD=${A4_DB_PASSWORD:-$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')}
-[ -n "$A4_DB_PASSWORD" ] && echo "password set" || { echo "[멈춤] DB 비밀번호가 비었다 — ④부터"; false; }
-docker run -d --name a4-api --gpus '"device=0"' -p 8000:8000 --restart unless-stopped \
-  --network a4-net \
-  -e DATABASE_URL="postgresql://a4:$A4_DB_PASSWORD@a4-db:5432/a4" \
-  -v $PWD/models:/app/models:ro \
-  -v $PWD/logs/a4-api:/app/logs \
-  -v $PWD/frames:/app/frames \
-  -v $PWD/product_frames:/app/product_frames \
-  -v $PWD/results:/app/results \
-  --log-opt max-size=50m --log-opt max-file=3 \
-  a4-api
-timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; done' && echo "API ready" \
-  || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
-docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
-#   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
-docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
-  || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
-echo; echo '══ ⑥ 스테이션 등록'
-#   ST-01: 서버 시험용 (⑧이 쓴다). ST-02: 모바일 앱용 (A4_WEBRTC_API.md §2.1)
-docker exec a4-db psql -U a4 -d a4 -c "INSERT INTO stations (station_id, name) VALUES ('ST-01', '1번 스테이션'), ('ST-02', '2번 스테이션');"
-docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(station_id, ' ' ORDER BY station_id) FROM stations"
-#   기대: ST-01 ST-02
-echo; echo '══ ⑦ 게이트웨이·설치 확인'
+  && echo "BUILD OK — 이미지 안 코드 = 지금 코드"
+```
+
+```bash
+# 5. 게이트웨이 다시 띄우기 — 앱 연결이 끊겼다가 다시 붙는다
+docker rm -f a4-gateway
 docker run -d --name a4-gateway --network host --restart unless-stopped \
   -v $PWD/logs/a4-gateway:/app/logs \
   --log-opt max-size=50m --log-opt max-file=3 \
   a4-gateway
-timeout 60 sh -c 'until curl -sf -o /dev/null localhost:8080/docs; do sleep 1; done' && echo "gateway ready" \
-  || { docker logs --tail 30 a4-gateway; echo "[멈춤] 게이트웨이가 1분 안에 뜨지 않았다"; false; }
-#   설치 확인
-docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(table_name, ' ' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'public'"
-#   기대: alerts decisions feedback_log frames products results sessions stations
-docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(column_name, ' ' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'sessions' AND column_name IN ('config', 'stats')"
-#   기대: config stats
-docker inspect a4-api --format '{{range .Mounts}}{{.Destination}} {{end}}'
-#   기대: /app/models /app/logs /app/frames /app/product_frames /app/results (순서는 다를 수 있다)
-curl -sf -o /dev/null "localhost:8080/products?station=ST-02&limit=1" && curl -sf -o /dev/null localhost:8080/storage \
-  && echo "조회 OK (게이트웨이 → API → DB)" || { echo "[멈춤] :8080 조회 실패"; false; }
-docker ps --format '{{.Names}}  {{.Status}}' | grep '^a4-'
-#   기대: a4-gateway, a4-api, a4-db 모두 Up
-docker image prune -f   # 태그가 떨어진 옛 이미지 정리 (pytorch·postgres·python 기반 이미지와 빌드 캐시는 남는다)
-echo; echo 'REDEPLOY OK — 이어서 처음 설치 ⑧ 확인'
-REDEPLOY
+timeout 60 sh -c 'until curl -sf -o /dev/null localhost:8080/docs; do sleep 1; done' \
+  && echo "gateway ready" || docker logs --tail 30 a4-gateway
+docker image prune -f
 ```
 
-### 처음 설치 (①~⑧) — 지금 기준 설치 절차
+- `--no-cache`는 쓰지 않는다. Dockerfile이 패키지(apt·pip)를 먼저 깔고 코드(`*.py`)를 마지막에 복사하므로, 코드만 바뀌면 패키지 층은 캐시를 쓰고 코드만 새로 들어간다. `Dockerfile`·`requirements.txt`가 바뀌면 바뀐 층부터 알아서 다시 만든다. 2·4의 `BUILD OK`가 이미지 안 코드가 지금 코드와 같은지 확인한다.
+- `docker run` 명령은 §5.2 ⑤·⑦과 같다 (한쪽을 고치면 다른 쪽도 고친다).
+- 서버와 함께 바뀐 앱(모바일·HMD)은 따로 새로 설치한다. 동작 확인이 필요하면 §5.2 ⑧에서 필요한 부분만 돌린다.
 
-처음 설치할 때도, 전부 지우고 다시 설치할 때도 이 절차를 따른다. ①~⑦을 한 번에 실행하는 것이 §5.C다 — **명령이 같다** (한쪽을 고치면 다른 쪽도 글자 하나까지 같게 고친다). 단계마다 블록을 붙여 넣고 `기대`가 나오면 다음으로 간다. 확인이 실패하면 `[멈춤]` 줄이 찍힌다.
+### 5.2 처음 설치 (①~⑧)
+
+새 서버에 처음 설치할 때의 단계별 절차다. 전부 지우고 다시 설치할 때도 같고, ①~⑦을 한 번에 실행하는 것이 §5.3이다 — **명령이 같다** (한쪽을 고치면 다른 쪽도 글자 하나까지 같게 고친다). 단계마다 블록을 붙여 넣고 `기대`가 나오면 다음으로 간다. 확인이 실패하면 `[멈춤]` 줄이 찍힌다.
 
 | 단계 | 하는 일 | 기존 서비스 |
 |---|---|---|
-| ① 준비 | DB 비밀번호 입력, 새 코드로 교체, 모델 확인 | 계속 돈다 |
+| ① 준비 | DB 비밀번호 입력, 코드 받기, 모델 확인 | 계속 돈다 |
 | ② 빌드 | 두 이미지 캐시 없이 빌드, 이미지 안 코드 확인 | 계속 돈다 (실패하면 여기서 멈추고 기존 서비스 유지) |
 | ③ 내리기·지우기 | 컨테이너·네트워크 삭제, 데이터 영구 삭제 | **여기서 중단** |
 | ④ DB | 새 `a4-db` (①에서 입력한 비밀번호) |  |
@@ -691,7 +544,6 @@ REDEPLOY
 - 호스트: CUDA 13을 지원하는 NVIDIA 드라이버, NVIDIA Container Toolkit (`docker run --gpus`).
 - 빌드에 pip(PyPI)와 apt(Ubuntu/Debian 저장소) 접근이 필요하다 (a4-api는 `mirror.kakao.com`을 쓴다 — Dockerfile). `postgres:17`, `pytorch/pytorch:2.10.0-cuda13.0-cudnn9-devel`, `python:3.12-slim` 이미지를 받을 수 있어야 한다.
 - 서버 시간대와 무관하게 아래 `date`는 `TZ=Asia/Seoul`로 쓴다.
-- 2026-10 이상탐지 → PD·QI 전환 때만 필요했던 단계(옛 코드·데이터를 `archive_a4_<날짜>/`로 보관, `corelib/` 등 이상탐지 코드 삭제)는 이 절차에서 뺐다 — git 이력의 이 문서 이전 판과 `A4_PLAN.md`(보관)에 있다.
 
 ### ① 준비
 
@@ -702,14 +554,10 @@ read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; ec
 ```bash
 [[ "$A4_DB_PASSWORD" =~ ^[A-Za-z0-9]+$ ]] && echo "password set" \
   || { echo "[멈춤] 비밀번호가 비었거나 영문·숫자가 아닌 문자가 있다 — @ : / 등은 DATABASE_URL 을 깨뜨린다. 첫 블록(read)부터 다시"; false; }
-cd /home/admin/odServer   # 프로젝트 폴더 ($PWD)
-#   새 코드 묶음(저장소의 server/ 폴더 — api/ gateway/ DEPLOY.md A4_WEBRTC_API.md PLAN_*.md)을 /tmp/new 에 풀어 둔다
-ls /tmp/new/api/api.py /tmp/new/gateway/gateway.py /tmp/new/DEPLOY.md >/dev/null && echo "새 코드 OK" || { echo "[멈춤] /tmp/new 에 새 코드가 없다"; false; }
-rm -rf api gateway
-cp -a /tmp/new/api /tmp/new/gateway .
-cp /tmp/new/*.md .
-ls -A api; ls gateway
-#   기대: api 8개 (.dockerignore Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py)
+cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
+git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
+ls api gateway
+#   기대: api 14개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stats.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
@@ -717,9 +565,9 @@ for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
 done
 ```
 
-- 첫 블록은 비밀번호 입력만 한다 — 입력은 터미널에서 직접 받는다(`< /dev/tty`). 이 블록을 따로 붙여 넣고 입력한 뒤 다음 블록으로 간다. §5.C에서는 붙여 넣자마자 이것을 묻고, 입력하면 나머지가 끝까지 혼자 돈다.
+- 첫 블록은 비밀번호 입력만 한다 — 입력은 터미널에서 직접 받는다(`< /dev/tty`). 이 블록을 따로 붙여 넣고 입력한 뒤 다음 블록으로 간다. §5.3에서는 붙여 넣자마자 이것을 묻고, 입력하면 나머지가 끝까지 혼자 돈다.
 - 비밀번호는 영문·숫자로 정한다 — @ : / 같은 문자는 DATABASE_URL을 깨뜨린다. 화면에 찍히지 않고, `a4-db` 설정에 들어간다.
-- `/tmp/new`에는 저장소 `server/` 폴더를 그대로 둔다. `models/`·`samples/`·`videos/`는 프로젝트 폴더에 있는 것을 쓴다 — `/tmp/new/models`는 복사하지 않는다.
+- 처음이면 저장소를 먼저 받는다 (`git clone`) — 그 `server/` 폴더가 프로젝트 폴더다. 위 `cd` 경로는 gpudev 기준이니 서버에 맞게 바꾼다.
 - ⑧ 시험에 쓸 자료: `samples/`에 제품 사진 몇 장(.jpg), `videos/`에 제품을 찍은 영상. 없으면 ⑧ 전에 넣는다.
 
 ### ② 빌드
@@ -741,8 +589,8 @@ diff <(docker run --rm --entrypoint sh a4-api -c 'sha256sum *.py') <(cd api && s
 ### ③ 내리기·지우기
 
 ```bash
-#   여기서부터 서비스 중단. 컨테이너·네트워크를 지우고 데이터를 보관하지 않고 지운다 (남기려면 먼저 §6.5 DB 덤프).
-#   처음 설치하는 서버에서는 지울 것이 없어 그냥 지나간다. 지우기 전 10초 — §5.C 로 한 번에 실행할 때는 이때 Ctrl+C 면 전체가 취소된다
+#   여기서부터 서비스 중단. 컨테이너·네트워크를 지우고 데이터를 보관하지 않고 지운다 (남기려면 먼저 §6.4 DB 덤프).
+#   처음 설치하는 서버에서는 지울 것이 없어 그냥 지나간다. 지우기 전 10초 — §5.3 으로 한 번에 실행할 때는 이때 Ctrl+C 면 전체가 취소된다
 docker ps -a --format '{{.Names}}  {{.Status}}' | grep '^a4-' || echo "(a4- 컨테이너 없음)"
 du -sh db product_frames results frames logs stream_out webrtc_out 2>/dev/null || true
 echo "10초 뒤 위 컨테이너와 데이터를 지운다"; sleep 10
@@ -754,8 +602,8 @@ docker ps -a --format '{{.Names}}' | grep '^a4-' || echo "a4- 컨테이너 없�
 ```
 
 - 지우는 것: 컨테이너 `a4-gateway`·`a4-api`·`a4-api-1`·`a4-db`, 네트워크 `a4-net`, `db/`(DB 전체 — 기록·스테이션), `product_frames/`, `results/`, `frames/`, `logs/`, `stream_out/`, `webrtc_out/`.
-- 남는 것: `models/`, `samples/`, `videos/`, 보관 폴더(`archive_*/`), 그 밖에 프로젝트 폴더에 있는 다른 파일, 기반 이미지와 빌드 캐시.
-- 단계별로 붙여 넣을 때는 이 블록을 붙여 넣는 것이 곧 삭제다 (10초 대기는 §5.C용).
+- 남는 것: `models/`, `samples/`, `videos/`, 그 밖에 프로젝트 폴더에 있는 다른 파일, 기반 이미지와 빌드 캐시.
+- 단계별로 붙여 넣을 때는 이 블록을 붙여 넣는 것이 곧 삭제다 (10초 대기는 §5.3용).
 
 ### ④ DB
 
@@ -797,7 +645,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -852,7 +700,7 @@ IMG=$(ls samples/*.jpg | head -1); echo "$IMG"
 curl -s -F "file=@$IMG" localhost:8000/predict | python3 -c "
 import sys, json; r = json.load(sys.stdin)
 print(len(r['products']), r['decision'], r['defect_label'], [(d['label'], round(d['conf'], 2)) for d in r['detections']], round(r['score'], 3), r['threshold'])"
-#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.25 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
+#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.3 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
 #   KeyError가 나면 422(제품 없음)다 — PD가 그 사진에서 제품을 못 찾은 것이니 다른 사진으로 바꾼다
 for i in 1 2 3; do curl -s -o /dev/null -F "file=@$IMG" localhost:8000/predict; done
 grep '"event": "predict"' logs/a4-api/$D.jsonl | tail -n 3 | python3 -c "
@@ -953,10 +801,10 @@ for v in videos/*; do
     a4-gateway python webrtc_client.py "/videos/${v##*/}" --station ST-01 --out "/out/${v##*/}"
 done
 #   기대: 연결 상태 connected → searching / inspect OK ×N / inspect seq … NG|REVIEW … result_id … → 영상 끝 → 요약
-grep '"a4_message"' logs/a4-gateway/$D.jsonl | python3 -c "
+grep '"ws_message"' logs/a4-api/$D.jsonl | grep '"source": "gateway"' | python3 -c "
 import sys, json
 m = [json.loads(l)['message'] for l in sys.stdin if json.loads(l)['message']['state'] == 'inspect']
-print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (a4_message에는 NG·REVIEW만 남는다)')"
+print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (ws_message에는 NG·REVIEW만 남는다)')"
 #   기대: ['decision', 'defect_label', 'detections', 'frame_size', 'overlay_url', 'products', 'result_id', 'score', 'seq', 'state', 'threshold']
 grep relay_summary logs/a4-gateway/$D.jsonl | tail -n 1
 grep ws_close logs/a4-api/$D.jsonl | grep '"source": "gateway"' | tail -n 1
@@ -993,21 +841,69 @@ rm -f trunc.jpg bomb.png black.jpg
 - 테스트 결과(`stream_out/`, `webrtc_out/`)도 필요 없으면 지운다.
 - ST-01 결과(저장된 결함 프레임)는 DB·`frames/`·`results/`에 남는다. 앱(ST-02) 기록과는 `station_id`로 나뉜다.
 
----
+### 5.3 전부 지우고 다시 설치 — 한 번에 (데이터 영구 삭제)
 
-## 6. 운영
+아래 블록 **전체를 한 번에 붙여 넣는다.** 붙여 넣으면 먼저 DB 비밀번호(영문·숫자)를 묻고, 입력하면 나머지가 끝까지 혼자 돈다. 명령은 §5.2 ①~⑦과 같고 (설명은 거기), 하나의 `bash -euo pipefail`로 돌아 **오류나 `[멈춤]`이 나면 그 자리에서 멈춘다.** ②에서 멈추면 아무것도 지우지 않은 채 옛 서비스가 그대로 돈다. ③에서 10초 기다리는 동안 Ctrl+C면 전체가 취소된다.
 
-### 6.1 코드나 설정값을 바꿨을 때
-
-코드는 빌드할 때 이미지에 복사된다. `docker restart`는 옛 이미지를 계속 쓰므로 **재빌드 후 컨테이너를 새로 만든다.** `a4-db`는 그대로 둔다.
+- 준비: 모델은 `models/`에. 코드는 블록 안의 `git pull`이 받는다 (PC에서 덮어썼으면 블록의 `git pull` 줄을 지운다).
+- **DB·사진·오버레이·로그를 보관하지 않고 지운다** (지우는 것·남는 것은 §5.2 ③). 데이터를 남기려면 먼저 §6.4 DB 덤프.
+- 끝에 `REDEPLOY OK`가 나오면 §5.2 ⑧로 확인한다. 중간에 멈췄으면 `[멈춤]` 줄과 바로 위 출력으로 원인을 고친 뒤 블록을 처음부터 다시 붙여 넣는다.
 
 ```bash
-docker build --no-cache -t a4-api api/ && echo "BUILD OK"
-docker run --rm --entrypoint grep a4-api -c "class Inspections" stream.py
-#   기대: BUILD OK, 1 — 안 나오면 여기서 멈춘다 (아래를 실행하면 옛 이미지로 다시 뜬다). 2026-11-23 전 코드는 "class Products"
-export A4_DB_PASSWORD=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
-[ -n "$A4_DB_PASSWORD" ] && echo "password set" || echo "EMPTY — 여기서 멈춘다"
-docker rm -f a4-api
+cd /home/admin/odServer && bash -euo pipefail <<'REDEPLOY'
+# ── §5.2 ①~⑦과 같은 명령 (DEPLOY.md §5.3). ③이 전부 지운다. 오류가 나면 그 자리에서 멈춘다 ──
+echo; echo '══ ① 준비'
+read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; echo
+[[ "$A4_DB_PASSWORD" =~ ^[A-Za-z0-9]+$ ]] && echo "password set" \
+  || { echo "[멈춤] 비밀번호가 비었거나 영문·숫자가 아닌 문자가 있다 — @ : / 등은 DATABASE_URL 을 깨뜨린다. 첫 블록(read)부터 다시"; false; }
+cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
+git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
+ls api gateway
+#   기대: api 14개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stats.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
+#         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
+#   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
+for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
+  ls -l "models/$m" || { echo "[멈춤] models/$m 없음"; false; }
+done
+
+echo; echo '══ ② 빌드'
+#   --no-cache: 캐시 없이 처음부터 빌드한다 (apt·pip 패키지도 새로 받는다).
+#   a4-api 의 apt 는 mirror.kakao.com 을 쓴다 — gpudev DNS 가 archive.ubuntu.com 을 접속 안 되는 주소로 알려 주기 때문 (2026-11-09, Dockerfile)
+docker build --no-cache -t a4-api api/
+docker build --no-cache -t a4-gateway gateway/
+diff <(docker run --rm --entrypoint sh a4-api -c 'sha256sum *.py') <(cd api && sha256sum *.py) \
+  && diff <(docker run --rm --entrypoint sh a4-gateway -c 'sha256sum *.py') <(cd gateway && sha256sum *.py) \
+  && echo "BUILD OK — 이미지 안 코드 = 새 코드" \
+  || { echo "[멈춤] 빌드 실패 또는 이미지 안 코드가 다르다 — 옛 서비스는 그대로 돈다. ③으로 가지 않는다"; false; }
+echo; echo '══ ③ 내리기·지우기'
+#   여기서부터 서비스 중단. 컨테이너·네트워크를 지우고 데이터를 보관하지 않고 지운다 (남기려면 먼저 §6.4 DB 덤프).
+#   처음 설치하는 서버에서는 지울 것이 없어 그냥 지나간다. 지우기 전 10초 — §5.3 으로 한 번에 실행할 때는 이때 Ctrl+C 면 전체가 취소된다
+docker ps -a --format '{{.Names}}  {{.Status}}' | grep '^a4-' || echo "(a4- 컨테이너 없음)"
+du -sh db product_frames results frames logs stream_out webrtc_out 2>/dev/null || true
+echo "10초 뒤 위 컨테이너와 데이터를 지운다"; sleep 10
+docker rm -f a4-gateway a4-api a4-api-1 a4-db 2>/dev/null || true
+docker network rm a4-net 2>/dev/null || true
+rm -rf db product_frames results frames logs stream_out webrtc_out
+mkdir -p db product_frames results frames logs/a4-api logs/a4-gateway
+docker ps -a --format '{{.Names}}' | grep '^a4-' || echo "a4- 컨테이너 없음 — OK"
+echo; echo '══ ④ DB'
+#   비밀번호는 ①의 첫 블록에서 입력한 값 (a4-db 설정에 들어간다). 새 셸이면 ①의 첫 블록(read)을 다시 실행한다
+[ -n "$A4_DB_PASSWORD" ] && echo "password set" || { echo "[멈춤] 비밀번호가 없다 — ①의 첫 블록(read)부터"; false; }
+docker network create a4-net
+docker run -d --name a4-db --network a4-net --restart unless-stopped \
+  -e POSTGRES_USER=a4 -e POSTGRES_PASSWORD="$A4_DB_PASSWORD" -e POSTGRES_DB=a4 -e TZ=Asia/Seoul \
+  -v $PWD/db:/var/lib/postgresql/data \
+  postgres:17
+#   처음 만들 때는 초기화용 서버가 한 번 떴다 내려간 뒤 진짜 서버가 뜬다 — "ready" 두 번째를 기다린다 (최대 2분)
+for i in $(seq 120); do
+  [ "$(docker logs a4-db 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && break
+  sleep 1
+done
+[ "$(docker logs a4-db 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && echo "DB ready" \
+  || { docker logs --tail 20 a4-db; echo "[멈춤] DB 가 2분 안에 준비되지 않았다"; false; }
+echo; echo '══ ⑤ API'
+A4_DB_PASSWORD=${A4_DB_PASSWORD:-$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')}
+[ -n "$A4_DB_PASSWORD" ] && echo "password set" || { echo "[멈춤] DB 비밀번호가 비었다 — ④부터"; false; }
 docker run -d --name a4-api --gpus '"device=0"' -p 8000:8000 --restart unless-stopped \
   --network a4-net \
   -e DATABASE_URL="postgresql://a4:$A4_DB_PASSWORD@a4-db:5432/a4" \
@@ -1018,40 +914,57 @@ docker run -d --name a4-api --gpus '"device=0"' -p 8000:8000 --restart unless-st
   -v $PWD/results:/app/results \
   --log-opt max-size=50m --log-opt max-file=3 \
   a4-api
-timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; done' \
-  && echo "API ready" || docker logs --tail 30 a4-api
-docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2
-#   기대: startup 다음 db_ready
-```
-
-- 게이트웨이를 바꿨으면:
-
-```bash
-docker build --no-cache -t a4-gateway gateway/ && echo "BUILD OK"
-#   BUILD OK가 안 나오면 여기서 멈춘다
-docker rm -f a4-gateway
+timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; done' && echo "API ready" \
+  || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
+docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
+#   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
+docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
+  || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
+echo; echo '══ ⑥ 스테이션 등록'
+#   ST-01: 서버 시험용 (⑧이 쓴다). ST-02: 모바일 앱용 (A4_WEBRTC_API.md §2.1)
+docker exec a4-db psql -U a4 -d a4 -c "INSERT INTO stations (station_id, name) VALUES ('ST-01', '1번 스테이션'), ('ST-02', '2번 스테이션');"
+docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(station_id, ' ' ORDER BY station_id) FROM stations"
+#   기대: ST-01 ST-02
+echo; echo '══ ⑦ 게이트웨이·설치 확인'
 docker run -d --name a4-gateway --network host --restart unless-stopped \
   -v $PWD/logs/a4-gateway:/app/logs \
   --log-opt max-size=50m --log-opt max-file=3 \
   a4-gateway
-until curl -sf -o /dev/null localhost:8080/docs; do sleep 1; done; echo "gateway ready"
+timeout 60 sh -c 'until curl -sf -o /dev/null localhost:8080/docs; do sleep 1; done' && echo "gateway ready" \
+  || { docker logs --tail 30 a4-gateway; echo "[멈춤] 게이트웨이가 1분 안에 뜨지 않았다"; false; }
+#   설치 확인
+docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(table_name, ' ' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'public'"
+#   기대: alerts decisions feedback_log frames products results sessions stations
+docker exec a4-db psql -U a4 -d a4 -tAc "SELECT string_agg(column_name, ' ' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'sessions' AND column_name IN ('config', 'stats')"
+#   기대: config stats
+docker inspect a4-api --format '{{range .Mounts}}{{.Destination}} {{end}}'
+#   기대: /app/models /app/logs /app/frames /app/product_frames /app/results (순서는 다를 수 있다)
+curl -sf -o /dev/null "localhost:8080/products?station=ST-02&limit=1" && curl -sf -o /dev/null localhost:8080/storage \
+  && echo "조회 OK (게이트웨이 → API → DB)" || { echo "[멈춤] :8080 조회 실패"; false; }
+docker ps --format '{{.Names}}  {{.Status}}' | grep '^a4-'
+#   기대: a4-gateway, a4-api, a4-db 모두 Up
+docker image prune -f   # 태그가 떨어진 옛 이미지 정리 (pytorch·postgres·python 기반 이미지와 빌드 캐시는 남는다)
+echo; echo 'REDEPLOY OK — 이어서 §5.2 ⑧ 확인'
+REDEPLOY
 ```
 
-- 위 `docker run` 명령은 §5 ⑤·⑦·§5.B와 같다 (한쪽을 고치면 다른 쪽도 고친다).
-- **응답 필드나 `/ws` 연결 방식을 바꾸면 API와 게이트웨이를 같이 재배포한다.**
+---
 
-### 6.2 모델 교체
+## 6. 운영
+
+### 6.1 모델 교체
 
 - **파일명이 같으면**: `models/`의 파일을 덮어쓰고 `docker restart a4-api`. 모델은 기동 시 한 번만 읽는다. `startup`의 checkpoint(파일 수정 시각 포함)가 바뀌었는지 확인한다.
-- **파일명이 다르면**: `api/detect.py`의 `PD_MODEL`·`QI_MODEL`을 고치고 §6.1.
+- **파일명이 다르면**: `api/detect.py`의 `PD_MODEL`·`QI_MODEL`을 고치고 §5.1.
 - QI의 클래스 이름은 모델에서 읽는다. 클래스가 바뀌면 `defect_label`도 따라 바뀐다 — 앱이 이름을 하드코딩하지 않는지 확인한다.
 - 모델을 바꾸면 기준값(`QI_CONF`)도 다시 본다. DB는 결과마다 `checkpoint`가 남아 모델별로 나눠 볼 수 있다.
 
-### 6.3 기준값 바꾸기
+### 6.2 기준값 바꾸기
 
-`api/detect.py`의 `QI_CONF`를 고치고 §6.1. REVIEW 구간(×0.9~×1.1)과 QI 추론 하한이 함께 움직인다. 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
+`api/detect.py`의 `QI_CONF`를 고치고 §5.1. REVIEW 구간(×0.9~×1.1)과 QI 추론 하한이 함께 움직인다. 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
 
-### 6.4 GPU 여러 장
+### 6.3 GPU 여러 장
 
 GPU마다 API 컨테이너를 하나씩 띄운다. `frames/`·`product_frames/`·`results/`·`models/`는 공유하고 `logs/`는 따로 붙인다. DB는 같은 `a4-db`.
 
@@ -1071,23 +984,12 @@ docker run -d --name a4-api-1 --gpus '"device=1"' -p 8001:8000 --restart unless-
 
 - 모델을 바꾸면 모든 API 컨테이너를 재시작한다. 요청을 나누는 로드밸런서는 범위 밖이다.
 
-### 6.5 백업·디스크
+### 6.4 백업·디스크
 
 - DB: `docker exec a4-db pg_dump -U a4 a4 > a4_$(TZ=Asia/Seoul date +%F).sql`. `db/`를 직접 복사하지 않는다.
 - 디스크: `GET /storage`(앱 M-06) 또는 `du -sh logs product_frames frames results db`. 자동 삭제가 없다 (§4.2).
 
-### 6.6 되돌리기와 보관물 정리
-
-- §5 ⑧까지 확인되기 전에는 옛 이미지 `a4-anomaly`와 볼륨 `hf-cache`를 남겨 둔다. 되돌릴 때: 새 컨테이너 3개를 지우고(`docker rm -f a4-gateway a4-api a4-db`), 새 `db/`를 다른 이름으로 옮긴 뒤, 보관 폴더의 `db/`·`checkpoints/`·`logs/` 등과 `code/`를 제자리로 되돌려 `A4_PLAN.md`(보관) §11.2의 ③-1·④·⑥으로 띄운다. 옛 게이트웨이 이미지는 같은 태그로 덮였으므로 `code/gateway`에서 다시 빌드한다.
-- 확인이 끝나 되돌릴 일이 없으면:
-  ```bash
-  docker image rm a4-anomaly
-  docker volume rm hf-cache       # DINOv2 가중치 약 1.2GB
-  docker image prune -f           # 태그가 떨어진 옛 게이트웨이 이미지 등
-  ```
-- 보관 폴더(`archive_a4_<날짜>/`)는 언제 지울지 따로 정한다. 이상탐지 단계의 프레임·DB에는 사람의 최종 판정이 들어 있다.
-
-### 6.7 새 모델 확인 (`tools/check_models.py`)
+### 6.5 새 모델 확인 (`tools/check_models.py`)
 
 새 `.pt`로 바꾸기 **전에**, 지금 코드(`detect.py`·`stream.py`)에 그대로 맞는지와 판정이 얼마나 달라지는지 본다. 서버 코드는 고치지 않고 `a4-api` 이미지 안에서 돈다. 이미지의 `/app/detect.py`를 그대로 import하므로 **비교 기준(지금 모델·`PD_CONF`·`QI_CONF`)은 지금 이미지의 값**이다 — `detect.py`를 고쳐 재빌드하기 전에 돌린다.
 
@@ -1104,9 +1006,7 @@ docker run -d --name a4-api-1 --gpus '"device=1"' -p 8001:8000 --restart unless-
 FAIL이 하나라도 있으면 종료 코드 1이다.
 
 ```bash
-# 0. 도구와 새 모델을 둔다 (파일명이 달라 지금 서비스에 영향 없음)
-#    도구는 저장소 server/tools/check_models.py — 새 코드 묶음(저장소 server/ 폴더)을 /tmp/new 에 풀었을 때:
-mkdir -p tools && cp /tmp/new/tools/check_models.py tools/
+# 0. 새 모델을 models/ 에 둔다 (파일명이 달라 지금 서비스에 영향 없음). 도구 tools/check_models.py 는 git pull 로 받는다
 ls -l tools/check_models.py models/
 
 # 1. 코드 호환 + 샘플 판정 비교 (예: 2026-11-23 후보 PD 2개·QI 2개)
@@ -1166,7 +1066,7 @@ ls model_diff/
 - 임곗값이 여러 개면 가장 낮은 값으로 한 번 추론하고 높은 값은 결과를 걸러 얻는다 (NMS가 점수 순이라 값마다 따로 추론한 것과 같다). 값 개수가 늘어도 시간은 거의 같다.
 - 비교 이미지: 왼쪽 기준, 오른쪽 조합. 빨강 = 판정에 든 결함(결과 오버레이와 같은 그리기), 파랑 = PD 제품 상자. 파일은 `model_diff/<조합>/<프레임>_<기준 판정>_to_<조합 판정>.jpg`. 폴더 이름에 한글·괄호가 있어 경로는 따옴표로 감싼다.
 - 운영 `a4-api`와 같은 GPU를 잠깐 함께 쓴다 (모델이 작다).
-- 통과하면 §6.2로 바꾼다. 바꾼 뒤에는 이미지의 "지금"이 새 모델이 되므로, 옛 모델과 다시 비교하려면 바꾸기 전 이미지가 필요하다.
+- 통과하면 §6.1로 바꾼다. 바꾼 뒤에는 이미지의 "지금"이 새 모델이 되므로, 옛 모델과 다시 비교하려면 바꾸기 전 이미지가 필요하다.
 
 ---
 
@@ -1307,7 +1207,7 @@ curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://<서버 IP>:8080/do
 
 **확인한 것 — 제품 단위 (2026-10-23·29, 실서버 2026-11-03)** — 지금 코드에 남아 있는 부분: 타일 격자·좌표 복원·NMS, 한글 결함 이름, 스테이션 검증, 게이트웨이 연결·거부·장애 닫기·결과 조회 프록시. 실서버(gpudev)에서 `DEPLOY.md` 옛 §5 ⑧ 전체를 확인했다 (`PLAN_realtime_inspect.md` §2).
 
-**확인하지 않은 것 (§5.A·§5 ⑧에서 실서버로 확인한다)**
+**확인하지 않은 것 (§5.2 ⑧에서 실서버로 확인한다)**
 
 - 실제 YOLO로 프레임 단위 판정, 처리 속도(`ws_close`의 fps·`ms_avg`, 특히 1080p).
 - 실제 FastAPI·websockets·psycopg·aiortc 위에서의 동작 (작성 환경은 대역), 게이트웨이 경유 전체, 실제 모바일 앱 연결, HMD 영상.

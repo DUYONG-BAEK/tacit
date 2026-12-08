@@ -1,5 +1,9 @@
 # A4 WebRTC 게이트웨이
 
+> **2026-12-08**: 프록시에 `GET /stats`(통계, `A4_WEBRTC_API.md` §4.10)·`GET /classes`(면·결함 종류 이름, §4.11)를 더했다.
+>
+> **2026-12-04**: 프록시에 `GET /summary`(기간·스테이션 요약, `A4_WEBRTC_API.md` §4.9)를 더했다.
+>
 > **2026-11-06 개정**: 프레임을 JPEG로 다시 압축하지 않고 디코딩한 원본(I420)을 넘긴다 (손실 압축 한 번 줄임). 초당 10장 간격 제한(`FORWARD_FPS`)을 없앴다 — 도착 간격이 조금만 흔들려도 다음 장을 버려 실측 초당 약 7장의 원인으로 봤다. `/offer`에 `feedback_mode`(manual/auto)를 받아 `/ws?mode=`로 넘기고, `product_end` 메시지를 그대로 중계한다. 프록시에 `/products*`(PUT 피드백 포함)·`/storage`를 더했다. 근거는 `PLAN_product_feedback.md`.
 >
 > **2026-11-03 개정**: 판정이 제품 단위(`hold` → `captured` → `result`)에서 **프레임 단위(`inspect`)** 로 바뀌었다 (`PLAN_realtime_inspect.md`). 게이트웨이는 분석하지 않으므로 바뀐 것은 네 가지다 — `result`의 base64 이미지를 지우는 처리 삭제(새 메시지에는 이미지가 없다), `POST /results/<id>/decision` 프록시 삭제, OK `inspect`는 파일 로그에 한 줄씩 남기지 않고 연결 끝에 `relay_summary`로 개수만 남김, 테스트 클라이언트의 `--stop-after-captured` 삭제. 앱 규격은 `A4_WEBRTC_API.md` (2026-11-03), 서버 배포·운영은 `DEPLOY.md`.
@@ -17,7 +21,7 @@
 조회: 앱 ──▶ :8080/results/*, /products*, /storage ──▶ (프록시) ──▶ A4 API
 ```
 
-앱이 `/ws`에 JPEG를 직접 보내는 경로는 **테스트용 전송**으로 남아 있다 (DEPLOY.md §1). 두 전송은 같은 메시지를 받는다. 모바일 연동 규격 전체는 `A4_WEBRTC_API.md`를 따른다.
+앱이 `/ws`(`:8000`)에 JPEG를 직접 보내는 경로는 앱의 **"압축 안 함" 전송**이다 (DEPLOY.md §1). 두 전송은 같은 메시지를 받고, A4 API가 같은 진단 기록(`ws_stats`·`ws_message`·`ws_close`)을 남긴다. 모바일 연동 규격 전체는 `A4_WEBRTC_API.md`를 따른다.
 
 ## 앱 연동 규격
 
@@ -108,8 +112,8 @@ firewall-cmd --reload
 ## 로그
 
 - 연결(`POST /offer`)마다 6자리 연결 ID(peer)를 만들어 모든 줄에 붙인다. 같은 ID가 A4 API 로그의 `client`로 남으므로, 두 로그를 이 ID로 맞춰 본다.
-- `docker logs -f a4-gateway`에는 기존 형식으로 찍힌다: `[peer <ID>] offer from <IP>`, `[peer <ID>] connected`, `[a4 <ID>] {...}`, `[peer <ID>] track ended`, `[peer <ID>] relay summary {...}`. A4 API 쪽 끊김이나 중계 중 예외는 `[forward <ID>] ...`로 남고, 이어서 WebRTC 연결이 닫힌다. 데이터 채널이 아직 열리지 않아 앱에 못 보낸 메시지는 `(데이터 채널 닫힘 — 앱에 못 보냄)`이 붙는다.
-- **`decision`이 OK인 `inspect`는 한 줄씩 남기지 않는다.** 제품을 비추는 동안 초당 10여 개라, 기기 1대가 한 시간 비추면 약 40,000줄이 된다. 대신 연결이 끝날 때 `relay_summary` 한 줄에 개수를 남긴다. `searching`과 NG·REVIEW `inspect`는 지금처럼 한 줄씩 남긴다.
+- `docker logs -f a4-gateway`에는 기존 형식으로 찍힌다: `[peer <ID>] offer from <IP>`, `[peer <ID>] connected`, `[peer <ID>] track ended`, `[peer <ID>] relay summary {...}`. A4 API 쪽 끊김이나 중계 중 예외는 `[forward <ID>] ...`로 남고, 이어서 WebRTC 연결이 닫힌다. 데이터 채널이 아직 열리지 않아 앱에 못 보낸 메시지는 `[a4 <ID>] {...} (데이터 채널 닫힘 — 앱에 못 보냄)`으로 남는다.
+- **메시지 흐름은 A4 API가 남긴다 (2026-12-02).** 전에는 게이트웨이가 `searching`과 NG·REVIEW `inspect`를 `a4_message`로 한 줄씩 남겼다. 직접 연결(`:8000`)과 같은 기록을 남기도록 A4 API가 모든 연결에 `ws_message`로 남기고(DEPLOY.md §4.1), 게이트웨이는 자기만 아는 것 — 앱에 못 보낸 메시지(`a4_undelivered`)와 WebRTC 수신 통계(`video_stats`) — 만 남긴다. OK `inspect`는 두 곳 모두 한 줄씩 남기지 않는다(초당 10여 개). 개수는 `relay_summary`·A4 API `ws_stats`·`ws_close`의 `decisions`에 있다.
 - 같은 내용이 `$PWD/logs/a4-gateway/<날짜>.jsonl`에 한 줄씩(JSON) 남는다. 날짜 단위로 새 파일에 쓰고, **지우지 않는다.** 날짜와 시각은 컨테이너 시간대를 따르며, Dockerfile에 `TZ=Asia/Seoul`(한국 시간)과 `tzdata` 설치를 명시해 두었다.
 
 | event | 필드 |
@@ -117,7 +121,7 @@ firewall-cmd --reload
 | `offer` | peer, client (앱 IP), station |
 | `offer_rejected` | peer, station, code (`/ws` close 코드: 4403 미등록, 4503 DB 장애) 또는 error (연결 실패·시간 초과). HTTP 403/503을 돌려준 경우 |
 | `peer_state` | peer, state (connected / failed / closed …) |
-| `a4_message` | peer, message (`/ws` 메시지 그대로 — `searching`, NG·REVIEW `inspect`), delivered (앱에 보냈는지) |
+| `a4_undelivered` | peer, message — 데이터 채널이 닫혀 앱에 못 보낸 메시지 (2026-12-02 전 `a4_message`는 A4 API `ws_message`로 옮김) |
 | `relay_summary` | peer, inspect (받은 `inspect` 수), OK, REVIEW, NG (decision별 수), undelivered (데이터 채널이 닫혀 앱에 못 보낸 메시지 수, 모든 종류). 영상 트랙이 끝나거나 중계가 끊길 때 한 줄 |
 | `video_stats` | peer, final (false: 5초마다, true: 연결이 끝날 때 누적 한 줄), frames (aiortc가 조립·디코딩해 내준 프레임), forwarded (`/ws`로 넘긴 프레임), packets (받은 RTP 패킷, 재전송 포함), lost (순번이 비어 못 받은 패킷), app_packets (앱이 RTCP SR로 알린 보낸 패킷 — SR 간격만큼 늦다), jitter_ms. 5초 줄에는 같은 값의 증가분 `d_*`도 붙는다 |
 | `track_ended` | peer |

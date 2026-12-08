@@ -6,7 +6,7 @@ import org.junit.Test
 
 class CommLogTest {
 
-    @Test fun `채널별로 따로 쌓이고 최근 300줄만 남는다`() {
+    @Test fun `채널별로 따로 쌓이고 최근 KEEP 줄만 남는다`() {
         CommLog.clear(CommLog.Ch.AI); CommLog.clear(CommLog.Ch.HMD)
         repeat(CommLog.KEEP + 5) { CommLog.i(CommLog.Ch.AI, "TacitQ.AiEdge", "줄 $it") }
         CommLog.w(CommLog.Ch.HMD, "TacitQ.BLE", "HMD 끊김")

@@ -177,3 +177,29 @@ def test_product_ids_count_up():
     f.face("엣지")
     assert f.done[0]["product_id"] == "s-p0001"
     assert f.ins.current.product_id == "s-p0002"
+
+
+def test_rule_is_8_frames_2_defects():
+    # 2026-12-03 현장 규칙: 같은 면 연속 8장, 그중 결함 2장 이상이면 불합격
+    assert (INSPECT_FRAMES, DEFECT_MIN_FRAMES) == (8, 2)
+
+
+def test_defect_seqs_lists_every_defect_frame_in_order():
+    f = Feed()
+    f.face("상면")
+    f.face("상면", "NG", 0.5)
+    f.face("상면")
+    f.face("상면", "REVIEW", 0.3)
+    f.face("상면", "NG", 0.9)
+    for _ in range(N - 5):
+        f.face("상면")
+    [d] = f.done
+    assert d["defect_seqs"] == [2, 4, 5] and d["defect_frames"] == 3
+    assert d["best_seq"] == 5  # 대표는 점수가 가장 높은 결함 프레임
+
+
+def test_defect_seqs_empty_when_clean():
+    f = Feed()
+    for _ in range(N):
+        f.face("상면")
+    assert f.done[0]["defect_seqs"] == []

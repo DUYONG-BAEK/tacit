@@ -1,6 +1,5 @@
 package kr.co.snail.tacitq.mobile.core
 
-import kr.co.snail.tacitq.mobile.hmd.HmdHello
 import kr.co.snail.tacitq.mobile.model.Verdict
 
 /**
@@ -30,9 +29,9 @@ class StateMachine(private var state: AppState = AppState()) {
             mode = Mode.RUNNING, station = e.station, profile = e.profile,
         ) to listOf(Effect.ShowScreen(Screens.guide(e.station, 0, e.profile)))
 
-        // R20 — 교대 마감. 세션 종료, 큐 강제 플러시.
+        // R20 — 교대 마감. 세션 종료. (전송 큐 플러시는 2026-12-04 폰 기록과 함께 삭제)
         is Event.ShiftClosed -> s.copy(mode = Mode.CLOSED) to
-            listOf(Effect.ShowScreen(Screens.idle()), Effect.Enqueue(Payloads.flush()))
+            listOf(Effect.ShowScreen(Screens.idle()))
 
         // ── 판정 수신 — 가장 복잡한 분기 (R01~R07) ────────
         is Event.JudgeResult -> onJudge(s, e)
@@ -47,39 +46,21 @@ class StateMachine(private var state: AppState = AppState()) {
                 p.phase == PartPhase.JUDGED ->
                     s.withPart(p.copy(phase = PartPhase.CONFIRMED)).bump() to listOf(
                         Effect.CancelTimer("confirm:${e.partId}"),
-                        Effect.Persist(Records.confirmed(p, trigger = "TRAY_SENSOR")),
                         Effect.ShowScreen(Screens.guide(s.station, s.doneCount + 1, s.profile)),
                     )
                 else -> s to emptyList()
             }
         }
 
-        // R09 · R10 — 제스처
-        is Event.Gesture -> onGesture(s, e)
+        // R09·R10(제스처)·R11(헤드 커서 이의) — 2026-12-02 삭제: HMD 에 고개 동작 입력이 없고 서버 규격에서 사람 판정 절차가 없어졌다
 
-        // R11 — 헤드 커서 (이의 사유 2택 선택)
-        is Event.CursorPick -> s.copy(openWindowId = null) to listOf(
-            Effect.Persist(Records.objection(s.lastObjectionPartId(), e.optionId)),
-            Effect.ShowScreen(Screens.guide(s.station, s.doneCount, s.profile)),
-        )
-
-        // R12 — 확인 대기 만료 / 제스처 확정
+        // R12 — 확인 대기 만료
         is Event.TimerFired -> onTimer(s, e)
 
-        // R13 — 연속 불량: HMD 화면은 합격·불합격·통신불량 3가지만 쓴다 → 반장 알림 기록만 남긴다.
-        is Event.PatternAlert -> s to listOf(
-            Effect.NotifyLead("연속 불량 ${e.level} · ${e.defectType}"),
-        )
-
-        // R14 · R15 — 라인 정지 / 재개
-        is Event.StopApproved -> s.copy(mode = Mode.LINE_STOPPED) to
-            listOf(Effect.ShowScreen(Screens.stopped(e.reason, e.at)))
-        is Event.ResumeApproved -> s.copy(mode = Mode.RUNNING) to
-            listOf(Effect.ShowScreen(Screens.guide(s.station, s.doneCount, s.profile)))
-
-        // R16 — HMD 끊김. 화면 지시를 보낼 수 없다. HMD 가 스스로 H-09 를 띄운다.
-        is Event.HmdLost -> s.copy(mode = Mode.OFFLINE) to
-            listOf(Effect.NotifyLead("HMD 연결 끊김 ${e.gapMs}ms"))
+        // R13(연속 불량)·R16(HMD 끊김)·R19(HMD 배터리) — 2026-12-04 삭제: 반장 알림만 하던 규칙이다(현장에 받을 반장 단말이 없다).
+        //   R16 이 남기던 OFFLINE 은 HMD 가 다시 붙어도 풀리지 않아 폰 알림이 '육안 검사 모드'로 굳었다 — 알림은 실제 연결 상태로 만든다
+        //   (service/StatusLine). HMD 는 끊기면 스스로 H-09 를 띄운다.
+        // R14·R15(라인 정지·재개) — 2026-12-02 삭제: 정지 요청·승인을 만드는 곳이 없었다
 
         // R17 — Edge 무응답
         is Event.EdgeUnreachable -> s.copy(mode = Mode.DEGRADED) to
@@ -87,12 +68,7 @@ class StateMachine(private var state: AppState = AppState()) {
 
         // R18 — 복구
         is Event.EdgeRecovered -> s.copy(mode = Mode.RUNNING) to
-            listOf(Effect.ShowScreen(Screens.overlayOff()), Effect.Enqueue(Payloads.resend()))
-
-        // R19 — 배터리(충전 중이면 알리지 않음)
-        is Event.HmdHeartbeat ->
-            if (e.battery < HmdHello.BATTERY_LOW && !e.charging) s to listOf(Effect.NotifyLead("HMD 배터리 ${e.battery}%"))
-            else s to emptyList()
+            listOf(Effect.ShowScreen(Screens.overlayOff()))
 
         // 그 외(HELLO·ACK·RelayOverflow 등)는 상태 기계가 관여하지 않는다.
         else -> s to emptyList()
@@ -119,55 +95,19 @@ class StateMachine(private var state: AppState = AppState()) {
             confidence = e.confidence, agreeRate = e.agreeRate, judgedAt = e.arrivedAt,
         )
         // 2026-11-03 규격 — 판정은 제품 구간 1건으로 온다. 실시간 표시(HMD LIVE)·진동은 구간 중에 AiFlow 가 이미 했다.
-        // 판정 화면(H-02·H-03)·확인 타이머는 없다(사람의 최종 판정 절차가 없어짐). 기록만 남긴다.
-        return s.copy(lastSeq = e.seq, handled = s.handled + e.partId).withPart(base).bump() to
-            listOf(Effect.Persist(Records.episode(e, verdict)))
+        // 판정 화면(H-02·H-03)·확인 타이머는 없다(사람의 최종 판정 절차가 없어짐). 건수만 센다(HMD 조준 화면 · 알림줄).
+        // 기록은 서버가 남긴다 — 폰 기록(Persist → Room)은 2026-12-04 삭제(읽는 곳도 보내는 곳도 없었다).
+        return s.copy(lastSeq = e.seq, handled = s.handled + e.partId).withPart(base).bump() to emptyList()
     }
 
-    /** 제스처 — R09(끄덕/확정)·R10(젓기/이의). 문맥 게이팅으로 오인식을 막는다. */
-    private fun onGesture(s: AppState, e: Event.Gesture): Pair<AppState, List<Effect>> {
-        // 내가 연 창이 아니면 버린다. 오인식 방어의 핵심.
-        if (e.windowId == null || e.windowId != s.openWindowId) return s to emptyList()
-        if (e.repeats < 2) return s to emptyList()   // 2회 반복 요구
-        val p = s.parts.values.lastOrNull { it.phase == PartPhase.JUDGED } ?: return s to emptyList()
-
-        return when (e.kind) {
-            // R09 — 끄덕임. REVIEW 판정을 합격으로. 1초 취소 유예 후 확정.
-            "NOD" -> s.copy(openWindowId = null) to listOf(
-                Effect.StartTimer("commit:${p.id}", s.profile.commitGraceMs, p.id),
-                Effect.ShowScreen(Screens.countdown(p.id, "합격")),
-            )
-            // R10 — 가로젓기.
-            "SHAKE" -> if (p.verdict == Verdict.REVIEW)
-                // REVIEW 를 불합격으로 확정.
-                s.copy(openWindowId = null) to listOf(
-                    Effect.StartTimer("commit:${p.id}", s.profile.commitGraceMs, p.id),
-                    Effect.ShowScreen(Screens.countdown(p.id, "불합격")),
-                )
-            else {
-                // PASS/FAIL 판정에 대한 젓기 = 이의 제기 진입(H-05).
-                val win = "obj-${p.id}"
-                s.copy(openWindowId = win) to listOf(Effect.ShowScreen(Screens.objection(win)))
-            }
-            else -> s to emptyList()
-        }
-    }
-
-    /** 타이머 — R12(확인 초과)·제스처 확정 유예 만료. */
+    /** 타이머 — R12(확인 초과). */
     private fun onTimer(s: AppState, e: Event.TimerFired): Pair<AppState, List<Effect>> {
         val id = e.partId ?: return s to emptyList()
         val p = s.parts[id] ?: return s to emptyList()
         return when {
             // R12 — 확인 시간 초과. 안전측(불합격)으로 남긴다. 합격으로 바뀌지 않는다.
             e.key.startsWith("confirm:") && p.phase == PartPhase.JUDGED ->
-                s.withPart(p.copy(phase = PartPhase.TIMEOUT)) to
-                    listOf(Effect.Persist(Records.timeout(p)))
-            // 제스처 확정 유예 만료 → 확정(R09).
-            e.key.startsWith("commit:") ->
-                s.withPart(p.copy(phase = PartPhase.CONFIRMED)).bump() to listOf(
-                    Effect.Persist(Records.reviewDecided(p)),
-                    Effect.ShowScreen(Screens.guide(s.station, s.doneCount + 1, s.profile)),
-                )
+                s.withPart(p.copy(phase = PartPhase.TIMEOUT)) to emptyList()
             else -> s to emptyList()
         }
     }
@@ -175,8 +115,4 @@ class StateMachine(private var state: AppState = AppState()) {
     // ── 작은 도우미 — 상태를 불변으로 바꾼다 ──────────────
     private fun AppState.withPart(p: Part) = copy(parts = parts + (p.id to p))
     private fun AppState.bump() = copy(doneCount = doneCount + 1)
-
-    /** R11 — 이의 사유 선택 직전에 이의로 들어간 건을 찾는다(제스처 창 obj-<id>). */
-    private fun AppState.lastObjectionPartId(): String =
-        parts.values.lastOrNull { it.phase == PartPhase.JUDGED }?.id ?: ""
 }

@@ -33,6 +33,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
+import kr.co.snail.tacitq.hmd.hud.AlertSounds
 import kr.co.snail.tacitq.hmd.hud.HudController
 import kr.co.snail.tacitq.hmd.link.BleServer
 import kr.co.snail.tacitq.hmd.link.LinkService
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
      * 약 27Mbps → 약 8Mbps(추정)로 줄인다. 같은 Wi-Fi 에서 1920×1440 품질 90 초당 12장일 때 폰 → 서버 패킷 손실 27% 실측.
      * 2026-11-16: 사용자 요청으로 기본 1440×1080 → 960×720 (4:3 720p, 화각 그대로).
      * 2026-12-02: 사용자 요청으로 기본 960×720 → 1440×1080 (4:3 1080p), 송출 초당 10 → 8장([MJPEG_FPS]).
+     * 2026-12-03: 송출 초당 8 → 10장([MJPEG_FPS]), 1080p 그대로.
      * adb: am start ... --es res 720 → 960×720 (진단용)
      */
     private val mjpegSize by lazy { if (intent.getStringExtra(EXTRA_RES) == "720") Size(960, 720) else Size(1440, 1080) }
@@ -84,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var hud: HudController
+    private lateinit var sounds: AlertSounds
     private var bleState: BleServer.State? = null
     private var bleLabel = "-"
 
@@ -126,7 +129,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         // BLE 는 대기 서비스(LinkService)가 늘 켜 둔다 — 폰 쪽지가 오면 서비스가 이 화면을 앞으로 부르고 쪽지를 넘긴다
-        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) })
+        sounds = AlertSounds(this)
+        // 폰이 교대를 마감하면(대기 화면) 화면을 뒤로 보낸다 — 뒤로 가면 카메라를 놓는다(onStop). 다음 검사 시작 때 대기 서비스가 다시 띄운다
+        hud = HudController(binding, sendUp = { LinkService.notifyUp(it) }, onShiftClosed = {
+            Log.i(TAG, "교대 마감 → 화면을 뒤로(카메라 끔)")
+            moveTaskToBack(true)
+        }, play = sounds::play)
         startLink()
         LinkService.attach(linkUi)
         if (BuildConfig.DEBUG) registerDebugInjector()
@@ -316,6 +324,7 @@ class MainActivity : AppCompatActivity() {
                 // 2026-11-10: 4:3 1440×1080 — 화각 그대로, 영상량을 줄인다([mjpegSize])
                 // 2026-11-16: 4:3 960×720 — 사용자 요청으로 720p([mjpegSize])
                 // 2026-12-02: 4:3 1440×1080 — 사용자 요청으로 1080p 복귀, 송출 초당 8장([mjpegSize], [MJPEG_FPS])
+                // 2026-12-03: 4:3 1440×1080 그대로, 송출 초당 10장([MJPEG_FPS])
                 .setTargetResolution(mjpegSize)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
@@ -357,6 +366,8 @@ class MainActivity : AppCompatActivity() {
         }
         lastFrameAt = capturedAt
         stats.onAnalyzed()
+        // 받을 폰이 없으면 JPEG 를 만들지 않는다 — 변환이 HMD 에서 가장 무거운 일이다(배터리·발열). 미리보기는 그대로
+        if (server.viewerCount == 0) { image.close(); return }
         // 초당 MJPEG_FPS 장만 JPEG 로 만든다(HMD → 폰 영상량을 아낀다 — 폰은 받는 대로 서버로 보내므로 이 장수가 서버 도착 상한).
         // 예정 시각 방식에 반 간격 허용 — 도착 간격이 조금 흔들려도 다음 장을 버리지 않아 평균이 MJPEG_FPS 가 된다.
         if (capturedAt < nextSendAt - MJPEG_FRAME_MS / 2) { image.close(); return }
@@ -436,6 +447,7 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacksAndMessages(null)
         if (BuildConfig.DEBUG) unregisterReceiver(debugInjector)
         hud.stop()
+        sounds.release()
         LinkService.detach(linkUi)
         camera2?.stop()
         encoder?.stop()
@@ -464,7 +476,9 @@ class MainActivity : AppCompatActivity() {
         // 2026-12-02: 1440×1080 · 품질 80 · 초당 10 → 8장 — 사용자 요청, Wi-Fi 여유(영상량 약 7 → 약 6Mbps 추정).
         //   1440×1080 초당 10장도 2026-11-10 실측 손실 3.2% · 서버 도착 빠짐 없음이었다. 면 검사 5장이 약 0.5 → 0.63초
         private const val MJPEG_QUALITY = 80
-        private const val MJPEG_FPS = 8
+        // 2026-12-03: 초당 8 → 10장 — 사용자 요청. 서버 면 검사도 5 → 8장(약 0.8초)으로 함께 바뀌었다.
+        //   폰 통신 로그 5초 요약의 "HMD 영상 n장 받음"(정상 약 50) · "HMD 순번 빠짐 n장"으로 HMD → 폰 유실을 본다
+        private const val MJPEG_FPS = 10
         private const val MJPEG_FRAME_MS = 1000L / MJPEG_FPS
     }
 }

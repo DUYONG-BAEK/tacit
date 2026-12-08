@@ -1,6 +1,8 @@
 package kr.co.snail.tacitq.mobile.ui.screen
 
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,38 +37,59 @@ import kr.co.snail.tacitq.mobile.ai.AiFrame
 import kr.co.snail.tacitq.mobile.ai.AiMessages
 import kr.co.snail.tacitq.mobile.ai.AiProduct
 import kr.co.snail.tacitq.mobile.ai.AiResultsApi
+import kr.co.snail.tacitq.mobile.ai.AiSummary
 import kr.co.snail.tacitq.mobile.relay.DevSettings
 import kr.co.snail.tacitq.mobile.service.InspectionService
 import kr.co.snail.tacitq.mobile.ui.components.*
 import kr.co.snail.tacitq.mobile.ui.theme.T
 import kr.co.snail.tacitq.mobile.vm.AppViewModel
+import java.time.LocalDate
 
 /**
  * M-05 검사 이력 — AI 서버의 제품 기록(`GET /products`)을 최신 순으로 본다. 2026-11-06: 이력의 원본은 서버다
- * (폰 DB 가 아님 — 폰을 바꿔도 남는다). 제품을 누르면 상세: 프레임 사진 전부 넘겨 보기, 결함 확대, 피드백
- * 맞음·틀림·확인필요 바꾸기(누구나, 서버가 변경 기록을 남긴다), 변경 기록.
- * 서버 주소·스테이션은 M-01 설정값을 쓴다. 새 검사가 끝나면(검사 중) 목록을 다시 받는다.
- * 2026-11-23부터 한 건 = 면 검사 1건(같은 면 연속 N장). 끊긴 검사는 서버가 목록에서 뺀다.
+ * (폰 DB 가 아님 — 폰을 바꿔도 남는다. 2026-12-04 폰 쪽 기록은 삭제). 제품을 누르면 상세: 프레임 사진 전부 넘겨 보기,
+ * 결함 확대, 피드백 맞음·틀림·확인필요 바꾸기(누구나, 서버가 변경 기록을 남긴다), 변경 기록.
+ * 2026-12-03: 불합격 행에는 그 검사의 결함 프레임 사진을 가로로 붙인다([DefectStrip], 화면에 보이는 사진만 받는다).
+ * 2026-12-04: 조회 조건 — 기간(오늘·어제·7일·30일·전체) · 스테이션(이 스테이션·전체) · 판정 없는 검사(끊김·진행 중) 포함 ·
+ * 제품 ID 바로 열기. 위에 기간·스테이션 요약(`GET /summary` — 건수·불합격률·확인 상태별 건수, 목록 필터와 무관).
+ * 2026-12-08: 날짜 지정(직접 입력 2026-12-08) · 하루짜리 기간(오늘·어제·날짜 지정)은 2시간 단위 시각 범위(서버 from_hour·to_hour) ·
+ * 목록과 상세에서 제품 ID 복사. 면(상면·하면비닐·엣지)·결함 종류 조건(서버 face·defect_label, 종류 이름은 `GET /classes`) —
+ * 기간·스테이션·면 조건은 통계 탭(M-08)과 같이 쓴다([HistoryCond], 통계에서 결함 종류를 누르면 그 종류로 여기를 연다).
+ * 요약은 면까지 따르고 결함 종류·목록 필터는 따르지 않는다.
+ * 서버 주소·스테이션은 M-01 설정값을 쓴다. 새 검사가 끝나면(검사 중) 목록·요약을 다시 받는다.
+ * 2026-11-23부터 한 건 = 면 검사 1건(같은 면 연속 N장).
  */
 @Composable
-fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
+fun InspectionHistoryScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     val settings = remember { DevSettings(ctx) }
     val api = remember { AiResultsApi(settings.aiUrl) }
     val recent by InspectionService.recentProducts.collectAsStateWithLifecycle()
+    val cond by vm.historyCond.collectAsStateWithLifecycle()                 // 기간·날짜·시각·스테이션·면·결함 종류 (통계 탭과 같이)
+    val classes = rememberClasses(api)
     var filter by remember { mutableStateOf(Filter.ALL) }
+    var incomplete by remember { mutableStateOf(false) }
+    var searchId by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<AiProduct>>(emptyList()) }
     var next by remember { mutableStateOf<String?>(null) }
+    var summary by remember { mutableStateOf<AiSummary?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val station = settings.stationId.takeIf { !cond.allStations && it.isNotBlank() }
+    val day = parseDay(cond.dayText)
+    val range = queryRange(cond.period, LocalDate.now(), day, cond.slot)    // 날짜 지정인데 날짜가 틀리면 null — 조회하지 않는다
 
     suspend fun page(before: String?) {
+        val q = range ?: run { items = emptyList(); next = null; error = null; return }
         loading = true
         val r = withContext(Dispatchers.IO) {
-            runCatching { api.products(settings.stationId, filter.feedback, filter.decision, PAGE, before) }
+            runCatching {
+                api.products(station, filter.feedback, filter.decision, PAGE, before, q.from, q.to, incomplete, q.fromHour, q.toHour,
+                             cond.face, cond.defect)
+            }
         }
         loading = false
         val reply = r.getOrNull()
@@ -78,33 +104,85 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
             }
         }
     }
-    LaunchedEffect(filter, reload, recent.firstOrNull()?.product?.productId) { page(null) }
+    val newest = recent.firstOrNull()?.product?.productId
+    LaunchedEffect(range, station, cond.face, cond.defect, filter, incomplete, reload, newest) { page(null) }
+    // 요약은 목록 필터(피드백·판정·판정 없음·결함 종류)와 무관 — 기간·스테이션·면만. 실패하면 요약 칸만 비운다(오류는 목록이 보인다)
+    LaunchedEffect(range, station, cond.face, reload, newest) {
+        val q = range ?: run { summary = null; return@LaunchedEffect }
+        summary = withContext(Dispatchers.IO) {
+            runCatching {
+                api.summary(station, q.from, q.to, q.fromHour, q.toHour, cond.face).takeIf { it.code == 200 }?.let { AiMessages.parseSummary(it.body) }
+            }.getOrNull()
+        }
+    }
+
+    ScopePicker(cond, settings.stationId, faceOptions(classes?.faces.orEmpty())) { vm.historyCond.value = it }
+    summary?.let { s ->
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp)).background(T.Surface)
+                .border(1.dp, T.Line, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(summaryLine(s), fontSize = 13.sp, color = if (s.fail > 0) T.Red else T.Ink, fontWeight = FontWeight.Bold)
+            feedbackLine(s)?.let { Text(it, fontSize = 11.5.sp, color = T.Slate) }
+        }
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Filter.entries.forEach { f ->
-            val on = filter == f
-            Text(
-                (if (on) "● " else "○ ") + f.label, fontSize = 13.sp, color = if (on) T.Purple else T.Muted,
-                modifier = Modifier.padding(end = 14.dp).clickable { filter = f },
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        Text("새로 고침", fontSize = 13.sp, color = T.Purple, fontWeight = FontWeight.Bold,
-             modifier = Modifier.clickable { reload++ }.padding(4.dp))
+        OutlinedTextField(
+            value = searchId, onValueChange = { searchId = it }, label = { Text("제품 ID로 열기") }, singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        Text("열기", fontSize = 14.sp, color = T.Purple, fontWeight = FontWeight.Bold,
+             modifier = Modifier.clickable(enabled = searchId.isNotBlank()) { open = searchId.trim() }.padding(12.dp))
     }
 
-    SectionTitle("검사 기록 (최신 순 · 스테이션 ${settings.stationId})")
-    error?.let { NoteBox("조회 실패", "$it — AI 서버 주소(${settings.aiUrl})와 연결을 확인하세요.", T.Red, T.RedLight) }
-    if (items.isEmpty() && error == null) {
-        NoteBox(if (loading) "불러오는 중" else "기록 없음", "검사 탭에서 검사를 시작하면 면 검사가 끝날 때마다 여기에 추가됩니다.")
-        return
+    Chips(Filter.entries.map { it to it.label }, filter) { filter = it }
+    // 결함 종류 — 불합격 검사에만 있으므로 고르면 불합격만 나온다
+    DefectPicker(classes?.defects.orEmpty(), cond.defect) { d -> vm.historyCond.value = cond.copy(defect = d) }
+    Chips(listOf(false to "판정 있는 검사만", true to "판정 없는 검사 포함 (끊김·진행 중)"), incomplete) { incomplete = it }
+
+    // 다시 조회 — 지금 조건(제목에 적힌 범위 · 스테이션 · 필터) 그대로 목록 첫 페이지와 위 요약을 다시 받는다.
+    // 조건을 바꾸면 이미 자동으로 조회되므로, 그 사이 새로 쌓인 기록을 받을 때 쓴다(2026-12-08 필터 줄 끝 "새로 고침"에서 옮김)
+    Row(verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) {
+            SectionTitle("검사 기록 (" + listOfNotNull("최신 순", rangeLabel(cond.period, day, cond.slot), station ?: "전체 스테이션",
+                                                   cond.face, cond.defect).joinToString(" · ") + ")")
+        }
+        Text(if (loading) "조회 중…" else "↻ 다시 조회", fontSize = 13.sp, color = if (range != null && !loading) T.Purple else T.Muted,
+             fontWeight = FontWeight.Bold,
+             modifier = Modifier.clickable(enabled = range != null && !loading) { reload++ }.padding(start = 8.dp, top = 8.dp, bottom = 2.dp))
     }
-    items.forEach { p -> HistoryRow(p) { open = p.productId } }
-    if (next != null) Text(
-        if (loading) "불러오는 중…" else "더 보기 ›", fontSize = 13.sp, color = T.Purple, fontWeight = FontWeight.Bold,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) { scope.launch { page(next) } }.padding(12.dp),
-    )
+    error?.let { NoteBox("조회 실패", "$it — AI 서버 주소(${settings.aiUrl})와 연결을 확인하세요.", T.Red, T.RedLight) }
+    if (range == null) {
+        NoteBox("날짜 확인", "날짜를 2026-12-08 또는 20261208 형식으로 넣으면 조회합니다.", T.Red, T.RedLight)
+    } else if (items.isEmpty() && error == null) {
+        NoteBox(if (loading) "불러오는 중" else "기록 없음",
+                "이 조건의 검사가 없습니다. 기간을 넓히거나 전체 스테이션·전체 면·결함 종류 전체를 고르세요. 검사 탭에서 검사를 시작하면 면 검사가 끝날 때마다 여기에 추가됩니다.")
+    } else {
+        items.forEach { p -> HistoryRow(p, api, showStation = station == null) { open = p.productId } }
+        if (next != null) Text(
+            if (loading) "불러오는 중…" else "더 보기 ›", fontSize = 13.sp, color = T.Purple, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().clickable(enabled = !loading) { scope.launch { page(next) } }.padding(12.dp),
+        )
+    }
     open?.let { id -> ProductDialog(id, api, settings) { open = null; reload++ } }
+}
+
+/**
+ * 제품 ID 복사(2026-12-08) — 클립보드에 넣는다. 안드로이드 13+ 는 시스템이 복사됐다고 알려 주므로 그 아래만 토스트.
+ * 목록 행 안에서도 행 열기(상세)와 따로 눌린다.
+ */
+@Composable
+private fun CopyIdButton(id: String) {
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    Text(
+        "ID 복사", fontSize = 12.sp, color = T.Purple, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clickable {
+            clipboard.setText(AnnotatedString(id))
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "제품 ID 복사됨 — $id", Toast.LENGTH_SHORT).show()
+        }.padding(horizontal = 6.dp, vertical = 4.dp),
+    )
 }
 
 /** 목록 필터 — 미입력·확인필요를 모아 몰아서 정리할 수 있게 */
@@ -118,8 +196,8 @@ private enum class Filter(val label: String, val feedback: List<String>?, val de
 private const val PAGE = 50
 
 @Composable
-private fun HistoryRow(p: AiProduct, onOpen: () -> Unit) {
-    Row(
+private fun HistoryRow(p: AiProduct, api: AiResultsApi, showStation: Boolean, onOpen: () -> Unit) {
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
@@ -128,17 +206,29 @@ private fun HistoryRow(p: AiProduct, onOpen: () -> Unit) {
             .border(1.dp, T.Line, RoundedCornerShape(8.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+        HistoryRowText(p, showStation)
+        if (!p.pass && p.defectSeqs.isNotEmpty())
+            DefectStrip(p.productId, p.defectSeqs, api, thumbWidth = 96.dp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun HistoryRowText(p: AiProduct, showStation: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("${time(p.startedAt)}  ${p.face?.let { "$it  " } ?: ""}${p.productId}", fontSize = 12.5.sp, color = T.Ink, fontWeight = FontWeight.Bold)
+            Text("${time(p.startedAt)}  ${if (showStation) "${p.stationId ?: "-"}  " else ""}${p.face?.let { "$it  " } ?: ""}${p.productId}", fontSize = 12.5.sp, color = T.Ink, fontWeight = FontWeight.Bold)
             Text(
                 listOfNotNull(p.defectLabel, "프레임 ${p.frames}장 · 결함 ${p.defectFrames}장", if (p.complete) "모든 면" else null)
                     .joinToString(", "),
                 fontSize = 11.sp, color = T.Muted,
             )
-            Text("피드백 ${feedbackLabel(p.feedback)}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                 color = when (p.feedback) { "NOT_ENTERED" -> T.Amber; "UNSURE" -> T.Amber; "WRONG" -> T.Red; "CORRECT" -> T.Green; else -> T.Muted })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("피드백 ${feedbackLabel(p.feedback)}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                     color = when (p.feedback) { "NOT_ENTERED" -> T.Amber; "UNSURE" -> T.Amber; "WRONG" -> T.Red; "CORRECT" -> T.Green; else -> T.Muted },
+                     modifier = Modifier.padding(end = 10.dp))
+                CopyIdButton(p.productId)
+            }
         }
         ProductBadge(p)
     }
@@ -157,6 +247,7 @@ private fun ProductDialog(productId: String, api: AiResultsApi, settings: DevSet
         withContext(Dispatchers.IO) {
             runCatching {
                 val d = api.product(productId)
+                if (d.code == 404) throw IllegalStateException("제품이 없습니다 — ID를 확인하세요")
                 if (d.code != 200) throw IllegalStateException("제품 조회 실패 ${d.code}")
                 val f = api.frames(productId, 0, MAX_FRAMES)
                 AiMessages.parseProduct(d.body) to (if (f.code == 200) AiMessages.parseFrames(f.body).items else emptyList())
@@ -168,6 +259,7 @@ private fun ProductDialog(productId: String, api: AiResultsApi, settings: DevSet
         Column(Modifier.fillMaxSize().background(T.Bg).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(productId, fontSize = 13.sp, color = T.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                CopyIdButton(productId)
                 Text("닫기", fontSize = 15.sp, color = T.Purple, fontWeight = FontWeight.Bold,
                      modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp))
             }

@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS products (
 -- 2026-11-23: 면 검사 — 검사한 면, 대표 프레임 (FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막). 옛 행은 NULL
 ALTER TABLE products ADD COLUMN IF NOT EXISTS face text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS best_seq int;
+-- 2026-12-03: 결함 프레임 seq 전부 (seq 순) — 앱이 결함 사진을 가로로 늘어놓는다. 옛 행은 NULL
+ALTER TABLE products ADD COLUMN IF NOT EXISTS defect_seqs jsonb;
 CREATE INDEX IF NOT EXISTS products_station_started ON products (station_id, started_at DESC, product_id DESC);
 CREATE INDEX IF NOT EXISTS products_started ON products (started_at DESC, product_id DESC);
 CREATE TABLE IF NOT EXISTS frames (
@@ -232,8 +234,9 @@ def _iso(value) -> str | None:
 # ── 제품 (PLAN_product_feedback.md §4·§5) ──
 
 FEEDBACK_VALUES = ("CORRECT", "WRONG", "UNSURE")  # 사람이 넣는 값. NOT_ENTERED·NONE은 서버만 정한다
+FEEDBACK_STATES = (*FEEDBACK_VALUES, "NOT_ENTERED", "NONE")  # 목록 필터·요약에 쓰는 값 전부
 _PRODUCT_LIST_COLUMNS = ("product_id, station_id, face, started_at, ended_at, decision, ai_decision, defect_label,"
-                         " frames, defect_frames, complete, best_seq, best_result_id, feedback_mode, feedback, feedback_at")
+                         " frames, defect_frames, complete, best_seq, defect_seqs, best_result_id, feedback_mode, feedback, feedback_at")
 
 
 def insert_product(product_id: str, session_id: str, station_id: str | None, feedback_mode: str, face: str,
@@ -260,11 +263,11 @@ def end_product(end: dict) -> None:
     with pool.connection() as conn:
         conn.execute(
             "UPDATE products SET ended_at = %s, end_reason = %s, decision = %s, ai_decision = %s, defect_label = %s,"
-            " frames = %s, defect_frames = %s, best_seq = %s, best_result_id = %s, result_ids = %s, threshold = %s"
-            " WHERE product_id = %s",
+            " frames = %s, defect_frames = %s, best_seq = %s, defect_seqs = %s, best_result_id = %s, result_ids = %s,"
+            " threshold = %s WHERE product_id = %s",
             (end["ended_at"], end["end_reason"], end["decision"], end["ai_decision"], end["defect_label"],
-             end["frames"], end["defect_frames"], end["best_seq"], end["best_result_id"], Jsonb(end["result_ids"]),
-             end["threshold"], end["product_id"]))
+             end["frames"], end["defect_frames"], end["best_seq"], Jsonb(end["defect_seqs"]), end["best_result_id"],
+             Jsonb(end["result_ids"]), end["threshold"], end["product_id"]))
 
 
 def set_feedback(product_id: str, value: str, source: str, device: str | None) -> dict | None:
@@ -281,19 +284,31 @@ def set_feedback(product_id: str, value: str, source: str, device: str | None) -
     return get_product(product_id)
 
 
-def list_products(station: str | None, start, end, feedback: list[str] | None, decision: str | None,
-                  limit: int, before: str | None, incomplete: bool = False) -> dict:
-    """이력 목록, 최신 순. start·end는 started_at 범위(aware datetime, end는 미포함). before는 이전 페이지의 마지막 product_id.
-    incomplete가 거짓이면 판정이 있는 행(완료된 검사·옛 제품)만."""
+def _scope(station: str | None, start, end, face: str | None) -> tuple[list[str], list]:
+    """목록·요약·통계가 같이 쓰는 범위 조건 — 스테이션 · started_at [start, end) · 면 (2026-12-08)."""
     where, args = [], []
-    if not incomplete:
-        where.append("decision IS NOT NULL")
     if station is not None:
         where.append("station_id = %s"); args.append(station)
     if start is not None:
         where.append("started_at >= %s"); args.append(start)
     if end is not None:
         where.append("started_at < %s"); args.append(end)
+    if face is not None:
+        where.append("face = %s"); args.append(face)
+    return where, args
+
+
+def list_products(station: str | None, start, end, feedback: list[str] | None, decision: str | None,
+                  limit: int, before: str | None, incomplete: bool = False,
+                  face: str | None = None, defect_label: str | None = None) -> dict:
+    """이력 목록, 최신 순. start·end는 started_at 범위(aware datetime, end는 미포함). before는 이전 페이지의 마지막 product_id.
+    incomplete가 거짓이면 판정이 있는 행(완료된 검사·옛 제품)만. face·defect_label(2026-12-08)은 면·결함 종류
+    (결함 종류는 불합격 검사에만 있다 — 그 검사에서 점수가 가장 높은 결함)."""
+    where, args = _scope(station, start, end, face)
+    if not incomplete:
+        where.append("decision IS NOT NULL")
+    if defect_label is not None:
+        where.append("defect_label = %s"); args.append(defect_label)
     if feedback:
         where.append("feedback = ANY(%s)"); args.append(feedback)
     if decision is not None:
@@ -307,6 +322,74 @@ def list_products(station: str | None, start, end, feedback: list[str] | None, d
         rows = conn.execute(sql, (*args, limit + 1)).fetchall()
     items = [_product_item(r) for r in rows[:limit]]
     return {"items": items, "next_before": items[-1]["product_id"] if len(rows) > limit else None}
+
+
+def summary(station: str | None, start, end, face: str | None = None) -> dict:
+    """기간·스테이션(·면)의 제품 건수 요약. 범위는 list_products와 같다(started_at, end 미포함).
+    total·pass·fail은 판정이 있는 제품만, incomplete는 판정이 없는 제품(끊긴 검사·진행 중),
+    feedback은 판정이 있는 제품의 작업자 확인 상태별 건수. review(2026-12-08)는 판정이 있는 제품 중 AI 판정이 애매(REVIEW)인 수."""
+    where, args = _scope(station, start, end, face)
+    counts = ["COUNT(*) FILTER (WHERE decision IS NOT NULL) AS total",
+              "COUNT(*) FILTER (WHERE decision = 'PASS') AS pass",
+              "COUNT(*) FILTER (WHERE decision = 'FAIL') AS fail",
+              "COUNT(*) FILTER (WHERE decision IS NULL) AS incomplete",
+              "COUNT(*) FILTER (WHERE decision IS NOT NULL AND ai_decision = 'REVIEW') AS review"]
+    counts += [f"COUNT(*) FILTER (WHERE decision IS NOT NULL AND feedback = '{v}') AS fb_{v.lower()}"
+               for v in FEEDBACK_STATES]
+    sql = f"SELECT {', '.join(counts)} FROM products" + (" WHERE " + " AND ".join(where) if where else "")
+    with pool.connection() as conn:
+        row = conn.execute(sql, args).fetchone()
+    total = row["total"]
+    return {"total": total, "pass": row["pass"], "fail": row["fail"],
+            "fail_rate": round(row["fail"] / total, 4) if total else None,
+            "incomplete": row["incomplete"], "review": row["review"],
+            "feedback": {v: row[f"fb_{v.lower()}"] for v in FEEDBACK_STATES}}
+
+
+# 추이 묶음 — 서버 시간대(TZ, Dockerfile Asia/Seoul)의 날짜·시각으로 자른다. hour2 = 2시간 칸("2026-12-08 08"), day, month
+BUCKETS = {
+    "hour2": "to_char(t, 'YYYY-MM-DD') || ' ' || lpad(((extract(hour FROM t)::int / 2) * 2)::text, 2, '0')",
+    "day": "to_char(t, 'YYYY-MM-DD')",
+    "month": "to_char(t, 'YYYY-MM')",
+}
+
+
+def stats(station: str | None, start, end, face: str | None, bucket: str, tz: str) -> dict:
+    """통계 탭(앱 M-08, 2026-12-08) — 범위는 summary와 같다(스테이션 · 기간 · 면). 판정이 있는 검사만 센다(끊긴 검사는 summary.incomplete).
+      summary  = summary()와 같다(+ review)
+      faces    = 면별 [{face, total, pass, fail}] — face가 없는 옛 행은 face null
+      defects  = 결함 종류별 [{label, count, faces: {면: 수}}], 많은 순 — 불합격 검사의 결함 종류(검사마다 하나)
+      series   = 추이 [{t, total, fail}], t 순 — bucket(hour2·day·month)으로 자른 서버 시간대 시각. 검사가 없는 칸은 없다(앱이 채운다)
+      stations = 스테이션별 [{station_id, total, fail}], 많은 순"""
+    if bucket not in BUCKETS:
+        raise ValueError(f"bucket은 {', '.join(BUCKETS)} 중에서 고른다.")
+    where, args = _scope(station, start, end, face)
+    where.append("decision IS NOT NULL")
+    cond = " WHERE " + " AND ".join(where)
+    counts = ("COUNT(*) AS total, COUNT(*) FILTER (WHERE decision = 'PASS') AS pass,"
+              " COUNT(*) FILTER (WHERE decision = 'FAIL') AS fail")
+    with pool.connection() as conn:
+        faces = conn.execute(f"SELECT face, {counts} FROM products{cond} GROUP BY face ORDER BY total DESC, face",
+                             args).fetchall()
+        defect_rows = conn.execute(f"SELECT defect_label, face, COUNT(*) AS n FROM products{cond} AND decision = 'FAIL'"
+                                   " GROUP BY defect_label, face", args).fetchall()
+        series = conn.execute(f"SELECT {BUCKETS[bucket]} AS t, {counts}"
+                              f" FROM (SELECT started_at AT TIME ZONE %s AS t, decision FROM products{cond}) p"
+                              " GROUP BY 1 ORDER BY 1", (tz, *args)).fetchall()
+        stations = conn.execute(f"SELECT station_id, {counts} FROM products{cond} GROUP BY station_id"
+                                " ORDER BY total DESC, station_id", args).fetchall()
+    defects: dict[str | None, dict] = {}
+    for r in defect_rows:
+        d = defects.setdefault(r["defect_label"], {"label": r["defect_label"], "count": 0, "faces": {}})
+        d["count"] += r["n"]
+        d["faces"][r["face"] or "-"] = d["faces"].get(r["face"] or "-", 0) + r["n"]
+    return {
+        "summary": summary(station, start, end, face),
+        "faces": [dict(r) for r in faces],
+        "defects": sorted(defects.values(), key=lambda d: (-d["count"], d["label"] or "")),
+        "series": [{"t": r["t"], "total": r["total"], "fail": r["fail"]} for r in series],
+        "stations": [{"station_id": r["station_id"], "total": r["total"], "fail": r["fail"]} for r in stations],
+    }
 
 
 def get_product(product_id: str) -> dict | None:
@@ -351,6 +434,7 @@ def _product_item(row: dict) -> dict:
             "started_at": _iso(row["started_at"]),
             "ended_at": _iso(row["ended_at"]), "decision": row["decision"], "ai_decision": row["ai_decision"],
             "defect_label": row["defect_label"], "frames": row["frames"], "defect_frames": row["defect_frames"],
-            "complete": row["complete"], "best_seq": row["best_seq"], "best_result_id": row["best_result_id"],
+            "complete": row["complete"], "best_seq": row["best_seq"], "defect_seqs": row["defect_seqs"] or [],
+            "best_result_id": row["best_result_id"],
             "feedback_mode": row["feedback_mode"],
             "feedback": row["feedback"], "feedback_at": _iso(row["feedback_at"])}

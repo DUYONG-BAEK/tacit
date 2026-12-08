@@ -91,6 +91,17 @@ class AiMessagesTest {
         assertEquals(false, p.pass); assertEquals(5, p.frames); assertEquals(null, p.bestResultId)
     }
 
+    @Test fun `결함 프레임 목록 defect_seqs 를 읽는다 — 없으면 빈 목록`() {
+        val m = AiMessages.parse("""{"state":"product_end","product_id":"c311-p0009","face":"상면","end_reason":"done",
+            "decision":"FAIL","ai_decision":"NG","defect_label":"칩찍힘","frames":8,"defect_frames":3,"best_seq":105,
+            "defect_seqs":[101,103,105],"best_result_id":null,"result_ids":[],"threshold":0.3}""") as AiMsg.ProductEnd
+        assertEquals(listOf(101L, 103L, 105L), m.product.defectSeqs)
+        val page = AiMessages.parseProducts("""{"items":[{"product_id":"a","decision":"FAIL","defect_seqs":[7,9]},
+            {"product_id":"b","decision":"FAIL"}],"next_before":null}""")
+        assertEquals(listOf(7L, 9L), page.items[0].defectSeqs)
+        assertEquals(emptyList<Long>(), page.items[1].defectSeqs)   // 옛 서버·옛 기록
+    }
+
     @Test fun `product_end 를 읽는다`() {
         val m = AiMessages.parse("""{"state":"product_end","product_id":"c311-p0007","started_at":"2026-11-06T10:12:03.120+09:00",
             "ended_at":"2026-11-06T10:12:09.870+09:00","end_reason":"gap","decision":"FAIL","ai_decision":"NG","defect_label":"칩찍힘",
@@ -124,5 +135,29 @@ class AiMessagesTest {
         val s2 = AiMessages.parseStorage("""{"measured_at":"t","disk_total_bytes":1,"disk_used_bytes":1,"disk_free_bytes":0,
             "data_bytes":{"product_frames":312122,"logs":7},"per_day_bytes":[{"date":"2026-11-06","bytes":338031}]}""")
         assertEquals(312122L, s2.data["product_frames"]); assertEquals(listOf("2026-11-06" to 338031L), s2.perDay)
+    }
+
+    @Test fun `요약 응답 - 0건이면 불합격률 null`() {
+        val s = AiMessages.parseSummary("""{"total":5,"pass":2,"fail":3,"fail_rate":0.6,"incomplete":1,
+            "feedback":{"CORRECT":1,"WRONG":1,"UNSURE":1,"NOT_ENTERED":1,"NONE":1}}""")
+        assertEquals(listOf(5, 2, 3, 1), listOf(s.total, s.pass, s.fail, s.incomplete))
+        assertEquals(0.6, s.failRate!!, 1e-9); assertEquals(1, s.feedback["NOT_ENTERED"])
+        val e = AiMessages.parseSummary("""{"total":0,"pass":0,"fail":0,"fail_rate":null,"incomplete":0,"feedback":{}}""")
+        assertNull(e.failRate); assertTrue(e.feedback.isEmpty()); assertEquals(0, e.review)
+    }
+
+    @Test fun 통계와_면_결함_이름() {
+        val s = AiMessages.parseStats("""{"summary":{"total":4,"pass":2,"fail":2,"fail_rate":0.5,"incomplete":0,"review":1,
+            "feedback":{"NONE":4}},
+            "faces":[{"face":"상면","total":3,"pass":1,"fail":2},{"face":null,"total":1,"pass":1,"fail":0}],
+            "defects":[{"label":"스크래치","count":2,"faces":{"상면":1,"-":1}}],
+            "series":[{"t":"2026-12-08 08","total":4,"fail":2}],
+            "stations":[{"station_id":"ST-01","total":4,"fail":2}]}""")
+        assertEquals(1, s.summary.review); assertEquals(0.5, s.summary.failRate!!, 1e-9)
+        assertEquals(listOf("상면", null), s.faces.map { it.face }); assertEquals(2, s.faces[0].fail)
+        assertEquals(mapOf("상면" to 1, "-" to 1), s.defects.single().faces)
+        assertEquals("2026-12-08 08", s.series.single().t); assertEquals("ST-01", s.stations.single().stationId)
+        val c = AiMessages.parseClasses("""{"faces":["엣지","상면","하면비닐"],"defects":["칩찍힘","크랙"]}""")
+        assertEquals(listOf("엣지", "상면", "하면비닐"), c.faces); assertEquals(listOf("칩찍힘", "크랙"), c.defects)
     }
 }

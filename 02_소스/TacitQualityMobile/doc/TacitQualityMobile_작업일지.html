@@ -118,8 +118,8 @@
     .warn-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 12px 16px; color: #92400e; font-size: 12.5px; margin: 12px 0; }
     .ok-box   { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 12px 16px; color: #065f46; font-size: 12.5px; margin: 12px 0; }
     .checklist { list-style: none; padding: 0; margin-left: 0; }
-    .checklist li { padding: 5px 0; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
-    .checklist li::before { content: "\2610"; color: var(--muted); flex-shrink: 0; }
+    .checklist li { position: relative; padding: 5px 0 5px 22px; font-size: 13px; }
+    .checklist li::before { content: "\2610"; color: var(--muted); position: absolute; left: 0; top: 5px; }
     .checklist li.done::before { content: "\2611"; color: var(--green); }
     code { background: #f1f5fb; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: 12px; font-family: 'Consolas', monospace; color: #c0392b; }
     .divider { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -157,6 +157,16 @@
     <a class="nav-item s-confirmed" href="#measure-1110">HMD 송출 병목 · 패킷 손실 · 1440×1080</a>
     <a class="nav-item s-dev" href="#check-menu-1111">검사 메뉴 정비 · HMD 배터리 · 스테이션</a>
     <a class="nav-item s-dev" href="#hmd-standby-1111">HMD 자동 실행 — 대기 서비스 · 설치 스크립트</a>
+    <a class="nav-item s-dev" href="#review-1202">HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 흐름 삭제</a>
+    <a class="nav-item s-dev" href="#transport-1202">영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2</a>
+    <a class="nav-item s-dev" href="#hmd-sound-1203">HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤</a>
+    <a class="nav-item s-dev" href="#inspect-8-1203">판정 8장 중 2장 · 불합격 사진 전부 · 송출 10장</a>
+    <a class="nav-item s-dev" href="#log-lead-1204">통신 로그 파일 · 알림줄 실제 상태 · 반장 알림 삭제</a>
+    <a class="nav-item s-dev" href="#history-1204">폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API</a>
+    <a class="nav-item s-dev" href="#beep-1204">HMD 검사 중 "삐빅" — 바코드 스캐너 방식</a>
+    <a class="nav-item s-dev" href="#review-1208">검토 반영 — 안내 쪽지 최신 1개 · 단조 시계</a>
+    <a class="nav-item s-dev" href="#screens-1208">앱 버전 표시 · 이력 날짜·시각 조회 · ID 복사 · 영상 메뉴 검사 전 항목</a>
+    <a class="nav-item s-dev" href="#stats-1208">통계 탭 · 이력 면 · 결함 종류 조건</a>
   </nav>
 </aside>
 
@@ -190,7 +200,7 @@
 <p>"화면 6종 만들기"가 아니다. 앱은 두 덩어리이고, <strong>화면 없는 백그라운드 서비스가 코드의 약 75%</strong>다.</p>
 <ul>
   <li><strong>UI 25%</strong> — 화면 6종(M-01~M-06). 작업자가 하루 ~10분만 본다.</li>
-  <li><strong>서비스 75%</strong> — 영상 무가공 중계, <strong>상태 기계(R01~R20)</strong>로 HMD 화면 원격 제어, 오프라인 큐, 재전송. 주머니 속 8시간 무중단.</li>
+  <li><strong>서비스 75%</strong> — 영상 무가공 중계, <strong>상태 기계(R01~R20)</strong>로 HMD 화면 원격 제어, 오프라인 큐, 재전송. 폰은 작업자 옆 거치대(삼각대 등)에 두고 핸즈프리로 쓰다가 필요할 때 버튼을 누른다 — 8시간 무중단.</li>
 </ul>
 
 <div class="note-box">
@@ -292,7 +302,7 @@ README에 "컴파일 검증 안 거침"이라던 소스가 <strong>수정 없이
 <table class="col-table">
   <tr><th>ID</th><th>안건</th><th>비고</th></tr>
   <tr><td>V-M01</td><td>Wi-Fi Direct + 사내 Wi-Fi <strong>동시 연결</strong> 실측</td><td>실패 시 앱 구조 변경. 최우선 실기기 확인. S26 최신칩이라 지원 가능성 높음</td></tr>
-  <tr><td>V-M02/03</td><td>발열·배터리 (주머니 2시간)</td><td>S26 플래그십이라 리스크 낮음</td></tr>
+  <tr><td>V-M02/03</td><td>발열·배터리 (거치대 2시간)</td><td>S26 플래그십이라 리스크 낮음</td></tr>
   <tr><td>—</td><td>HMD(RealWear)·Edge 서버 확보</td><td>실제 중계·통합 검증에 필수. 없으면 가짜 도구로만 검증</td></tr>
 </table>
 
@@ -849,6 +859,510 @@ adb 가 PATH 에 없으면 Android Studio 기본 SDK 위치를 쓴다. 디버그
   <li class="done">JVM: <code>HeldShowTest</code> 4건(대리 ACK 순번 · 마지막 화면 지시와 예외 띠만 순번 순서로 · 늦은 작은 순번 · 끊기면 버림) — HMD 31건 · 모바일 70건 통과</li>
   <li>안드로이드 빌드(서비스 · MainActivity · BootReceiver) — 작성 환경에 Android SDK 가 없어 Android Studio 에서 확인</li>
   <li>실기기: <code>HMD_설치.bat</code> → HMD 화면 끄기·최근 앱에서 지우기·재부팅 각각 뒤 폰 '검사 시작'으로 화면이 뜨는지 · 끊김 반복 없는지(통신 로그 "ACK 없음") · 앱 업데이트 뒤 재부팅 없이 되는지</li>
+</ul>
+</section>
+
+  <section id="review-1202">
+<div class="section-head">
+  <h3>HMD·모바일 검토 반영 — 송출 · 교대 이어 가기 · 안 쓰는 흐름 삭제</h3>
+  <span class="date-badge">2026-12-02</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>HMD·모바일 앱을 검토해 고칠 것을 골랐다. 전제 정정: <strong>폰은 작업자 옆 거치대(삼각대 등)에 두고 핸즈프리로 쓰다가 필요할 때 버튼을 누른다</strong>
+(작업자 주머니에 넣지 않는다 — 개요·V-M02/03·코드 주석의 "주머니" 문구를 고쳤다). 서버 코드는 바꾸지 않았다.</p>
+
+<h4>1. 고친 것</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th><th style="width:24%">파일</th></tr>
+  <tr><td>HMD 송출 절약</td><td>폰(뷰어)이 없으면 JPEG 를 만들지 않는다. 폰이 교대를 마감하면(H-01 IDLE) HMD 화면이 뒤로 가 카메라를 끈다 —
+      마감 뒤 PING 으로 다시 불리지 않고, 다음 BLE 연결 때 앞으로 나온다(이때 카메라를 새로 묶으므로 카메라 연결 실패도 폰 검사 중지 → 시작으로 풀린다)</td>
+      <td>HMD MainActivity · HudController · LinkService</td></tr>
+  <tr><td>HMD 송출 큐</td><td>JPEG 큐 90장 → 2장, 차면 가장 오래된 장을 버린다. 초당 8장이면 Wi-Fi 가 잠깐 막힌 뒤 최대 약 11초 전 영상이 밀려 나갔다. H.265 는 그대로(90장)</td>
+      <td>HMD MjpegServer</td></tr>
+  <tr><td>HMD 블루투스</td><td>블루투스가 꺼진 채 대기 서비스가 켜지면(또는 광고 실패) 다시 시작하지 않아 HMD 재부팅·강제 중지 전까지 폰이 찾지 못했다 →
+      블루투스 켜짐을 받아 다시 광고하고, 앱 실행 때도 꺼진 상태면 다시 시작한다</td><td>HMD LinkService</td></tr>
+  <tr><td>교대 이어 가기</td><td>앱 프로세스가 죽었다가 서비스가 다시 뜨면(START_STICKY, intent 없음) 마감하지 않은 교대를 이어 간다(<code>DevSettings.shiftActive</code>).
+      교대가 없으면 바로 끝낸다 — 전에는 CPU·Wi-Fi 잠금만 쥔 채 "검사 대기 중"으로 남았다. 폰 재부팅·"강제 중지" 뒤에는 이어 가지 않는다</td>
+      <td>모바일 InspectionService · DevSettings</td></tr>
+  <tr><td>어느 HMD 에 붙었나</td><td>HMD 를 기억하지 않는다(HMD 1대 + 폰 1대면 설정 없이 쓴다). 첫 HMD 를 본 뒤 1초 더 스캔해 신호가 가장 센 HMD 에 연결,
+      여러 대면 통신 로그에 모두 남긴다. HELLO 에 <code>hmd_name</code>(블루투스 이름) · <code>hmd_id</code>(ANDROID_ID) 추가 →
+      M-01 · M-07 "연결된 HMD"(이름(BLE 주소) · ID 끝 6자리)</td><td>모바일 GattBleLink · HmdHello · M-01 · M-07, HMD Wire · LinkService</td></tr>
+  <tr><td>폰 변환</td><td>JPEG 풀기에 그림 버퍼 재사용(<code>inBitmap</code>). 통신 로그 5초 요약에 "폰 변환 평균"</td><td>모바일 AiEdgeLink</td></tr>
+  <tr><td>구간 지연</td><td>통신 로그 5초 요약에 "폰 수신 → 판정 도착"(폰 시계) · "HMD 촬영 → 폰 수신"(두 기기 시계 차 포함).
+      폰이 넣은 k번째 장 = 서버 inspect <code>seq</code> k 로 맞춘다 — WebRTC 가 장을 버리면 버린 장마다 약 125ms 크게 나온다. 판정 도착 → HMD 표시(BLE)는 들어 있지 않다</td>
+      <td>모바일 LatencyMeter · AiEdgeLink</td></tr>
+  <tr><td>제스처 안내</td><td>H-09 수동 판정의 "끄덕임 = 합격 · 가로젓기 = 불합격" 안내를 지우고 "폰 연결이 돌아오면 자동으로 이어집니다"</td><td>HMD hud/Screens</td></tr>
+</table>
+
+<h4>2. 안 쓰는 흐름 삭제</h4>
+<p>아무 데서도 일어나지 않는 흐름을 지웠다 — 고개 동작 입력이 HMD 에 없고, 라인 정지 요청·승인을 만드는 곳이 없었다.</p>
+<table class="col-table">
+  <tr><th style="width:22%">지운 것</th><th>내용</th></tr>
+  <tr><td>제스처 (R09·R10·R11)</td><td>상태 기계 끄덕임·가로젓기·헤드 커서 이의, 확정 유예 타이머(<code>commit:</code>), 제스처 창(<code>openWindowId</code>),
+      이벤트 <code>Gesture</code>·<code>CursorPick</code>, 기록 <code>reviewDecided</code>·<code>objection</code>, <code>Profile.commitGraceMs</code></td></tr>
+  <tr><td>라인 정지 (R14·R15)</td><td>이벤트 <code>StopApproved</code>·<code>ResumeApproved</code>, <code>Mode.LINE_STOPPED</code>, 알림 문구 "라인 정지 중"</td></tr>
+  <tr><td>HMD 화면 H-04~H-08</td><td>확인 요청·카운트다운(H-04) · 이의 사유(H-05) · 연속 불량(H-06) · 라인 정지(H-07) · 회수(H-08) — 폰 화면 쪽지와 HMD 그리기 모두.
+      HMD 선택지 칸(<code>options</code>)도 이 화면들만 써서 지웠다. 이 번호가 오면 HMD 는 "알 수 없는 화면"으로 그린다.
+      회수(H-08)와 이의(H-05)에만 쓰던 <code>Profile.lateMs</code> · <code>PartPhase.OBJECTED·RECOVERED</code></td></tr>
+  <tr><td>SHOW 쪽지 필드</td><td><code>gesture_window</code> · <code>window_id</code> 삭제. HMD 는 모르는 필드를 무시하고 두 필드 모두 기본값이 있어
+      옛 폰 ↔ 새 HMD, 새 폰 ↔ 옛 HMD 모두 그대로 동작한다</td></tr>
+</table>
+<div class="note-box"><strong>남긴 것:</strong> 트레이 투입 확인(R08) · 확인 시간 초과(R12) · 판정 화면 H-02·H-03 · 면 회전 화면 H-1b — 지금 흐름에서는 쓰지 않지만 이번 범위가 아니다.
+검사 기록의 입력 방식 코드(<code>GESTURE</code> · <code>HEAD_CURSOR</code>)와 M-06 제스처 지표는 저장 데이터 형식이라 그대로 둔다.</div>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM 단위 시험 — HMD 32건 · 모바일 75건 통과(<code>LatencyMeterTest</code> 4건 · HELLO 이름·고유 값 · 고개 동작 안내 없음 · 지운 화면은 "알 수 없는 화면" 추가).
+      작성 환경에 Android SDK 가 없어 Android Studio 밖에서 kotlinc 로 돌렸다. Room 이 필요한 <code>LocalStoreTest</code> 는 돌리지 못했다</li>
+  <li class="done">타입 검사 — 안드로이드 프레임워크 jar(Robolectric android-all) + WebRTC 로 모바일 ai·core·hmd·relay·service, HMD LinkService·HudController·MjpegServer 오류 없음(AndroidX 는 대역)</li>
+  <li>안드로이드 빌드 — HMD MainActivity · 레이아웃(<code>options</code> 삭제), 모바일 M-01 · M-07 은 Android Studio 에서 확인</li>
+  <li>실기기: 폰 앱 프로세스 죽이기(<code>adb shell am kill</code>) 뒤 교대가 이어지는지(삼성 · Android 12+ 백그라운드 제한) ·
+      교대 마감 때 HMD 가 홈으로 가고 다음 시작 때 카메라가 켜지는지 · HMD 블루투스를 끈 채 재부팅 → 블루투스 켜기 → 폰이 찾는지 ·
+      통신 로그 "폰 변환 평균" · "지연(…)" 값</li>
+</ul>
+</section>
+
+  <section id="transport-1202">
+<div class="section-head">
+  <h3>영상 전송 선택 · 서버 기록 동일화 · 쪽지 규격 2</h3>
+  <span class="date-badge">2026-12-02</span>
+  <span class="status dev">작성 완료 · 실기기·실서버 확인 대기</span>
+</div>
+
+<p>폰이 HMD JPEG를 풀어 VP8로 다시 압축하는 경로(압축)는 그대로 두고, <strong>JPEG를 그대로 판정 서버에 보내는 경로(압축 안 함)</strong>를
+M-01에서 고를 수 있게 했다. 문제가 생기면 통신 로그·서버 로그를 보고 현장에서 맞는 쪽을 고른다. 그러려면 두 경로의 서버 반환 정보와
+진단 기록이 같아야 해서 서버도 고쳤다. 함께 폰 ↔ HMD 쪽지 규격에 번호를 붙여 연결마다 확인하고, HMD 표시 점검 버튼을 넣었다.</p>
+
+<h4>1. 영상 전송 선택 (모바일)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>M-01 "영상 전송"</td><td>압축(:8080, 기본) / 압축 안 함(:8000). 저장값, 검사 중에는 못 바꾼다. AI 서버 주소의 포트는 사용자가 맞춘다</td></tr>
+  <tr><td>압축 안 함 연결 (<code>AiDirectLink</code>)</td><td>판정 서버 <code>/ws?station=…&amp;mode=…</code>에 JPEG 바이너리. 첫 <code>searching</code> = 연결 성공, close 4403·4422 = 설정 오류(재시도 안 함),
+      4503·그 밖 = 재연결(1→2→4→5초), 5초 ping으로 끊김 감지. 앞 장이 아직 나가는 중이면 새 장을 버린다(평균 초당 10장 이하).
+      서버 메시지 처리·재연결·지연 측정·통신 로그는 압축 연결과 같은 부품을 쓴다(<code>AiLink</code> · <code>LinkLog</code>)</td></tr>
+  <tr><td>포트 실수 알림</td><td>시작 전 확인이 <code>GET /openapi.json</code> 서버 이름으로 게이트웨이·판정 서버를 가려 "포트 확인: …"으로 시작을 막고 <strong>알림 창</strong>을 띄운다.
+      검사 중에도 <code>/offer</code> 404·405, <code>/ws</code> 403·404, close 4403·4422는 설정 오류로 알림 창·M-01·통신 로그에 남긴다. 처음부터 응답이 없으면 "응답 없음 — 주소·포트·Wi-Fi"를 한 번 알린다</td></tr>
+  <tr><td>통신 로그</td><td>5초 요약을 두 연결이 같은 항목으로(HMD 받음 · 서버로 보냄 · 서버 메시지 수 · 지연). 압축 안 함은 JPEG 평균 KB · Mbps · 전송 중이라 버린 장을 덧붙인다</td></tr>
+</table>
+
+<h4>2. 서버 — 8080·8000 반환 정보와 진단 기록을 같게</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td><code>rx_at</code></td><td>직접 연결(JPEG)도 판정 서버가 받은 시각을 넣는다(전에는 null). 게이트웨이 경로는 그대로 게이트웨이가 받은 시각</td></tr>
+  <tr><td><code>ws_stats</code> (새)</td><td>모든 <code>/ws</code> 연결에 5초마다: 받은 장수·KB·Mbps·도착 간격 최대·처리·밀림·깨짐·판정별·처리 ms·받고 보내기까지 ms·보낸 메시지·보내기 실패 (<code>api/ws_stats.py</code>)</td></tr>
+  <tr><td><code>ws_message</code> (새)</td><td>OK가 아닌 메시지(searching·NG·REVIEW inspect·product_end)를 모든 연결에 — 게이트웨이 <code>a4_message</code>를 옮겼다</td></tr>
+  <tr><td><code>ws_close</code> 보강</td><td>끊긴 이유(<code>close</code> — 접속자가 닫음(코드)·보내기 실패·서버 오류), 판정별 개수, 보낸 메시지·실패, 바이트, 도착 간격 최대. 옛 필드 이름·뜻은 그대로(DB 확인 SQL)</td></tr>
+  <tr><td>게이트웨이</td><td>메시지별 기록 삭제, 앱에 못 보낸 메시지(<code>a4_undelivered</code>)·<code>relay_summary</code>·<code>video_stats</code>(WebRTC 고유)만 남긴다</td></tr>
+  <tr><td>규격 문서</td><td><code>A4_WEBRTC_API.md</code> WebSocket "테스트용" 표기 삭제 → 압축 / 압축 안 함. <code>DEPLOY.md</code> 로그 표·빌드 확인, 게이트웨이 README</td></tr>
+</table>
+<div class="warn-box"><strong>배포:</strong> 판정 서버(a4-api)·게이트웨이(a4-gateway) 둘 다 다시 빌드한다(<code>DEPLOY.md</code> §5.1). 새 파일 <code>api/ws_stats.py</code>가 없으면 a4-api가 뜨지 않는다.
+폰에서 서버의 8000 포트로 붙는지(방화벽)는 현장에서 확인한다.</div>
+
+<h4>3. 쪽지 규격 2 (모바일 · HMD)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>규격 번호</td><td>HMD <code>Wire.PROTOCOL</code> = 폰 <code>HmdProtocol.VERSION</code> = 2. HELLO에 <code>proto</code>·<code>app</code>(앱 버전). 폰은 연결마다 비교해 다르면(옛 HMD 앱 = 1) 알림 창·M-01·M-07 "쪽지 규격"·통신 로그 — 검사는 막지 않는다</td></tr>
+  <tr><td>규격 맞추기</td><td>두 앱 코드 대조 — 쪽지 형식·값·표시 규칙 일치. 없어진 <code>FACES</code>가 남아 있던 README·설계서·주석을 정리. 규격표를 설계서 3장 "BLE 쪽지 규격"에 한 곳으로.
+      PING·ACK 처리를 쪽지 파일로 옮겼다(<code>PingWire</code> · <code>AckWire</code>)</td></tr>
+  <tr><td>견본 시험</td><td>두 앱의 <code>ProtocolSamplesTest</code>에 같은 견본 블록 — 보내는 쪽은 "만든 쪽지 = 견본", 받는 쪽은 "견본 해석"</td></tr>
+  <tr><td>HMD 표시 점검</td><td>M-07 버튼(검사 중·HMD 연결됨): 화면 지시 ACK 시간 → 안내 글자 → 가운데 결함 원 → 직전 결과 칸("점검") → 예외 띠 → 원래대로(약 7초). 직전 결과 칸은 지우는 쪽지가 없어 그 교대에 결과가 없었으면 첫 검사 결과까지 "점검"이 남는다</td></tr>
+  <tr><td>앱 버전</td><td>HMD 0.3.0(3) · 모바일 0.2.0(2)</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM 단위 시험 — HMD 35건 · 모바일 86건 통과(견본 쪽지 · 규격 번호 · 전송 선택·포트 문구 추가). 작성 환경에 Android SDK가 없어 kotlinc로 돌렸다</li>
+  <li class="done">서버 pytest 21건(면 검사 18 · 연결 통계 3). YOLO·DB만 대역으로 바꾼 실제 <code>api.py</code>를 uvicorn에 띄워: 첫 searching · <code>rx_at</code> · <code>ws_stats</code> · <code>ws_message</code> · <code>ws_close.close</code>(정상 1000 · 강제 끊김 1005) · 미등록 4403 · 게이트웨이(I420) 경로 <code>rx_at</code> 유지</li>
+  <li class="done">폰 <code>AiDirectLink</code>(JVM)를 그 서버에 붙여: 연결 · 면 검사 4건(PASS 3 · FAIL 1) · 안내 · 결함 표시 · 지연 측정 · 폰 보낸 40장 = 서버 받은 40장. 게이트웨이 포트로 붙이면 "포트 확인" 알림, 미등록 스테이션 4403 알림, 응답 없는 포트 "응답 없음" 알림</li>
+  <li>Android Studio 빌드 — M-01 · M-07 · AppShell(알림 창) · HMD MainActivity</li>
+  <li>실기기·실서버: 압축 안 함으로 검사(서버 :8000 접속 · 폰 발열 · Wi-Fi 혼잡 때 지연) · 포트를 틀리게 넣었을 때 알림 · 옛 HMD 앱과 붙였을 때 규격 알림 · HMD 표시 점검 · 서버 <code>ws_stats</code>·<code>ws_close</code></li>
+</ul>
+</section>
+
+  <section id="hmd-sound-1203">
+<div class="section-head">
+  <h3>HMD 알림음 — 불합격 · 합격 · 시작/복구 · 멈춤</h3>
+  <span class="date-badge">2026-12-03</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>RealWear 520에는 진동이 없어(진동은 폰만) HMD를 쓴 작업자에게 화면 말고는 알릴 길이 없었다. 큼지막한 일만 소리로 알린다.
+다른 알림인데 소리가 비슷하면 헷갈리므로 <strong>소리는 4가지뿐</strong>이고, 뜻이 같은 상황은 같은 소리를 쓴다. 자세한 내용(마감인지 끊김인지 등)은 화면이 알린다.</p>
+
+<h4>1. 소리 4가지</h4>
+<table class="col-table">
+  <tr><th style="width:16%">소리</th><th style="width:22%">파일 (520 기본 소리)</th><th>나는 때</th></tr>
+  <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code> 1.1초</td><td><code>RESULT</code> FAIL마다. 연속 불합격이면 앞 부저와 겹칠 수 있다(빠뜨리지 않는다)</td></tr>
+  <tr><td>합격 — 짧은 "띵"</td><td><code>Helium</code>(알림) 0.3초 안</td><td><code>RESULT</code> PASS마다</td></tr>
+  <tr><td>시작·복구 — 올라가는 음</td><td><code>Sirrah</code></td><td>연결 대기·대기·수동 판정(H-09) → 조준 화면(H-01). 검사 시작, 폰 끊김에서 복구</td></tr>
+  <tr><td>멈춤 — 내려가는 음</td><td><code>F1_New_SMS</code></td><td>조준 화면 → 대기(교대 마감) · H-09(폰 끊김 3초). 정상 마감 뒤 끊김은 H-09로 가지 않아 한 번만 난다</td></tr>
+</table>
+<ul class="checklist">
+  <li><strong>"검사 중" 소리는 따로 없다 — 바코드 스캐너 방식.</strong> 서버는 같은 면 5장이면 검사 1건을 끝내고(<code>INSPECT_FRAMES</code>), 제품을 비추는 동안 다음 건을 바로 시작한다.
+      HMD 송출이 초당 8장이라 결과가 0.6~1초마다 오므로 "띵 띵 띵" = 검사 중, 조용함 = 제품이 안 잡힘, 부저 = 불합격으로 들린다.
+      제품이 잡히는 순간 소리·검사 중 반복음은 결과음과 붙거나 하루 종일 울려(피로·부저가 묻힘) 넣지 않았다.
+      처음 고른 합격음 <code>Heaven</code>(2초)은 결과 간격보다 길어 겹쳐서 짧은 <code>Helium</code>으로 바꿨다</li>
+  <li>같은 화면을 다시 그리거나(안내·재연결 때 다시 보낸 조준 화면) 판정 화면 → 조준 화면은 소리 없음</li>
+  <li><strong>수동 판정(H-09) 경보는 따로 두지 않았다.</strong> H-09는 폰 신호가 HMD에 닿지 않는 상황이라 폰에서 끌 수 없고(판정 입력 수단도 없다), 끝나는 때는 폰이 다시 붙을 때뿐이다.
+      끊길 때 멈춤음, 돌아오면 시작음으로 충분하다고 정했다. 소리가 없으면 끊긴 동안 불합격음도 없어 "다 합격"으로 오해할 수 있어 끊길 때 멈춤음은 꼭 낸다</li>
+  <li>넣지 않은 것: 실시간 결함 <code>LIVE</code>(초당 여러 번) · 면 바뀜 <code>HINT</code> · 서버 지연 띠 · 카메라 이상 · HMD 배터리(안드로이드가 <code>LowBattery</code> 소리를 낸다)</li>
+</ul>
+
+<h4>2. 소리 고르기</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>520에 있는 소리</td><td><code>/product/media/audio</code> — 알람 21 · 알림 75 · 시스템(ui) 24개. 안드로이드 11 기본(AOSP) 소리와 같아 원본으로 길이·음 높이 흐름·크기를 재서 자리마다 1·2순위 후보로 줄이고(비교용 소리 파일) 그중에서 골랐다</td></tr>
+  <tr><td>뺀 것</td><td>시스템(ui) 소리 전부(시스템이 그 상황에 이미 낸다) · 520 기본 알림음 <code>Pixie Dust</code>·알람음 <code>Cesium</code> · 너무 낮은 소리(공장 소음에 묻힘) · 너무 작은 소리 · 긴 멜로디</td></tr>
+  <tr><td>구별</td><td>부저만 거친 소리, 시작은 올라가고 멈춤은 내려가고, 합격은 가장 짧다</td></tr>
+  <tr><td>넣는 방식</td><td>고른 파일을 앱 <code>res/raw</code>에 복사(<code>sound_fail·pass·start·stop.ogg</code>) — 기기 경로를 읽으면 펌웨어가 바뀔 때 소리가 조용히 사라질 수 있다</td></tr>
+  <tr><td>볼륨</td><td>경보 용도(<code>USAGE_ALARM</code>)로 낸다. 이 앱이 볼륨 키를 HMD 버튼으로 쓰므로 앱 안에서는 미디어 볼륨을 바꿀 수 없다(폰 진동도 경보 용도)</td></tr>
+</table>
+
+<h4>3. 코드 (HMD)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">파일</th><th>내용</th></tr>
+  <tr><td><code>hud/SoundCues.kt</code></td><td>언제 어떤 소리 — 화면 바뀜(이전 → 다음)과 <code>RESULT</code> d. 안드로이드 없이 시험하는 순수 로직(<code>LiveHold</code>·<code>ShowGate</code>와 같은 방식)</td></tr>
+  <tr><td><code>hud/AlertSounds.kt</code></td><td><code>SoundPool</code> 재생(동시 2개)</td></tr>
+  <tr><td><code>hud/HudController.kt</code> · <code>MainActivity.kt</code></td><td>화면을 그릴 때와 <code>RESULT</code>를 받을 때 소리. 교대 마감 때 화면을 뒤로 보내도(<code>moveTaskToBack</code>) 멈춤음은 끊기지 않는다</td></tr>
+  <tr><td>앱 버전</td><td>HMD 0.4.0(4) — 폰 통신 로그 HELLO <code>app</code>으로 알림음이 들어간 앱인지 구별한다. 쪽지 규격은 2 그대로</td></tr>
+</table>
+<div class="warn-box"><strong>알고 둔 동작:</strong> ① BLE가 다시 붙으면 폰이 직전 결과를 다시 보내므로 그 결과음이 한 번 더 난다(막지 않기로 함 — 막으려면 <code>RESULT</code>에 검사 번호가 필요해 두 앱을 고쳐야 한다).
+② M-07 "HMD 표시 점검"은 직전 결과 칸 점검 때 부저·"띵"이 나고, 원래 결과로 되돌릴 때 그 결과음이 한 번 더 난다 — 소리 점검을 겸한다.
+③ 폰은 불합격마다 진동 3회 — 연속 불합격이면 진동이 이어진다(바꾸지 않음).
+쪽지 규격은 그대로(2) — 폰 앱은 고치지 않았다.</div>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">JVM 단위 시험 <code>SoundCuesTest</code> 6건 통과 — 시작 · 교대 마감 · 끊김과 복구 · 다시 그리기 소리 없음 · 검사 전 끊김 소리 없음 · 결과음. 작성 환경에 Android SDK가 없어 이 시험만 따로 돌렸다</li>
+  <li>Android Studio 빌드 · HMD 단위 시험 전체</li>
+  <li>실기기: BLE 없이 쪽지 넣어 4가지 소리 듣기(HMD README "BLE 없이 화면 확인") · 제품을 계속 비출 때 "띵"이 이어지는지 · 연속 불합격 부저 · 폰 블루투스 끄고 켜서 멈춤·시작음 · 교대 마감 멈춤음 · 공장 소음 속에서 들리는지(경보 볼륨)</li>
+</ul>
+</section>
+
+  <section id="inspect-8-1203">
+<div class="section-head">
+  <h3>판정 8장 중 2장 · 불합격 사진 전부 · 송출 초당 10장 · HMD 유실 로그</h3>
+  <span class="date-badge">2026-12-03</span>
+  <span class="status dev">작성 완료 · 실기기·실서버 확인 대기</span>
+</div>
+
+<p>판정이 너무 빨라 알림음이 정신없다는 현장 의견에서 시작했다. 코드를 보니 버그가 아니라 규칙대로였다 — 같은 면을 비추는 동안 5장마다 검사 1건이
+끝나고(초당 8장이면 0.625초마다), HMD는 결과마다 합격 "띵"·불합격 부저를 낸다. 그래서 한 건을 더 길게(8장) 보고, 결함이 2장 이상일 때만 불합격으로 바꿨다.
+"같은 면 연속 재판정 막기"도 검토했지만, 제품을 내려놓자마자 다음 제품이 들어오는 현장에서는 빈 화면이 안 생겨 다음 제품을 검사하지 못할 수 있어 하지 않았다
+(5·8장이 끝나면 다음 프레임부터 새 검사 — 지금 그대로).</p>
+
+<h4>1. 바꾼 값</h4>
+<table class="col-table">
+  <tr><th style="width:26%">항목</th><th style="width:18%">전</th><th style="width:18%">후</th><th>위치 · 영향</th></tr>
+  <tr><td>HMD → 폰 송출</td><td>1440×1080 · 초당 8장</td><td>1440×1080 · 초당 <strong>10장</strong></td><td>HMD <code>MainActivity.MJPEG_FPS</code>. 품질 80 · HMD JPEG 압축 그대로. 폰 → 서버(압축 · 압축 안 함 선택)는 고치지 않았다(압축 안 함의 초당 10장 상한과 같다)</td></tr>
+  <tr><td>면 검사 1건</td><td>같은 면 연속 5장</td><td>연속 <strong>8장</strong></td><td><code>stream.INSPECT_FRAMES</code>. 초당 10장이면 결과·알림음이 약 0.8초마다</td></tr>
+  <tr><td>불합격</td><td>결함 1장 이상</td><td>결함 <strong>2장 이상</strong></td><td><code>stream.DEFECT_MIN_FRAMES</code>. 결함 = NG·REVIEW 프레임</td></tr>
+  <tr><td>PD 신뢰도</td><td>0.25</td><td><strong>0.3</strong></td><td><code>detect.PD_CONF</code>. 제품을 놓치는 프레임이 늘면 8장을 못 채운 미완료가 는다 — 서버 <code>incomplete</code> 수로 본다</td></tr>
+  <tr><td>QI 기준값 T</td><td>0.25</td><td><strong>0.3</strong></td><td><code>detect.QI_CONF</code>. NG &gt; 0.33 · REVIEW 0.27~0.33 · 하한 0.27</td></tr>
+  <tr><td>HMD 앱</td><td>0.4.0(4)</td><td>0.4.1(5)</td><td>쪽지 규격 2 그대로</td></tr>
+</table>
+
+<h4>2. 불합격 사진 전부 — <code>defect_seqs</code></h4>
+<p>전에는 검사마다 대표 사진 1장(<code>best_seq</code>)만 폰 카드에 나왔다. 서버는 원래 제품 프레임을 <strong>전부</strong> 사진·결함 상자와 함께 저장하므로
+(<code>frames</code> 표), 어느 프레임이 결함이었는지만 알려 주면 된다.</p>
+<table class="col-table">
+  <tr><th style="width:22%">곳</th><th>내용</th></tr>
+  <tr><td>서버</td><td><code>product_end</code>·<code>GET /products[/{id}]</code>에 <code>defect_seqs</code>(결함 프레임 seq 전부, seq 순). DB <code>products.defect_seqs</code>(기동 때 자동 추가, 옛 행은 NULL → API <code>[]</code>). 사진은 기존 <code>/products/{id}/frames/{seq}.jpg?overlay=1</code>(결함 상자·이름을 그려서)</td></tr>
+  <tr><td>M-07 최근 검사 카드</td><td>불합격이면 결함 사진 전부(최대 8장)를 가로로(넘치면 옆으로 밀어 본다), 합격이면 대표 사진 1장 그대로. 지금 교대에서 방금 끝난 5건만 · 폰 메모리 · 수동 모드 피드백 버튼</td></tr>
+  <tr><td>M-05 이력 목록</td><td>불합격 행 아래에 같은 사진 줄. 서버 기록 전체(50건씩 · 필터 · 지난 교대)</td></tr>
+  <tr><td>사진 받기</td><td><code>ui/screen/DefectStrip.kt</code>. <strong>화면에 보이는 사진만</strong> 받는다(이력 50건을 다 받으면 수백 장 요청). 작게 풀어(1/4 · RGB_565) 24MB 캐시, 화면에서 벗어난 사진은 놓는다. 누르면 원본을 받아 전체 화면(핀치 확대)</td></tr>
+</table>
+<p>서로 다른 곳의 결함이면 사진마다 다른 위치에 상자가 그려져 둘 다 보인다. 같은 곳인지는 가리지 않는다 — HMD가 머리를 따라 움직여 프레임마다 좌표가 달라 같은 위치를 코드로 가리기 어렵다.
+HMD 화면은 지금처럼 직전 결과 한 줄.</p>
+
+<h4>3. HMD → 폰 유실 로그</h4>
+<p>통신 로그 5초 요약에 <strong>"HMD 순번 빠짐 n장"</strong>을 넣었다. HMD는 JPEG마다 <code>X-Seq</code>를 1씩 올려 붙이는데 폰은 지금까지 첫 장에만 썼다.
+받은 순번이 건너뛰면 그 사이 장은 HMD 송출 큐가 차서 버렸거나 막힌 동안 빠진 것이다(<code>ai/LinkLog.kt</code> <code>HmdSeqGap</code>, 압축 · 압축 안 함 공통).</p>
+<table class="col-table">
+  <tr><th style="width:30%">구간</th><th>보는 곳 (5초 요약)</th></tr>
+  <tr><td>HMD → 폰</td><td>"HMD 영상 n장 받음"(정상 약 50) · <strong>"HMD 순번 빠짐 n장"</strong> · "HMD 촬영→폰 수신" 지연(TCP라 막히면 빠지기 전에 지연이 는다)</td></tr>
+  <tr><td>폰 → 서버, 압축</td><td>넣음 · 인코딩 · 전송(폰 변환·VP8에서 버린 장) · 패킷 · <strong>서버 보고 손실</strong>(손실 ÷ 패킷 = 패킷 유실률) · 재전송 · NACK</td></tr>
+  <tr><td>폰 → 서버, 압축 안 함</td><td>"전송 중이라 버림 n장" · Mbps</td></tr>
+  <tr><td>서버 처리</td><td>폰에는 없다 — 서버 <code>ws_stats</code>의 frames · processed · lagged</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 <code>pytest test_stream.py test_ws_stats.py</code> 27건 통과 — 8장 중 2장 규칙 · <code>defect_seqs</code>(결함 프레임 seq 순 · 결함 없으면 <code>[]</code>) 시험 추가</li>
+  <li class="done">모바일 JVM 단위 시험 13건 통과 — <code>AiMessagesTest</code>(<code>defect_seqs</code> 읽기, 없으면 빈 목록) · <code>HmdSeqGapTest</code>(건너뜀 · 첫 장 · 순번 없음 · HMD 재시작). 작성 환경에 Android SDK가 없어 이 둘만 따로 돌렸다</li>
+  <li>Android Studio 빌드 — 모바일(M-07 · M-05 · <code>DefectStrip</code>) · HMD</li>
+  <li>배포: 판정 서버(a4-api)만 다시 빌드(DEPLOY.md §5.1) — 게이트웨이 그대로. 폰·HMD 앱 새로 설치</li>
+  <li>실기기·실서버: HMD 상태줄 "목표 10/초" · 통신 로그 받음 약 50장/5초 · 순번 빠짐 0 · 같은 면을 비출 때 결과가 약 0.8초마다 · 결함 1장 검사는 합격, 2장 이상은 불합격 · 불합격 카드·이력 사진이 결함 장수만큼 · 이력을 내려도 느려지지 않는지 · 서버 <code>incomplete</code> 비율(PD 0.3)</li>
+</ul>
+</section>
+
+<section id="log-lead-1204">
+<div class="section-head">
+  <h3>통신 로그 파일 저장 · 알림줄 실제 상태 · 반장 알림 삭제</h3>
+  <span class="date-badge">2026-12-04</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>모바일 앱이 사용자에게 보여 주는 정보를 코드 기준으로 점검했다. 고친 것은 크게 세 가지다.
+첫째, 통신 로그가 메모리에만 있어 앱이 죽거나 폰을 껐다 켜면 모두 사라졌다. 정작 왜 죽었는지는 볼 수 없었다.
+둘째, 알림줄이 실제 연결 상태와 어긋나게 남는 경우가 있었다.
+셋째, 반장 알림은 받는 곳이 없는 기능이었다. 현장에 여러 스테이션을 보는 반장이 없다고 확인해 삭제했다.</p>
+
+<h4>1. 통신 로그 — 파일에도 남긴다</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th style="width:30%">전</th><th>후</th></tr>
+  <tr><td>저장 위치</td><td>앱 메모리 · logcat</td><td>+ 앱 전용 폴더 <code>files/logs/comm-yyyyMMdd.log</code>. 하루 한 파일, <strong>최근 7개</strong>만 남긴다. 한 줄씩 바로 써서 프로세스가 죽어도 남는다</td></tr>
+  <tr><td>앱이 다시 뜰 때</td><td>창이 비어 있음 — 죽기 직전 로그 없음</td><td>파일 끝(512KB)에서 최근 줄을 창으로 되살린다. 경계에 <strong>"앱 시작 — 버전 · 빌드 · pid"</strong> 줄(두 탭 모두)</td></tr>
+  <tr><td>비정상 종료</td><td>남지 않음</td><td>처리하지 못한 예외의 스택(최대 60줄)을 빨간 줄(E)로 두 탭과 파일에 남긴 뒤 안드로이드 기본 처리(앱 종료)</td></tr>
+  <tr><td>창의 줄 수</td><td>탭마다 300줄(정상일 때 AI 탭 약 25분)</td><td>탭마다 <strong>1000줄</strong>(약 80분). 그보다 오래된 것은 파일에</td></tr>
+  <tr><td>버튼</td><td>복사 · 지우기</td><td>복사 · <strong>공유 (파일)</strong> — 파일 전부를 메신저·메일로 · <strong>화면 지우기</strong>(메모리만 비운다, 파일은 남음)</td></tr>
+  <tr><td>logcat</td><td>서버 메시지 전부(<code>Log.d</code>)가 릴리즈에서도 남음</td><td>디버그 빌드만</td></tr>
+</table>
+<p>파일 한 줄은 <code>yyyy-MM-dd HH:mm:ss.SSS 수준 채널 태그 내용</code>이다. 채널은 AI · HMD · APP이고, 두 탭이 한 파일에 섞여 있다. 줄바꿈은 " ⏎ "로 바꿔 쓴다.
+<code>log/CommLog.kt</code>, 시작은 <code>TacitQApp</code>, 공유는 FileProvider(<code>${applicationId}.logs</code>, <code>res/xml/log_paths.xml</code> — <code>files/logs</code>만).
+앱 삭제·데이터 지우기를 하면 파일도 지워진다.</p>
+
+<h4>2. 알림줄 · 알림 창 — 실제와 어긋나던 곳</h4>
+<table class="col-table">
+  <tr><th style="width:24%">문제</th><th style="width:34%">원인</th><th>고친 것</th></tr>
+  <tr><td>"연결 끊김 — 육안 검사 모드"가 교대 끝까지 남음</td><td>HMD 화면 지시 ACK가 한 번 실패하면 상태 기계가 OFFLINE이 되는데, 되돌리는 규칙이 AI 서버 복구(R18)뿐이었다</td><td>알림줄을 상태 기계 모드가 아니라 <strong>실제 연결 상태</strong>로 만든다(<code>service/StatusLine.kt</code>). 바뀔 때만 다시 띄운다. OFFLINE·R16 삭제</td></tr>
+  <tr><td>HMD 영상이 끊겨도 "정상"</td><td>알림줄이 HMD 영상·BLE를 보지 않았다</td><td>"ST-02 · 37건 · 정상" / "ST-02 · 37건 · 끊김: HMD 화면, HMD 영상, AI 서버" / "… · AI 서버 설정 오류"</td></tr>
+  <tr><td>포트 오류가 "끊김 — 다시 연결 중"으로 보임</td><td>화면이 설정 오류를 "설정 오류"로 시작하는 문구로만 가렸다. 포트 문구는 "포트 확인:"으로 시작한다</td><td><code>StreamRelay.Status.configError</code>로 넘긴다(M-01 · M-07 · 알림줄)</td></tr>
+  <tr><td>알림 창이 겹치면 앞 문구가 사라짐</td><td>알림 창 문구가 한 칸이었다</td><td>대기열(<code>InspectionService.alerts</code>). 확인을 누를 때마다 다음 것, 버튼에 "확인 (n개 더)". 같은 문구는 한 번만</td></tr>
+  <tr><td>HMD 배터리 부족을 놓침</td><td>부족해질 때 토스트 한 번(1.7초)</td><td>충전할 때까지 상단 바 아래 빨간 띠</td></tr>
+  <tr><td>같은 연결을 두 이름으로 부름</td><td>M-07·통신 로그는 "엣지", M-01은 "AI 서버". M-07에는 HMD 카메라가 없었다</td><td>M-01 '검사 중 상태'와 M-07 '상태'가 같은 묶음(<code>LinkStatus</code>)을 쓴다. "AI 서버" · "HMD 화면 (BLE)"으로 통일</td></tr>
+</table>
+
+<h4>3. 반장 알림 삭제</h4>
+<p>첫 설계(11-03)는 반장이 여러 스테이션을 함께 본다는 전제로, 작업자 혼자 처리하기 어려운 일을 반장 단말로 올리게 했다(<code>Effect.NotifyLead</code>).
+실제로는 폰 DB 전송 큐(outbox)에 쌓기만 했고, 꺼내 보내는 코드도 받는 단말도 없었다. HMD 배터리가 부족하면 30초마다 한 줄씩 쌓였다.</p>
+<table class="col-table">
+  <tr><th style="width:24%">규칙</th><th>삭제 · 대신</th></tr>
+  <tr><td>R13 연속 불량</td><td><code>Event.PatternAlert</code> 삭제. 모의 엣지의 PATTERN 메시지는 읽기만 하고 무시한다. AI 서버에는 연속 불량 메시지가 없다</td></tr>
+  <tr><td>R16 HMD 끊김</td><td><code>Event.HmdLost</code> · <code>Mode.OFFLINE</code> 삭제. ACK가 없으면 지금처럼 BLE를 다시 연결하고 통신 로그에 남긴다. HMD는 끊기면 스스로 H-09를 띄운다</td></tr>
+  <tr><td>R19 HMD 배터리</td><td><code>Event.HmdHeartbeat</code> 삭제. 배터리 표시는 HELLO 값 그대로(M-01·M-07, 상단 띠)</td></tr>
+</table>
+<p>검사 기록(<code>Persist</code>)과 R18 재전송 요청은 지금처럼 outbox에 쌓인다. 이것도 꺼내 보내는 곳이 없다 — 이력의 원본은 서버다(11-06). 남길지 걷어낼지는 따로 정한다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 JVM 단위 시험 20건 통과 — <code>StateMachineTest</code>(R17·R18 끊김·복구 추가, 반장 알림 시험 삭제) · <code>InspectionEngineTest</code>(유실·순서 시험을 R18 재전송·판정 저장으로) · <code>StatusLineTest</code>(대기 · 정상 · 끊김 모두 · HMD 다시 붙으면 정상 · 설정 오류) · <code>CommLogTest</code> · <code>CommLogFileTest</code>(재시작 뒤 되살림 · 비정상 종료 스택 · 날짜 파일 7개 · 파일 없을 때 메모리만). 작성 환경에 Android SDK가 없어 안드로이드에 의존하지 않는 파일만 따로 컴파일해 돌렸다</li>
+  <li>Android Studio 빌드 · 전체 단위 시험(Robolectric 포함) — 서비스 · 화면 · FileProvider는 여기서 컴파일하지 못했다</li>
+  <li>실기기: 검사 중 앱을 강제 종료 → 다시 열면 직전 로그와 "앱 시작" 줄 · '공유 (파일)'로 카톡·메일 첨부 · HMD BLE를 끊었다 붙이면 알림줄이 "끊김: HMD 화면" → "정상" · 포트를 틀리게 넣으면 M-01 AI 서버 칸에 포트 문구 · 배터리 15% 미만이면 빨간 띠</li>
+</ul>
+</section>
+<section id="history-1204">
+<div class="section-head">
+  <h3>폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API</h3>
+  <span class="date-badge">2026-12-04</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>검사 기록은 폰(Room)과 서버(PostgreSQL)에 함께 쌓이고 있었다. 폰 쪽은 읽는 화면도, 꺼내 보내는 코드도 없었다(이력의 원본은 서버 — 11-06).
+그래서 폰 기록을 삭제했다. 대신 M-05 이력 화면에서 서버 기록을 더 다양한 조건으로 볼 수 있게 했다.
+조회는 지금처럼 M-01의 AI 서버 주소(검사 영상과 같은 포트)로 한다. <code>:8080</code>이면 게이트웨이가 판정 서버로 넘긴다.</p>
+
+<h4>1. 폰 기록 삭제</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th style="width:30%">전</th><th>후</th></tr>
+  <tr><td>검사 기록</td><td>판정마다 Room <code>inspection</code>에 저장(<code>Effect.Persist</code>)</td><td>없음. 건수(알림줄 · M-01)는 지금처럼 상태 기계가 센다</td></tr>
+  <tr><td>전송 큐</td><td>R18(AI 서버 복구) 재전송 요청 · 교대 마감 플러시를 <code>outbox</code>에 쌓음(<code>Effect.Enqueue</code>) — 꺼내 보내는 곳 없음</td><td>없음. 복구 때는 화면 지시만(장애 띠 끄기)</td></tr>
+  <tr><td>코드</td><td><code>core/Records.kt</code> · <code>store/*</code>(LocalStore · QmsDao · QmsDatabase · QmsEntities) · Room · KSP · Robolectric</td><td>삭제. 샘플링 판정 <code>Sampler</code>만 <code>core/Sampler.kt</code>로 옮겼다</td></tr>
+  <tr><td>옛 DB 파일</td><td><code>tacitq.db</code></td><td>앱이 시작할 때 지운다(<code>TacitQApp</code>)</td></tr>
+</table>
+
+<h4>2. M-05 이력 — 조회 조건과 요약</h4>
+<table class="col-table">
+  <tr><th style="width:24%">항목</th><th style="width:30%">전</th><th>후</th></tr>
+  <tr><td>기간</td><td>없음(처음부터 전부)</td><td><strong>오늘</strong>(기본) · 어제 · 7일 · 30일 · 전체 — 검사 시작 날짜, 서버 시간대(KST)</td></tr>
+  <tr><td>스테이션</td><td>M-01 스테이션만</td><td>이 스테이션 · <strong>전체 스테이션</strong>(행에 스테이션 표시)</td></tr>
+  <tr><td>필터</td><td>전체 · 미입력 · 확인필요 · 불합격</td><td>그대로 + <strong>판정 없는 검사 포함</strong>(끊김 · 진행 중, <code>incomplete=1</code>). 배지는 "기록 중단" → "판정 없음"(진행 중인 검사도 같은 모양이라)</td></tr>
+  <tr><td>제품 찾기</td><td>목록을 넘겨 찾기</td><td><strong>제품 ID로 바로 열기</strong>(정확히 같은 ID). 없으면 "제품이 없습니다 — ID를 확인하세요"</td></tr>
+  <tr><td>요약</td><td>없음</td><td>목록 위 한 칸: "37건 · 합격 34 · 불합격 3 (8.1%) · 판정 없음 1" / "미입력 5 · 확인필요 1 · 맞음 2". 기간 · 스테이션만 따르고 목록 필터와는 무관. 실패하면 요약 칸만 비운다</td></tr>
+</table>
+<p><code>ui/screen/M05InspectionHistory.kt</code>, 기간 계산과 요약 문구는 <code>ui/screen/HistoryQuery.kt</code>(안드로이드와 무관 — 시험 가능),
+<code>ai/AiResultsApi.kt</code>(<code>products</code>에 from · to · incomplete, <code>summary</code>), <code>ai/AiMessages.kt</code>(<code>AiSummary</code> · <code>parseSummary</code>).</p>
+
+<h4>3. 서버 — <code>GET /summary</code></h4>
+<p><code>GET /summary?station=ST-02&amp;from=2026-12-04&amp;to=2026-12-04</code> → <code>{"total", "pass", "fail", "fail_rate", "incomplete", "feedback": {CORRECT, WRONG, UNSURE, NOT_ENTERED, NONE}}</code>.
+범위 쿼리는 <code>/products</code>와 같다. total · pass · fail · feedback은 판정이 있는 제품만, incomplete는 판정이 없는 제품. total이 0이면 fail_rate는 null.
+SQL 한 번(<code>COUNT(*) FILTER</code>)으로 센다 — <code>server/api/db.py</code> <code>summary</code>, <code>api.py</code>, 게이트웨이 프록시 <code>gateway.py</code>. 규격은 <code>server/A4_WEBRTC_API.md</code> §4.9.
+배포하려면 판정 서버와 게이트웨이 둘 다 다시 빌드해야 한다(<code>server/DEPLOY.md</code> §5.1). 게이트웨이만 옛것이면 <code>:8080/summary</code>가 404를 돌려주고, 앱은 요약 칸만 비운다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 JVM 단위 시험 35건 통과 — <code>StateMachineTest</code>(중복 판정은 건수로 · 구간 1건은 건수만 세고 화면·진동·타이머·기록 없음) · <code>InspectionEngineTest</code>(유실 · 순서를 상태 스냅샷으로) · <code>AiMessagesTest</code>(요약 응답 · 0건이면 불합격률 null) · <code>HistoryQueryTest</code>(기간 날짜 · 월이 바뀌는 어제 · 요약 문구) · <code>StatusLineTest</code> · <code>CommLogTest</code> · <code>CommLogFileTest</code>. 작성 환경에 Android SDK가 없어 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li class="done">서버 <code>test_summary.py</code> 3건 — 실제 PostgreSQL 16(작성 환경에 임시로 띄움)에서 실제 스키마로: 전체 · 스테이션과 날짜 · 빈 범위. <code>TEST_DATABASE_URL</code>이 없으면 건너뛴다</li>
+  <li>Android Studio 빌드 · 전체 단위 시험 — 화면(M-05) · 서비스 · Gradle 변경(Room · KSP · Robolectric 삭제)은 여기서 컴파일하지 못했다</li>
+  <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl localhost:8080/summary</code></li>
+  <li>실기기: 기간 · 스테이션을 바꾸면 요약과 목록이 함께 바뀐다 · 판정 없는 검사 포함 · 제품 ID 열기(있는 것 · 없는 것) · 앱을 업데이트하면 <code>tacitq.db</code>가 지워진다</li>
+</ul>
+</section>
+<section id="beep-1204">
+<div class="section-head">
+  <h3>HMD 검사 중 "삐빅" — 바코드 스캐너 방식</h3>
+  <span class="date-badge">2026-12-04</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>12-03에는 "검사 중" 소리를 따로 두지 않고 합격 "띵"이 이어지는 것을 검사 중 신호로 삼았다. 현장 요청으로 바코드 스캐너처럼
+<strong>삐빅 = 검사 중 · 조용함 = 제품이 안 잡힘 · 띵 = 합격 · 부저 = 불합격</strong>으로 들리게 바꿨다.
+소리는 520 기본 알람음 <code>Alarm_Beep_02</code>(현장에서 HMD에서 꺼낸 파일, "삐빅" 0.25초 — 0.07초 삑 두 번, 결과음보다 약 10dB 작다)를
+HMD 앱 <code>res/raw/sound_inspect.ogg</code>로 넣었다.</p>
+
+<h4>언제 나는가 — 판정이 실제로 오는 동안만</h4>
+<p>HMD가 "검사 중" 안내를 받은 뒤 스스로 타이머를 돌리면, HMD 영상이 멈추거나 AI 서버가 끊겨 아무것도 검사하지 않는데도 삐빅이 계속 난다.
+안내는 바뀔 때만 오므로 HMD는 그걸 알 수 없다. 그래서 삐빅을 서버 판정에 묶었다.</p>
+<table class="col-table">
+  <tr><th style="width:18%">쪽</th><th>동작</th></tr>
+  <tr><td>폰</td><td><code>inspect</code>가 오는 동안 "&lt;면&gt; 검사 중" 안내(<code>HINT</code> tone INFO)를 <strong>0.4초마다</strong> 다시 보낸다(<code>AiFlow.HINT_REPEAT_MS</code>). 면이 바뀌면 바로. searching·끊김이면 다시 보내지 않는다</td></tr>
+  <tr><td>HMD</td><td>그 안내를 받을 때마다 삐빅(<code>hud/InspectBeep</code>, <code>SoundCues.kt</code>). 조준 화면(H-01)에서만. 다른 소리(띵 0.3초 · 부저 1.1초 · 시작음 · 멈춤음)가 나는 동안은 쉬고, 0.3초 안에 다시 오면 한 번만. 동시에 3개까지(전에는 2개)</td></tr>
+</table>
+<p>제품을 계속 비추면(결과 약 0.8~0.9초마다): <code>삐빅 삐빅 삐빅 띵 삐빅 삐빅 부저 …</code>. 결과 직전 삐빅과 띵이 조금 겹칠 수 있다(HMD는 결과가 언제 올지 모른다 — 띵이 더 크다).
+쪽지 규격은 2 그대로 — 이미 있는 안내 쪽지를 다시 보낼 뿐이라 옛 HMD 앱은 화면만 다시 그린다. BLE 쓰기는 초당 약 2.5건 늘어난다.
+M-07 "HMD 표시 점검"의 안내 글자 단계에서도 삐빅이 한 번 난다(소리 점검을 겸함).</p>
+<p>HMD 앱 <strong>0.5.0(6)</strong> — 폰 통신 로그 HELLO app으로 삐빅이 들어간 앱인지 구별한다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>AiFlowTest</code> 9건 — 판정이 오는 동안 0.4초마다 · 제품이 빠지거나 아무것도 안 오면 멈춤 · 면이 바뀌면 바로</li>
+  <li class="done">HMD <code>SoundCuesTest</code> 10건 — 조준 화면의 INFO만 · 바로 뒤따르는 안내는 한 번 · 띵·부저 동안 쉼 · 계속 비출 때 순서(삐빅 삐빅 삐빅 띵 삐빅 삐빅 부저)</li>
+  <li>Android Studio 빌드(폰 · HMD) — 여기서는 안드로이드와 무관한 파일만 컴파일했다</li>
+  <li>실기기: 제품을 비추는 동안 삐빅이 이어지는지 · 내려놓으면 멈추는지 · HMD 영상을 끊으면(HMD 앱을 뒤로) 멈추는지 · 부저가 삐빅에 묻히지 않는지 · 공장 소음 속 크기</li>
+</ul>
+</section>
+<section id="review-1208">
+<div class="section-head">
+  <h3>검토 반영 — 안내 쪽지 최신 1개 통로 · 삐빅 간격은 단조 시계</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>12-04 "삐빅"으로 폰이 검사 중 안내(<code>HINT</code>)를 0.4초마다 보내게 되면서 드러난 문제를 고쳤다. 쪽지 규격은 2 그대로다. 앱 버전 <strong>HMD 0.5.1(7) · 모바일 0.2.1(3)</strong> — 폰 통신 로그의 HELLO app · 통신 로그 화면 맨 위 버전으로 이번 빌드인지 구별한다.</p>
+
+<h4>1. 안내 쪽지가 밀리거나 순서가 바뀜 — 폰</h4>
+<p>전에는 안내마다 코루틴을 새로 띄워 BLE 쓰기를 했다(<code>InspectionService.sendHint</code>). 이 코루틴들은 LIVE · PING · RESULT · SHOW와 같은 BLE 쓰기 잠금을 기다리고,
+쓰기 한 번은 HMD 응답을 최대 1초까지 기다린다. 안내가 바뀔 때만 보내던 때는 드물었지만, 초당 2.5건이 되면서 BLE가 느릴 때 두 가지가 생길 수 있었다.</p>
+<ul>
+  <li>밀린 안내가 늦게 도착 — 제품을 내려놓은 뒤에도 삐빅이 이어진다("조용함 = 제품이 안 잡힘"이 깨짐). 화면 지시(SHOW)도 그 뒤에 서서 늦어진다</li>
+  <li>순서 바뀜 — 코루틴이 여러 스레드에서 돌아 띄운 순서대로 잠금을 잡는다는 보장이 없다. "제품을 비춰 주세요" 뒤에 "상면 검사 중"이 도착하면 HMD에 "검사 중"이 남는다</li>
+</ul>
+<p><strong>고침:</strong> 실시간 결함(<code>liveOut</code>)과 같은 방식으로, 최신 1개만 두는 통로(<code>hintOut</code>, <code>Channel.CONFLATED</code>) 하나로 차례대로 보낸다.
+앞 쓰기가 안 끝났으면 새 안내가 옛 안내를 덮으므로 쌓이지 않고, 보내는 쪽이 하나라 순서가 바뀌지 않는다. 쓰기 방식(응답 있는 쓰기)은 그대로다.</p>
+
+<h4>2. 간격을 벽시계로 잼 — 폰 · HMD</h4>
+<p>폰의 안내 다시 보내기 간격(<code>AiFlow.hint</code>)과 HMD 삐빅의 쉬는 시간·중복 막기(<code>InspectBeep</code>)가 벽시계(<code>System.currentTimeMillis</code>)로 재고 있었다.
+시간 동기화로 벽시계가 뒤로 가면 그 차이만큼 폰은 안내를 다시 보내지 않고 HMD는 삐빅을 내지 않는다.</p>
+<p><strong>고침:</strong> 간격은 단조 시계로 잰다 — 폰 <code>AiFlow</code>에 <code>ticks</code>(기본 <code>System.nanoTime</code>)를 따로 두었다(검사 결과의 기록 시각은 그대로 벽시계 <code>clock</code>).
+HMD <code>HudController</code>는 <code>InspectBeep</code>에 <code>SystemClock.elapsedRealtime</code>을 넘긴다.
+HMD의 3초 무소식 판단(<code>ShowGate</code>) 등 다른 곳의 벽시계는 이번에 바꾸지 않았다.</p>
+
+<h4>3. 주석</h4>
+<p><code>AiFlow.HINT_REPEAT_MS</code>(400ms) 주석이 "= 삐빅(0.25초) 간격"으로 되어 있던 것을 바로잡았다 — 0.25초는 소리 길이이고, 간격은 0.4초다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>AiFlowTest</code> 10건 통과 — 새 시험 "벽시계가 뒤로 가도 검사 중 안내 간격은 단조 시계로 잰다"(고치기 전 코드에서는 이 1건만 실패하는 것을 확인)</li>
+  <li class="done">HMD <code>SoundCuesTest</code> 10건 통과(<code>InspectBeep</code> 로직은 그대로)</li>
+  <li>Android Studio 빌드(폰 · HMD) — 작성 환경에 Android SDK가 없어 <code>InspectionService</code> · <code>HudController</code>는 컴파일하지 못했다. 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실기기: 제품을 내려놓으면 삐빅이 바로 멈추는지 · 결함이 많아 LIVE가 잦을 때도 삐빅 간격이 유지되는지 · M-07 "HMD 표시 점검" 안내 글자 단계</li>
+</ul>
+</section>
+<section id="screens-1208">
+<div class="section-head">
+  <h3>앱 버전 표시 · 이력 날짜·시각 조회 · 제품 ID 복사 · 영상 메뉴 검사 전 항목</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>현장 요청 3가지. 모바일 앱 <strong>0.3.0(4)</strong>(다시 조회 버튼 위치 · 이름은 0.3.1(5)), 판정 서버(<code>server/api</code>) 다시 배포. HMD 앱은 그대로(0.5.1(7)), 게이트웨이도 그대로(쿼리를 그대로 넘긴다).</p>
+
+<h4>1. 앱 버전 — 폰 · HMD</h4>
+<p>전에는 "쪽지 규격" 칸에 규격 번호와 HMD 앱 버전이 함께 있었고, 폰 앱 버전은 통신 로그 화면에서만 보였다.
+M-01 검사 중 상태와 M-07 상태에 <strong>"앱 버전"</strong> 줄을 따로 두었다 — "폰 0.3.0(4) · HMD 0.5.1(7)".
+폰은 앱 자신의 버전, HMD는 BLE HELLO의 <code>app</code>(붙기 전이면 "검사 시작 후 (BLE 로 받음)", 버전이 없는 옛 HMD 앱이면 "알 수 없음").
+"쪽지 규격" 칸은 규격 번호만 보인다(다르면 전처럼 빨간 글자 · 알림 창). <code>HmdProtocol.versions</code>.</p>
+
+<h4>2. 이력(M-05) — 날짜 지정 · 2시간 단위 시각 · 제품 ID 복사</h4>
+<table class="col-table">
+  <tr><th style="width:18%">항목</th><th>동작</th></tr>
+  <tr><td>날짜 지정</td><td>기간에 "날짜 지정"을 더했다. 날짜를 직접 넣는다 — <code>2026-12-08</code> 또는 <code>20261208</code>(기본 오늘). 틀리면 빨간 글자로 형식을 알리고 조회하지 않는다</td></tr>
+  <tr><td>시각</td><td>하루짜리 기간(오늘 · 어제 · 날짜 지정)에서 라디오로 고른다 — <strong>하루 전체</strong>(기본) · 00–02시 · 02–04시 · … · 22–24시(2시간 단위 12칸). 7일 · 30일 · 전체에서는 보이지 않는다</td></tr>
+  <tr><td>서버</td><td><code>GET /products</code>·<code>GET /summary</code>에 <code>from_hour</code>·<code>to_hour</code>(선택)를 더했다 — <code>from</code> 날짜 <code>from_hour</code>시부터 <code>to</code> 날짜 <code>to_hour</code>시 전까지(24 = 다음 날 0시). 없으면 전과 같다. 목록과 위 요약(건수 · 불합격률)이 모두 고른 시각 범위를 따른다. <code>server/api/day_range.py</code>, API 규격 §4.5 · §4.9</td></tr>
+  <tr><td>제품 ID 복사</td><td>목록 행마다 · 상세 맨 위에 "ID 복사" — 클립보드에 넣는다(행을 눌러 상세를 여는 것과 따로 눌린다). 안드로이드 13 이상은 시스템이 복사됐다고 알려 주고, 그 아래는 토스트</td></tr>
+</table>
+<p>목록 제목에 범위가 나온다 — "검사 기록 (최신 순 · 12-08 08–10시 · ST-02)".</p>
+<p><strong>다시 조회</strong>(0.3.1(5)): 피드백 필터 줄 끝에 있던 "새로 고침"이 그 필터만의 버튼처럼 보여, 지금 조건이 적힌 목록 제목 줄 오른쪽으로 옮기고 이름을 "↻ 다시 조회"로 바꿨다.
+지금 조건 그대로 목록 첫 페이지와 위 요약을 다시 받는다 — 조건을 바꾸면 이미 자동으로 조회되므로, 그 사이 새로 쌓인 기록을 받을 때 쓴다. 조회 중에는 "조회 중…"(눌리지 않음).</p>
+
+<h4>3. 영상(M-07) — 검사 전에도 항목을 보인다</h4>
+<p>전에는 검사 시작 전이면 안내 한 줄뿐이라 검사 중에 무엇을 볼 수 있는지 알 수 없었다. 이제 검사 전에도 모든 칸이 보이고 값은 <strong>"검사 시작 후 표시"</strong>다.</p>
+<ul>
+  <li>최근 검사(최대 5건) · 최근 결함 프레임 — 무엇이 나오는지 한 줄 설명. 검사 중인데 아직 없으면 "아직 없음 — …"</li>
+  <li>상태 — 해상도 · 초당 장수 · HMD 화면(BLE) · HMD 영상 · 연결된 HMD · 쪽지 규격 · 앱 버전 · HMD 카메라 · HMD 배터리 · AI 서버 · 서버 진행 · 보냄·버림 · 마지막 판정</li>
+  <li>HMD 표시 점검 버튼 — 보이되 검사 중 · HMD 연결 때만 눌린다(그 설명을 붙임)</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>HistoryQueryTest</code> 9건 — 날짜 지정 · 틀린 날짜는 조회 안 함 · 2시간 칸은 하루짜리 기간에서만 · 12칸(00–02 ~ 22–24) · 날짜 두 형식 · 목록 제목</li>
+  <li class="done">모바일 <code>HmdProtocolTest</code> 5건 — 쪽지 규격 칸은 번호만 · 앱 버전 줄(HMD 붙기 전 · 옛 HMD 앱)</li>
+  <li class="done">서버 <code>test_day_range.py</code> 3건 — 날짜만이면 전과 같다 · 2시간 범위(22–24 = 다음 날 0시) · 시각만 있거나 거꾸로면 422</li>
+  <li>Android Studio 빌드 — 화면(M-01 · M-05 · M-07)과 <code>AiResultsApi</code>는 작성 환경에 Android SDK가 없어 컴파일하지 못했다. 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실서버: 판정 서버 다시 빌드 뒤 <code>curl "localhost:8000/products?from=2026-12-08&amp;to=2026-12-08&amp;from_hour=8&amp;to_hour=10"</code> · 게이트웨이(:8080)로도 같은 결과</li>
+  <li>실기기: M-05 날짜 지정 · 시각 칸 · 요약 건수가 시각을 따르는지 · ID 복사 뒤 붙여넣기 · M-07 검사 전 화면 · 앱 버전 줄</li>
+</ul>
+</section>
+
+<section id="stats-1208">
+<div class="section-head">
+  <h3>통계 탭 · 이력 면 · 결함 종류 조건</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>이력이 쌓이면서 기간별로 얼마나 검사했고 어떤 결함이 많은지 한눈에 보려는 요청. 모바일 앱 <strong>0.4.0(6)</strong>,
+판정 서버(<code>server/api</code>)와 게이트웨이(<code>server/gateway</code>, 프록시 경로 추가) 다시 배포. HMD 앱은 그대로(0.5.1(7)).
+통계 단위는 <strong>면 검사 1건</strong>(상면 · 하면비닐 · 엣지) — 작업자별 · 제품 단위는 넣지 않았다(서버 기록에 작업자가 없고, 한 건 = 면 검사 1건이라 제품 묶음이 없다).</p>
+
+<h4>1. 서버 — 통계 · 면·결함 이름 · 조건</h4>
+<table class="col-table">
+  <tr><th style="width:22%">API</th><th>내용</th></tr>
+  <tr><td><code>GET /stats</code> (§4.10)</td><td>범위는 <code>/summary</code>와 같다(스테이션 · 날짜 · 시각 · 면). <code>summary</code>(요약 + 애매 판정 수 <code>review</code>) · <code>faces</code>(면별 건수 · 합격 · 불합격) · <code>defects</code>(불합격 검사의 결함 종류별 건수와 면별 나눔, 많은 순) · <code>series</code>(추이 — <code>bucket</code> 2시간 <code>hour2</code> · 하루 <code>day</code> · 한 달 <code>month</code>, 서버 시간대 KST) · <code>stations</code>(스테이션별). 판정이 있는 검사만 센다</td></tr>
+  <tr><td><code>GET /classes</code> (§4.11)</td><td>지금 올라간 모델의 이름 — <code>faces</code>(PD: 엣지 · 상면 · 하면비닐), <code>defects</code>(QI 18종: 칩찍힘 · 라벨불량 · … · 크랙). <code>server/models/*.json</code>의 <code>classNames</code>와 같다. 앱이 조건 목록을 여기서 받으므로 모델을 바꾸면 앱 목록도 따라 바뀐다</td></tr>
+  <tr><td><code>GET /products</code> · <code>/summary</code></td><td><code>face</code>(면) 조건, <code>/products</code>에는 <code>defect_label</code>(결함 종류 — 불합격 검사에만 있으므로 고르면 불합격만)도. 요약에 <code>review</code></td></tr>
+</table>
+<p>결함 종류는 검사마다 하나(그 검사에서 가장 나쁜 결함)로 센다 — 서버 기록이 그렇게 남는다.</p>
+
+<h4>2. 앱 — 통계 탭(M-08)</h4>
+<p>하단 탭에 <strong>통계</strong>를 더했다(검사 · 영상 · 이력 · 통계). 조건은 이력 탭과 <strong>같이 쓴다</strong> — 기간(오늘 · 어제 · 7일 · 30일 · 전체 · 날짜 지정) · 2시간 단위 시각 · 스테이션 · 면. 한쪽에서 바꾸면 다른 쪽도 같은 조건이다.</p>
+<table class="col-table">
+  <tr><th style="width:18%">묶음</th><th>보이는 것</th></tr>
+  <tr><td>요약</td><td>숫자 칸 4개 — 검사(합격 · 불합격) · 불합격률 · 애매 판정(AI 판정 REVIEW) · 판정 없음(끊긴 검사, 위 건수에 없음)</td></tr>
+  <tr><td>면별</td><td>상면 · 하면비닐 · 엣지 순 — 건수와 불합격률 막대(빈 칸은 옅은 빨강 바탕). 면이 없는 옛 기록은 "면 없음"</td></tr>
+  <tr><td>결함 종류</td><td>많은 순 가로 막대(한 색) · 끝에 건수 · 아래에 불합격 중 비율과 면별 나눔. <strong>누르면 그 결함 종류로 이력 탭을 연다</strong></td></tr>
+  <tr><td>추이</td><td>하루(시각 안 고름)는 2시간 12칸, 7일 · 30일은 하루씩, 전체는 한 달씩 — 칸마다 합격(회색) 위에 불합격(빨강)을 쌓는다. 검사가 없는 칸은 0으로 채운다. 막대를 누르면 그 칸의 값, "표로 보기"로 칸별 표. 하루 안의 2시간 하나를 골랐으면 칸이 하나라 뺀다</td></tr>
+  <tr><td>작업자 확인</td><td>AI 판정 틀림 비율 = 맞음 · 틀림으로 확인한 것 중 틀림 · 확인 남음(미입력 · 확인필요). 자동 확인 모드 검사는 넣지 않는다</td></tr>
+  <tr><td>스테이션별</td><td>전체 스테이션을 골랐고 스테이션이 둘 이상일 때 — 건수와 불합격률</td></tr>
+</table>
+<p>제목에 "면 검사 기준"을 적어 제품 수로 읽지 않게 했다. 검사 중이면 새 검사가 끝날 때마다 다시 받는다. 서버가 옛 버전이면(404) "판정 서버 · 게이트웨이 배포 필요"를 띄운다.</p>
+
+<h4>3. 앱 — 이력(M-05) 조건</h4>
+<ul>
+  <li><strong>면</strong> — 전체 면 · 상면 · 하면비닐 · 엣지(서버 목록에 다른 면이 있으면 뒤에). 목록과 위 요약이 모두 따른다</li>
+  <li><strong>결함 종류</strong> — "결함 종류: 전체 ▾"를 누르면 펼침 목록(18종이라 칩 대신). 고르면 그 종류의 불합격 검사만. 위 요약은 따르지 않는다(기간 · 스테이션 · 면만)</li>
+  <li>목록 제목에 고른 면 · 결함 종류가 나온다 — "검사 기록 (최신 순 · 오늘 · ST-02 · 상면 · 스크래치)"</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 <code>test_stats.py</code> 5건(시험용 PostgreSQL 16, 세션 시간대 UTC) — 하루 2시간 칸(23:59 KST가 22시 칸) · 일별 추이 · 월별 · 빈 범위 · 틀린 bucket · 이력 면 · 결함 종류 조건 · 요약이 면을 따름. 기존 <code>test_summary</code> · <code>test_day_range</code> · <code>test_ws_stats</code>와 함께 14건 통과</li>
+  <li class="done">모바일 <code>AiMessagesTest</code> 12건 — 통계 · 면·결함 이름 해석, 요약 <code>review</code>(없으면 0)</li>
+  <li class="done">모바일 <code>HistoryQueryTest</code> 13건 — 면 순서(상면 · 하면비닐 · 엣지 먼저) · 추이 칸 고르기 · 빈 칸 0 채우기(2시간 12칸 · 날짜 · 달) · 비율 · 틀림 비율</li>
+  <li>Android Studio 빌드 — 화면(M-05 · M-08 · <code>HistoryScope.kt</code>)은 작성 환경에 Android SDK · Compose 라이브러리가 없어 컴파일하지 못했다(문법만 확인). 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl "localhost:8080/stats?from=2026-12-08&amp;to=2026-12-08&amp;bucket=hour2"</code> · <code>curl localhost:8080/classes</code></li>
+  <li>실기기: 통계 탭 각 묶음 · 결함 종류 누르면 이력이 그 종류로 열리는지 · 이력 면 · 결함 종류 조건 · 두 탭 조건이 같이 바뀌는지</li>
 </ul>
 </section>
 

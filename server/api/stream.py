@@ -20,7 +20,8 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다.
             끊긴 검사는 end_reason "incomplete"(연결 종료면 "disconnect")로 기록만 하고 앱에는 보내지 않는다
     판정    결함 프레임(NG·REVIEW)이 DEFECT_MIN_FRAMES장 이상이면 FAIL — 그중 NG가 있으면 ai_decision NG, 없으면 REVIEW.
             아니면 PASS(ai_decision OK). defect_label은 점수가 가장 높은 결함 프레임의 것
-    대표    best_seq = FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막 프레임 (앱 최근 검사 카드의 사진)
+    대표    best_seq = FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막 프레임
+    결함    defect_seqs = 결함 프레임 seq 전부 (seq 순, 2026-12-03) — 앱 최근 검사 카드·이력이 사진을 가로로 늘어놓는다
 메시지·DB·API의 이름(product_id, product_end, products 테이블)은 그대로 두고, 한 건이 면 검사 1건을 뜻한다.
 
 GPU·I/O 없는 순수 로직이다. 한 연결의 메서드는 모두 그 연결의 이벤트 루프에서 불린다.
@@ -31,8 +32,8 @@ from detect import filter_in_products
 REVIEW_MARGIN = 0.1  # 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다
 
 # 면 검사 (현장 시험으로 조정 — 숫자만 바꾸면 된다)
-INSPECT_FRAMES = 5  # 면 검사 1건 = 같은 면 연속 이 장수
-DEFECT_MIN_FRAMES = 1  # 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL
+INSPECT_FRAMES = 8  # 면 검사 1건 = 같은 면 연속 이 장수 (2026-12-03 5 → 8)
+DEFECT_MIN_FRAMES = 2  # 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-12-03 1 → 2)
 FEEDBACK_MODES = ("manual", "auto")
 
 
@@ -148,7 +149,8 @@ class Inspections:
             "state": "product_end", "product_id": c.product_id, "face": c.face, "started_at": c.started_at,
             "ended_at": wall, "end_reason": reason, "decision": decision, "ai_decision": ai_decision,
             "defect_label": label, "frames": len(c.seqs), "defect_frames": len(c.defects), "best_seq": best_seq,
-            "best_result_id": ids[0] if ids else None, "result_ids": ids, "threshold": c.threshold,
+            "best_result_id": ids[0] if ids else None, "result_ids": ids, "defect_seqs": [m["seq"] for m in c.defects],
+            "threshold": c.threshold,
             "feedback_mode": self.feedback_mode, "feedback": initial_feedback(self.feedback_mode),
         }
 
