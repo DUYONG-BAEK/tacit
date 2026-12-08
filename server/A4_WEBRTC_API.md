@@ -4,6 +4,10 @@
 > WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
 > `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
 
+> **2026-12-08 변경 (통계·면·결함 조건)**: **`GET /stats`**(§4.10, 앱 통계 탭 M-08)와 **`GET /classes`**(§4.11, 면·결함 종류 이름)를
+> 더한다. `GET /products`(§4.5)에 **`face`**·**`defect_label`**, `GET /summary`(§4.9)에 **`face`**(선택)를 더하고, 요약에 **`review`**(애매
+> 판정 건수)를 더한다. 판정 서버와 게이트웨이(프록시 경로 `/stats`·`/classes`)가 바뀐다. 다른 API는 그대로.
+
 > **2026-12-08 변경 (시각 범위)**: `GET /products`(§4.5)·`GET /summary`(§4.9)에 **`from_hour`·`to_hour`**(선택)를 더한다 —
 > `from` 날짜 `from_hour`시부터 `to` 날짜 `to_hour`시 전까지로 좁힌다(앱 M-05: 날짜 하나 + 2시간 단위). 없으면 전과 같다(하루 전체).
 > 판정 서버만 바뀐다(게이트웨이는 쿼리를 그대로 넘긴다). 다른 API는 그대로.
@@ -102,6 +106,8 @@
 | `GET` | `/products/{product_id}/frames` | 제품의 프레임 목록 (§4.7) |
 | `GET` | `/products/{product_id}/frames/{seq}.jpg` | 프레임 사진 (§4.7) |
 | `GET` | `/summary` | 기간·스테이션 요약 — 건수·불합격률·확인 상태별 (§4.9) |
+| `GET` | `/stats` | 통계 — 요약·면별·결함 종류별·추이·스테이션별 (§4.10) |
+| `GET` | `/classes` | 면·결함 종류 이름 (§4.11) |
 | `GET` | `/storage` | 서버 디스크 사용량 (§4.8) |
 
 **WebSocket (압축 안 함) — `:8000`**
@@ -109,7 +115,7 @@
 | 메서드 | 경로 | 용도 |
 |---|---|---|
 | `WebSocket` | `ws://<서버>:8000/ws?station=<station_id>&mode=<manual\|auto>` | 앱 → 서버 JPEG 프레임, 서버 → 앱 메시지 (§6) |
-| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/summary`, `/storage` | 위와 같다. 주소만 `:8000` |
+| `GET`·`PUT` | `http://<서버>:8000/results/...`, `/products...`, `/summary`, `/stats`, `/classes`, `/storage` | 위와 같다. 주소만 `:8000` |
 
 `POST /results/{result_id}/decision`은 없어졌다 (`404`).
 
@@ -387,6 +393,8 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
 | `decision` | `PASS` / `FAIL` |
 | `from`, `to` | 시작 날짜 범위 `YYYY-MM-DD` (둘 다 포함, 서버 시간대 KST) |
 | `from_hour`, `to_hour` | (선택, 2026-12-08) 시각으로 좁히기 — `from` 날짜 `from_hour`시(0~23)부터 `to` 날짜 `to_hour`시(1~24, 24 = 다음 날 0시) 전까지. 시각만 주거나 시작이 끝보다 늦으면 422. 예: `from=2026-12-08&to=2026-12-08&from_hour=8&to_hour=10` |
+| `face` | (선택, 2026-12-08) 면 — `상면`·`하면비닐`·`엣지` (§4.11 `faces`) |
+| `defect_label` | (선택, 2026-12-08) 결함 종류 — §4.11 `defects` 중 하나. 결함 종류는 불합격 검사에만 있으므로 불합격만 나온다 |
 | `limit` | 1~200, 기본 50 |
 | `before` | 이전 응답의 `next_before` — 다음 페이지 |
 | `incomplete` | `1`이면 판정이 없는 제품(끊긴 검사·진행 중)도 넣는다. 기본은 뺀다 (2026-11-23) |
@@ -450,11 +458,11 @@ GET /products/{product_id}/frames/{seq}.jpg[?overlay=1]
 GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
 ```
 
-쿼리는 §4.5의 `station`·`from`·`to`·`from_hour`·`to_hour`와 같다 (모두 선택, 없으면 전체). 피드백·판정 필터는 받지 않는다.
+쿼리는 §4.5의 `station`·`from`·`to`·`from_hour`·`to_hour`·`face`와 같다 (모두 선택, 없으면 전체). 피드백·판정·결함 종류 필터는 받지 않는다.
 
 ```json
 {
-  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1,
+  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
   "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 }
 }
 ```
@@ -462,6 +470,43 @@ GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
 - `total`·`pass`·`fail`·`feedback`: 판정이 있는 제품만 센다 — §4.5 목록(기본)과 같은 범위.
 - `fail_rate` = `fail / total` (소수 넷째 자리). `total`이 0이면 `null`.
 - `incomplete`: 판정이 없는 제품(끊긴 검사·진행 중) 수 — §4.5 `incomplete=1`일 때 더 보이는 행.
+- `review`(2026-12-08): 판정이 있는 검사 중 AI 판정(`ai_decision`)이 애매(`REVIEW`)인 수.
+
+### 4.10 `GET /stats` — 통계 (2026-12-08)
+
+```
+GET /stats?station=ST-02&from=2026-12-01&to=2026-12-07&face=상면&bucket=day
+```
+
+쿼리는 §4.9와 같고(`station`·`from`·`to`·`from_hour`·`to_hour`·`face`), `bucket`으로 추이 칸을 고른다 —
+`hour2`(2시간, `YYYY-MM-DD HH` · HH = 00, 02 … 22), `day`(`YYYY-MM-DD`, 기본), `month`(`YYYY-MM`). 그 밖의 값은 422.
+모두 **면 검사 1건** 단위이고 판정이 있는 검사만 센다(끊긴 검사는 `summary.incomplete`).
+
+```json
+{
+  "summary": { "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
+               "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 } },
+  "faces":    [ { "face": "상면", "total": 20, "pass": 18, "fail": 2 } ],
+  "defects":  [ { "label": "스크래치", "count": 2, "faces": { "상면": 1, "엣지": 1 } } ],
+  "series":   [ { "t": "2026-12-01", "total": 5, "fail": 1 } ],
+  "stations": [ { "station_id": "ST-02", "total": 37, "fail": 3 } ]
+}
+```
+
+- `summary`: §4.9와 같다.
+- `faces`: 면별, 많은 순. 면이 없는 옛 기록은 `face: null`.
+- `defects`: 불합격 검사의 결함 종류별(검사마다 가장 나쁜 결함 하나), 많은 순. `faces`는 면별 나눔(면이 없으면 `"-"`).
+- `series`: 시각 순, 서버 시간대(KST) 기준. 검사가 없는 칸은 빠진다 — 앱이 0으로 채운다.
+- `stations`: 스테이션별, 많은 순 (`station`을 주면 하나).
+
+### 4.11 `GET /classes` — 면·결함 종류 이름 (2026-12-08)
+
+```json
+{ "faces": ["엣지", "상면", "하면비닐"], "defects": ["칩찍힘", "라벨불량", "…", "크랙"] }
+```
+
+- 지금 올라간 모델의 클래스 이름 그대로다(`models/*.json`의 `classNames`와 같다) — `faces`는 PD, `defects`는 QI.
+  앱은 이 목록으로 이력·통계의 면·결함 종류 조건을 만든다.
 
 ---
 

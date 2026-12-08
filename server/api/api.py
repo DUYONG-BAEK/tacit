@@ -364,26 +364,46 @@ def products_endpoint(station: str | None = None, from_: datetime.date | None = 
                       decision: Literal["PASS", "FAIL"] | None = None, limit: int = Query(default=50, ge=1, le=200),
                       before: str | None = None, incomplete: bool = False,
                       from_hour: int | None = Query(default=None, ge=0, le=23),
-                      to_hour: int | None = Query(default=None, ge=1, le=24)) -> dict:
+                      to_hour: int | None = Query(default=None, ge=1, le=24),
+                      face: str | None = None, defect_label: str | None = None) -> dict:
     """이력 목록, 최신 순. from·to는 시작 날짜 범위(둘 다 포함), feedback은 쉼표로 여러 값.
     from_hour·to_hour(선택, 2026-12-08)는 from 날짜 from_hour시 ~ to 날짜 to_hour시 전까지로 좁힌다.
+    face·defect_label(선택, 2026-12-08)은 면(상면·하면비닐·엣지)·결함 종류(불합격 검사의 결함).
     판정이 없는 행(끊긴 면 검사·진행 중)은 incomplete=1일 때만 넣는다."""
     states = [v for v in feedback.split(",") if v] if feedback else None
     if states and any(v not in FEEDBACK_STATES for v in states):
         raise HTTPException(status_code=422, detail=f"feedback은 {', '.join(FEEDBACK_STATES)} 중에서 고른다.")
     start, end = _range(from_, to, from_hour, to_hour)
-    return db.list_products(station, start, end, states, decision, limit, before, incomplete)
+    return db.list_products(station, start, end, states, decision, limit, before, incomplete, face, defect_label)
 
 
 @app.get("/summary")
 def summary_endpoint(station: str | None = None, from_: datetime.date | None = Query(default=None, alias="from"),
                      to: datetime.date | None = None,
                      from_hour: int | None = Query(default=None, ge=0, le=23),
-                     to_hour: int | None = Query(default=None, ge=1, le=24)) -> dict:
-    """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 작업자 확인 상태별 건수.
-    범위는 /products와 같다(from·to 둘 다 포함 · from_hour·to_hour, 시작 시각 기준)."""
+                     to_hour: int | None = Query(default=None, ge=1, le=24), face: str | None = None) -> dict:
+    """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 애매(REVIEW) 건수, 작업자 확인 상태별 건수.
+    범위는 /products와 같다(from·to 둘 다 포함 · from_hour·to_hour · face, 시작 시각 기준)."""
     start, end = _range(from_, to, from_hour, to_hour)
-    return db.summary(station, start, end)
+    return db.summary(station, start, end, face)
+
+
+@app.get("/stats")
+def stats_endpoint(station: str | None = None, from_: datetime.date | None = Query(default=None, alias="from"),
+                   to: datetime.date | None = None,
+                   from_hour: int | None = Query(default=None, ge=0, le=23),
+                   to_hour: int | None = Query(default=None, ge=1, le=24), face: str | None = None,
+                   bucket: Literal["hour2", "day", "month"] = "day") -> dict:
+    """통계(앱 M-08, 2026-12-08) — 요약 · 면별 · 결함 종류별 · 추이(bucket) · 스테이션별. 범위는 /summary와 같다."""
+    start, end = _range(from_, to, from_hour, to_hour)
+    return db.stats(station, start, end, face, bucket, os.environ.get("TZ") or "Asia/Seoul")
+
+
+@app.get("/classes")
+def classes_endpoint() -> dict:
+    """앱 조건 고르기용 이름(2026-12-08) — faces = PD 면 이름, defects = QI 결함 종류. 지금 올라간 모델의 이름 그대로
+    (모델 파일 옆 .json의 classNames와 같다). 모델을 바꾸면 앱 목록도 따라 바뀐다."""
+    return {"faces": list(pd_model.names.values()), "defects": list(qi_model.names.values())}
 
 
 @app.get("/products/{product_id}")

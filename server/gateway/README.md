@@ -1,5 +1,7 @@
 # A4 WebRTC 게이트웨이
 
+> **2026-12-08**: 프록시에 `GET /stats`(통계, `A4_WEBRTC_API.md` §4.10)·`GET /classes`(면·결함 종류 이름, §4.11)를 더했다.
+>
 > **2026-12-04**: 프록시에 `GET /summary`(기간·스테이션 요약, `A4_WEBRTC_API.md` §4.9)를 더했다.
 >
 > **2026-11-06 개정**: 프레임을 JPEG로 다시 압축하지 않고 디코딩한 원본(I420)을 넘긴다 (손실 압축 한 번 줄임). 초당 10장 간격 제한(`FORWARD_FPS`)을 없앴다 — 도착 간격이 조금만 흔들려도 다음 장을 버려 실측 초당 약 7장의 원인으로 봤다. `/offer`에 `feedback_mode`(manual/auto)를 받아 `/ws?mode=`로 넘기고, `product_end` 메시지를 그대로 중계한다. 프록시에 `/products*`(PUT 피드백 포함)·`/storage`를 더했다. 근거는 `PLAN_product_feedback.md`.
