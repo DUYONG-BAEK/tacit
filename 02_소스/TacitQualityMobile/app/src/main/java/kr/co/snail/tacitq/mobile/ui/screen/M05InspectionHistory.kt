@@ -142,14 +142,17 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
              modifier = Modifier.clickable(enabled = searchId.isNotBlank()) { open = searchId.trim() }.padding(12.dp))
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Chips(Filter.entries.map { it to it.label }, filter, Modifier.weight(1f)) { filter = it }
-        Text("새로 고침", fontSize = 13.sp, color = T.Purple, fontWeight = FontWeight.Bold,
-             modifier = Modifier.clickable { reload++ }.padding(4.dp))
-    }
+    Chips(Filter.entries.map { it to it.label }, filter) { filter = it }
     Chips(listOf(false to "판정 있는 검사만", true to "판정 없는 검사 포함 (끊김·진행 중)"), incomplete) { incomplete = it }
 
-    SectionTitle("검사 기록 (최신 순 · ${rangeLabel(period, day, slot)} · ${station ?: "전체 스테이션"})")
+    // 다시 조회 — 지금 조건(제목에 적힌 범위 · 스테이션 · 필터) 그대로 목록 첫 페이지와 위 요약을 다시 받는다.
+    // 조건을 바꾸면 이미 자동으로 조회되므로, 그 사이 새로 쌓인 기록을 받을 때 쓴다(2026-12-08 필터 줄 끝 "새로 고침"에서 옮김)
+    Row(verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { SectionTitle("검사 기록 (최신 순 · ${rangeLabel(period, day, slot)} · ${station ?: "전체 스테이션"})") }
+        Text(if (loading) "조회 중…" else "↻ 다시 조회", fontSize = 13.sp, color = if (range != null && !loading) T.Purple else T.Muted,
+             fontWeight = FontWeight.Bold,
+             modifier = Modifier.clickable(enabled = range != null && !loading) { reload++ }.padding(start = 8.dp, top = 8.dp, bottom = 2.dp))
+    }
     error?.let { NoteBox("조회 실패", "$it — AI 서버 주소(${settings.aiUrl})와 연결을 확인하세요.", T.Red, T.RedLight) }
     if (range == null) {
         NoteBox("날짜 확인", "날짜를 2026-12-08 또는 20261208 형식으로 넣으면 조회합니다.", T.Red, T.RedLight)
