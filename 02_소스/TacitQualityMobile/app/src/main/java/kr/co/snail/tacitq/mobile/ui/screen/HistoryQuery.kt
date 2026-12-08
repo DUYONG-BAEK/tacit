@@ -1,8 +1,10 @@
 package kr.co.snail.tacitq.mobile.ui.screen
 
+import kr.co.snail.tacitq.mobile.ai.AiStats
 import kr.co.snail.tacitq.mobile.ai.AiSummary
 import kr.co.snail.tacitq.mobile.ai.Feedback
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
@@ -76,3 +78,67 @@ internal fun feedbackLine(s: AiSummary): String? =
     listOf(Feedback.NOT_ENTERED, Feedback.UNSURE, Feedback.WRONG, Feedback.CORRECT)
         .mapNotNull { f -> s.feedback[f.code]?.takeIf { it > 0 }?.let { "${f.label} $it" } }
         .joinToString(" · ").ifEmpty { null }
+
+/**
+ * 이력(M-05)·통계(M-08) 조회 조건 — 두 탭이 같이 쓴다(2026-12-08). 통계에서 결함 종류를 누르면 [defect] 를 넣고 이력을 연다.
+ * [face]·[defect] 가 null 이면 전체. [defect] 는 이력 목록에만 쓴다(통계·요약은 면까지만).
+ */
+internal data class HistoryCond(
+    val period: Period = Period.TODAY,
+    val dayText: String = LocalDate.now().toString(),
+    val slot: Int? = null,
+    val allStations: Boolean = false,
+    val face: String? = null,
+    val defect: String? = null,
+)
+
+/** 면 — 현장에서 부르는 순서. 서버 모델 이름(`GET /classes`)이 이 밖의 면을 주면 뒤에 붙인다 */
+internal val FACES = listOf("상면", "하면비닐", "엣지")
+
+/** 면 고르기 순서 — [FACES] 중 서버에 있는 것 먼저, 나머지는 서버 순서대로. 서버 목록이 없으면(조회 실패·옛 서버) [FACES] */
+internal fun faceOptions(server: List<String>): List<String> =
+    if (server.isEmpty()) FACES else FACES.filter { it in server } + server.filter { it !in FACES }
+
+/**
+ * 추이 칸 — 하루(시각 안 고름) 2시간 · 7일·30일 하루 · 전체 한 달. 하루 안의 2시간 하나를 골랐으면 칸이 하나뿐이라 추이를 그리지 않는다(null).
+ */
+internal fun bucketFor(period: Period, slot: Int?): String? = when {
+    period.singleDay -> if (slot == null) "hour2" else null
+    period == Period.ALL -> "month"
+    else -> "day"
+}
+
+/** 서버 추이(검사가 있는 칸만)를 빈 칸 0 으로 채운다 — 하루는 2시간 12칸, 7일·30일은 날짜마다, 전체는 첫 달~마지막 달 */
+internal fun fillSeries(points: List<AiStats.SeriesPoint>, bucket: String, q: QueryRange): List<AiStats.SeriesPoint> {
+    val keys: List<String> = when (bucket) {
+        "hour2" -> q.from?.let { d -> SLOTS.map { "$d %02d".format(Locale.ROOT, it) } } ?: return points
+        "day" -> {
+            val from = LocalDate.parse(q.from ?: return points); val to = LocalDate.parse(q.to ?: return points)
+            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { it.toString() }.toList()
+        }
+        else -> {
+            if (points.isEmpty()) return points
+            val from = YearMonth.parse(points.first().t); val to = YearMonth.parse(points.last().t)
+            generateSequence(from) { it.plusMonths(1) }.takeWhile { !it.isAfter(to) }.map { it.toString() }.toList()
+        }
+    }
+    val byT = points.associateBy { it.t }
+    return keys.map { byT[it] ?: AiStats.SeriesPoint(it, 0, 0) }
+}
+
+/** 추이 칸 이름 — 2시간 "08시" · 하루 "12-08" · 한 달 "2026-12" */
+internal fun seriesLabel(t: String, bucket: String): String = when (bucket) {
+    "hour2" -> t.substringAfter(' ') + "시"
+    "day" -> t.substring(5)
+    else -> t
+}
+
+/** 비율 "4.2%" — 분모가 0 이면 "-" */
+internal fun pct(n: Int, of: Int): String = if (of == 0) "-" else String.format(Locale.ROOT, "%.1f%%", n * 100.0 / of)
+
+/** AI 판정을 작업자가 틀림이라고 한 비율 — 맞음·틀림으로 확인한 것 중 틀림. 확인한 것이 없으면 null */
+internal fun wrongRate(s: AiSummary): Double? {
+    val correct = s.feedback[Feedback.CORRECT.code] ?: 0
+    val wrong = s.feedback[Feedback.WRONG.code] ?: 0
+    return if (correct + wrong == 0) null else wrong.toDouble() / (correct + wrong)
+}

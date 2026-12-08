@@ -1,5 +1,6 @@
 package kr.co.snail.tacitq.mobile.ui.screen
 
+import kr.co.snail.tacitq.mobile.ai.AiStats
 import kr.co.snail.tacitq.mobile.ai.AiSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -66,5 +67,38 @@ class HistoryQueryTest {
         val s = AiSummary(0, 0, 0, null, 0, emptyMap())
         assertEquals("0건 · 합격 0 · 불합격 0", summaryLine(s))
         assertNull(feedbackLine(s))
+    }
+
+    @Test fun `면 순서 - 상면 하면비닐 엣지 먼저, 서버에만 있는 면은 뒤에, 서버 목록이 없으면 기본`() {
+        assertEquals(listOf("상면", "하면비닐", "엣지"), faceOptions(listOf("엣지", "상면", "하면비닐")))
+        assertEquals(listOf("상면", "엣지", "측면"), faceOptions(listOf("측면", "엣지", "상면")))
+        assertEquals(FACES, faceOptions(emptyList()))
+    }
+
+    @Test fun `추이 칸 - 하루는 2시간, 시각을 고르면 없음, 7일 30일은 하루, 전체는 한 달`() {
+        assertEquals("hour2", bucketFor(Period.TODAY, null)); assertEquals("hour2", bucketFor(Period.DAY, null))
+        assertNull(bucketFor(Period.YESTERDAY, 8))
+        assertEquals("day", bucketFor(Period.WEEK, null)); assertEquals("day", bucketFor(Period.MONTH, 8))
+        assertEquals("month", bucketFor(Period.ALL, null))
+    }
+
+    @Test fun `추이 빈 칸은 0으로 채운다`() {
+        val p = { t: String, n: Int -> AiStats.SeriesPoint(t, n, 0) }
+        val h = fillSeries(listOf(p("2026-12-08 08", 3), p("2026-12-08 22", 1)), "hour2", QueryRange("2026-12-08", "2026-12-08"))
+        assertEquals(12, h.size); assertEquals("2026-12-08 00", h.first().t); assertEquals(3, h[4].total); assertEquals(1, h[11].total)
+        val d = fillSeries(listOf(p("2026-11-30", 2)), "day", QueryRange("2026-11-28", "2026-12-04"))
+        assertEquals(listOf("2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"), d.map { it.t })
+        assertEquals(listOf(0, 0, 2, 0, 0, 0, 0), d.map { it.total })
+        val m = fillSeries(listOf(p("2026-10", 1), p("2027-01", 4)), "month", QueryRange(null, null))
+        assertEquals(listOf("2026-10", "2026-11", "2026-12", "2027-01"), m.map { it.t })
+        assertEquals(emptyList<AiStats.SeriesPoint>(), fillSeries(emptyList(), "month", QueryRange(null, null)))
+        assertEquals("08시", seriesLabel("2026-12-08 08", "hour2")); assertEquals("12-08", seriesLabel("2026-12-08", "day"))
+    }
+
+    @Test fun `비율과 틀림 비율`() {
+        assertEquals("4.2%", pct(5, 120)); assertEquals("-", pct(0, 0))
+        val s = AiSummary(10, 8, 2, 0.2, 0, mapOf("CORRECT" to 3, "WRONG" to 1, "NOT_ENTERED" to 6))
+        assertEquals(0.25, wrongRate(s)!!, 1e-9)
+        assertNull(wrongRate(s.copy(feedback = mapOf("NOT_ENTERED" to 10))))
     }
 }
