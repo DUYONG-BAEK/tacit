@@ -19,10 +19,21 @@ object HmdProtocol {
             if (hmd < VERSION) "HMD 앱을 업데이트하세요" else "폰 앱을 업데이트하세요"
     }
 
-    /** M-01·M-07 "쪽지 규격" 한 줄 */
+    /** M-01·M-07 "쪽지 규격" 한 줄 — 앱 버전은 [versions] 에 따로(2026-12-08) */
     fun text(h: HmdHello?): String = when {
         h == null -> "-"
-        mismatch(h) == null -> "$VERSION (HMD 앱 ${h.app ?: "-"})"
+        mismatch(h) == null -> "$VERSION"
         else -> "HMD ${h.proto ?: 1} ≠ 폰 $VERSION — 앱 업데이트 필요"
     }
+
+    /**
+     * M-01·M-07 "앱 버전" 한 줄(2026-12-08) — "폰 0.3.0(4) · HMD 0.5.1(7)". 폰은 [phone](BuildConfig), HMD 는 BLE HELLO `app`
+     * (붙기 전이면 [hmdPending], 버전이 없는 옛 HMD 앱이면 "알 수 없음").
+     */
+    fun versions(phone: String, h: HmdHello?, hmdPending: String = "-"): String =
+        "폰 $phone · HMD " + when {
+            h == null -> hmdPending
+            h.app == null -> "알 수 없음 (옛 HMD 앱)"
+            else -> h.app
+        }
 }

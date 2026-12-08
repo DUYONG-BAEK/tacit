@@ -1,6 +1,8 @@
 package kr.co.snail.tacitq.mobile.ui.screen
 
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +52,8 @@ import java.time.LocalDate
  * 2026-12-03: 불합격 행에는 그 검사의 결함 프레임 사진을 가로로 붙인다([DefectStrip], 화면에 보이는 사진만 받는다).
  * 2026-12-04: 조회 조건 — 기간(오늘·어제·7일·30일·전체) · 스테이션(이 스테이션·전체) · 판정 없는 검사(끊김·진행 중) 포함 ·
  * 제품 ID 바로 열기. 위에 기간·스테이션 요약(`GET /summary` — 건수·불합격률·확인 상태별 건수, 목록 필터와 무관).
+ * 2026-12-08: 날짜 지정(직접 입력 2026-12-08) · 하루짜리 기간(오늘·어제·날짜 지정)은 2시간 단위 시각 범위(서버 from_hour·to_hour) ·
+ * 목록과 상세에서 제품 ID 복사.
  * 서버 주소·스테이션은 M-01 설정값을 쓴다. 새 검사가 끝나면(검사 중) 목록·요약을 다시 받는다.
  * 2026-11-23부터 한 건 = 면 검사 1건(같은 면 연속 N장).
  */
@@ -58,6 +64,8 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     val api = remember { AiResultsApi(settings.aiUrl) }
     val recent by InspectionService.recentProducts.collectAsStateWithLifecycle()
     var period by remember { mutableStateOf(Period.TODAY) }
+    var dayText by remember { mutableStateOf(LocalDate.now().toString()) }   // 날짜 지정 — 직접 입력
+    var slot by remember { mutableStateOf<Int?>(null) }                      // 2시간 단위 시작 시각, null = 하루 전체
     var allStations by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(Filter.ALL) }
     var incomplete by remember { mutableStateOf(false) }
@@ -71,12 +79,14 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     var open by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val station = settings.stationId.takeIf { !allStations && it.isNotBlank() }
-    val (fromDay, toDay) = period.range(LocalDate.now())
+    val day = parseDay(dayText)
+    val range = queryRange(period, LocalDate.now(), day, slot)              // 날짜 지정인데 날짜가 틀리면 null — 조회하지 않는다
 
     suspend fun page(before: String?) {
+        val q = range ?: run { items = emptyList(); next = null; error = null; return }
         loading = true
         val r = withContext(Dispatchers.IO) {
-            runCatching { api.products(station, filter.feedback, filter.decision, PAGE, before, fromDay, toDay, incomplete) }
+            runCatching { api.products(station, filter.feedback, filter.decision, PAGE, before, q.from, q.to, incomplete, q.fromHour, q.toHour) }
         }
         loading = false
         val reply = r.getOrNull()
@@ -92,15 +102,26 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         }
     }
     val newest = recent.firstOrNull()?.product?.productId
-    LaunchedEffect(period, allStations, filter, incomplete, reload, newest) { page(null) }
+    LaunchedEffect(range, allStations, filter, incomplete, reload, newest) { page(null) }
     // 요약은 목록 필터(피드백·판정·판정 없음)와 무관 — 기간·스테이션만. 실패하면 요약 칸만 비운다(오류는 목록이 보인다)
-    LaunchedEffect(period, allStations, reload, newest) {
+    LaunchedEffect(range, allStations, reload, newest) {
+        val q = range ?: run { summary = null; return@LaunchedEffect }
         summary = withContext(Dispatchers.IO) {
-            runCatching { api.summary(station, fromDay, toDay).takeIf { it.code == 200 }?.let { AiMessages.parseSummary(it.body) } }.getOrNull()
+            runCatching {
+                api.summary(station, q.from, q.to, q.fromHour, q.toHour).takeIf { it.code == 200 }?.let { AiMessages.parseSummary(it.body) }
+            }.getOrNull()
         }
     }
 
     Chips(Period.entries.map { it to it.label }, period) { period = it }
+    if (period == Period.DAY) OutlinedTextField(
+        value = dayText, onValueChange = { dayText = it }, label = { Text("날짜 (예: ${LocalDate.now()})") }, singleLine = true,
+        isError = day == null,
+        supportingText = { if (day == null) Text("2026-12-08 또는 20261208 형식으로 넣으세요") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    // 시각 — 하루짜리 기간(오늘·어제·날짜 지정)만. 고르지 않으면 하루 전체
+    if (period.singleDay) Chips(listOf<Pair<Int?, String>>(null to "하루 전체") + SLOTS.map { it to slotLabel(it) }, slot) { slot = it }
     Chips(listOf(false to "이 스테이션 (${settings.stationId.ifBlank { "미설정" }})", true to "전체 스테이션"), allStations) { allStations = it }
     summary?.let { s ->
         Column(
@@ -128,9 +149,11 @@ fun InspectionHistoryScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
     }
     Chips(listOf(false to "판정 있는 검사만", true to "판정 없는 검사 포함 (끊김·진행 중)"), incomplete) { incomplete = it }
 
-    SectionTitle("검사 기록 (최신 순 · ${period.label} · ${station ?: "전체 스테이션"})")
+    SectionTitle("검사 기록 (최신 순 · ${rangeLabel(period, day, slot)} · ${station ?: "전체 스테이션"})")
     error?.let { NoteBox("조회 실패", "$it — AI 서버 주소(${settings.aiUrl})와 연결을 확인하세요.", T.Red, T.RedLight) }
-    if (items.isEmpty() && error == null) {
+    if (range == null) {
+        NoteBox("날짜 확인", "날짜를 2026-12-08 또는 20261208 형식으로 넣으면 조회합니다.", T.Red, T.RedLight)
+    } else if (items.isEmpty() && error == null) {
         NoteBox(if (loading) "불러오는 중" else "기록 없음",
                 "이 조건의 검사가 없습니다. 기간을 넓히거나 전체 스테이션을 고르세요. 검사 탭에서 검사를 시작하면 면 검사가 끝날 때마다 여기에 추가됩니다.")
     } else {
@@ -156,6 +179,23 @@ private fun <V> Chips(options: List<Pair<V, String>>, value: V, modifier: Modifi
             )
         }
     }
+}
+
+/**
+ * 제품 ID 복사(2026-12-08) — 클립보드에 넣는다. 안드로이드 13+ 는 시스템이 복사됐다고 알려 주므로 그 아래만 토스트.
+ * 목록 행 안에서도 행 열기(상세)와 따로 눌린다.
+ */
+@Composable
+private fun CopyIdButton(id: String) {
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    Text(
+        "ID 복사", fontSize = 12.sp, color = T.Purple, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clickable {
+            clipboard.setText(AnnotatedString(id))
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "제품 ID 복사됨 — $id", Toast.LENGTH_SHORT).show()
+        }.padding(horizontal = 6.dp, vertical = 4.dp),
+    )
 }
 
 /** 목록 필터 — 미입력·확인필요를 모아 몰아서 정리할 수 있게 */
@@ -196,8 +236,12 @@ private fun HistoryRowText(p: AiProduct, showStation: Boolean) {
                     .joinToString(", "),
                 fontSize = 11.sp, color = T.Muted,
             )
-            Text("피드백 ${feedbackLabel(p.feedback)}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
-                 color = when (p.feedback) { "NOT_ENTERED" -> T.Amber; "UNSURE" -> T.Amber; "WRONG" -> T.Red; "CORRECT" -> T.Green; else -> T.Muted })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("피드백 ${feedbackLabel(p.feedback)}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                     color = when (p.feedback) { "NOT_ENTERED" -> T.Amber; "UNSURE" -> T.Amber; "WRONG" -> T.Red; "CORRECT" -> T.Green; else -> T.Muted },
+                     modifier = Modifier.padding(end = 10.dp))
+                CopyIdButton(p.productId)
+            }
         }
         ProductBadge(p)
     }
@@ -228,6 +272,7 @@ private fun ProductDialog(productId: String, api: AiResultsApi, settings: DevSet
         Column(Modifier.fillMaxSize().background(T.Bg).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(productId, fontSize = 13.sp, color = T.Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                CopyIdButton(productId)
                 Text("닫기", fontSize = 15.sp, color = T.Purple, fontWeight = FontWeight.Bold,
                      modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp))
             }

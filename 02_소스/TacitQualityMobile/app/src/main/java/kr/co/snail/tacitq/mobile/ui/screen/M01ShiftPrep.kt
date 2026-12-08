@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kr.co.snail.tacitq.mobile.BuildConfig
 import kr.co.snail.tacitq.mobile.ai.AiMessages
 import kr.co.snail.tacitq.mobile.ai.AiResultsApi
 import kr.co.snail.tacitq.mobile.ai.FeedbackMode
@@ -174,9 +175,11 @@ private fun RunningStatus() {
  * HMD·AI 서버 연결 상태 — M-01 '검사 중 상태'와 M-07 '상태'가 같이 쓴다(2026-12-04: 두 화면의 항목·이름을 하나로.
  * 전에는 같은 연결을 M-07 은 '엣지', M-01 은 'AI 서버'라 불렀고 M-07 에는 카메라가 없었다).
  * 설정 오류(포트·스테이션)는 [StreamRelay.Status.configError] 로 가른다 — 포트 문구는 '설정 오류'로 시작하지 않는다.
+ * 2026-12-08: 앱 버전(폰 · HMD) 줄. 검사 전(M-07)에도 항목은 다 보이고 값은 [IDLE_VALUE] — 무엇을 보여 주는지 미리 안다.
  */
 @Composable
 internal fun LinkStatus() {
+    val running by InspectionService.running.collectAsStateWithLifecycle()
     val s by InspectionService.relayStatus.collectAsStateWithLifecycle()
     val hmdOn by InspectionService.hmdVideo.collectAsStateWithLifecycle()
     val hmdBle by InspectionService.hmdBle.collectAsStateWithLifecycle()
@@ -185,6 +188,24 @@ internal fun LinkStatus() {
     val transport = DevSettings(LocalContext.current).videoTransport   // 검사 중에는 바뀌지 않는다
     val st = s
 
+    if (!running) {
+        Row {
+            Field("HMD 화면 (BLE)", IDLE_VALUE, modifier = Modifier.weight(1f))
+            Field("HMD 영상", IDLE_VALUE, modifier = Modifier.weight(1f))
+        }
+        Row {
+            Field("연결된 HMD", IDLE_VALUE, modifier = Modifier.weight(1f))
+            Field("쪽지 규격", "폰 ${HmdProtocol.VERSION} · HMD 는 검사 시작 후", modifier = Modifier.weight(1f))
+        }
+        Field("앱 버전", HmdProtocol.versions(PHONE_APP, null, "검사 시작 후 (BLE 로 받음)"))
+        Row {
+            Field("HMD 카메라", IDLE_VALUE, modifier = Modifier.weight(1f))
+            Field("HMD 배터리", IDLE_VALUE, modifier = Modifier.weight(1f))
+        }
+        Field("AI 서버 · ${VideoTransport.label(transport)}", IDLE_VALUE)
+        Field("서버 진행", IDLE_VALUE)
+        return
+    }
     Row {
         Field("HMD 화면 (BLE)", hmdBle, accent = if (hmdBle == InspectionService.HMD_BLE_OK) null else T.Red, modifier = Modifier.weight(1f))
         Field("HMD 영상", if (hmdOn) "수신" else "끊김", accent = if (hmdOn) null else T.Red, modifier = Modifier.weight(1f))
@@ -194,6 +215,7 @@ internal fun LinkStatus() {
         Field("쪽지 규격", HmdProtocol.text(hmd), accent = if (hmd?.let { HmdProtocol.mismatch(it) } != null) T.Red else null,
             modifier = Modifier.weight(1f))
     }
+    Field("앱 버전", HmdProtocol.versions(PHONE_APP, hmd))
     Row {
         val cam = hmd?.camera
         Field("HMD 카메라", cam ?: "-", accent = if (cam == null || cam.startsWith("정상")) null else T.Red, modifier = Modifier.weight(1f))
@@ -260,6 +282,12 @@ internal fun hmdBatteryText(h: HmdHello?): String {
     val b = h.battery ?: return "알 수 없음 (HMD 앱 업데이트 필요)"
     return "$b%" + (if (h.charging == true) " · 충전 중" else "") + (if (h.batteryLow) " — 충전 필요" else "")
 }
+
+/** 검사 전 값 — 항목은 보이고 값은 검사를 시작해야 채워진다(M-07, 2026-12-08) */
+internal const val IDLE_VALUE = "검사 시작 후 표시"
+
+/** 이 폰 앱 버전 "0.3.0(4)" — 디버그 빌드는 "0.3.0-debug(4)" */
+internal val PHONE_APP = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
 
 private class ServerCheck(val ok: Boolean, val text: String, val portError: Boolean = false)
 
