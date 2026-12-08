@@ -11,14 +11,15 @@ import org.junit.Test
  * product_end 를 그대로 넘기는지만 본다. 시각은 가짜 시계.
  */
 class AiFlowTest {
-    private var now = 10_000L
+    private var now = 10_000L                 // 단조 시계(ticks)
+    private var wall = 10_000L                // 벽시계(clock) — step 은 둘 다 움직인다
     private val events = mutableListOf<Event>()
     private val hints = mutableListOf<String>()
     private val tones = mutableListOf<String>()
     private val lives = mutableListOf<LiveMark>()
     private val products = mutableListOf<AiProduct>()
     private val flow = AiFlow(
-        emit = { events += it }, clock = { now },
+        emit = { events += it }, clock = { wall }, ticks = { now },
         onHint = { t, tone -> hints += t; tones += tone }, onLive = { lives += it }, onProduct = { products += it },
     )
     private val judges get() = events.filterIsInstance<Event.JudgeResult>()
@@ -39,7 +40,7 @@ class AiFlowTest {
             "defect_label":${label?.let { "\"$it\"" } ?: "null"},"frames":40,"defect_frames":7,"face":"상면","best_seq":12,
             "best_result_id":${ids.firstOrNull()?.let { "\"$it\"" } ?: "null"},
             "result_ids":[${ids.joinToString(",") { "\"$it\"" }}],"threshold":0.4,"feedback_mode":"manual","feedback":"NOT_ENTERED"}"""))
-    private fun step(ms: Long = 100) { now += ms }
+    private fun step(ms: Long = 100) { now += ms; wall += ms }
 
     @Test fun `product_end 는 서버 판정 그대로 넘긴다`() {
         inspect("NG", "칩찍힘", 0.72, "r-1")
@@ -83,6 +84,13 @@ class AiFlowTest {
         step(2_000)                                                 // 아무것도 안 옴(영상 멈춤 · 서버 끊김) — 다시 보내지 않는다
         inspect("OK")                                               // 다시 잡힘 — 바로
         assertEquals(listOf("상면 검사 중", "상면 검사 중", "상면 검사 중", "제품을 비춰 주세요", "상면 검사 중"), hints)
+    }
+
+    @Test fun `벽시계가 뒤로 가도 검사 중 안내 간격은 단조 시계로 잰다`() {
+        inspect("OK"); step(400)
+        wall -= 3_600_000                                           // 시간 동기화로 벽시계가 1시간 뒤로
+        inspect("OK")
+        assertEquals(listOf("상면 검사 중", "상면 검사 중"), hints)
     }
 
     @Test fun `면이 바뀌면 간격을 기다리지 않고 바로 보낸다`() {
