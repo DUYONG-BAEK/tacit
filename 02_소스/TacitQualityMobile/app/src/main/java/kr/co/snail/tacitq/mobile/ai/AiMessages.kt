@@ -114,7 +114,7 @@ data class AiStorage(
 )
 
 /** `GET /summary` — total·pass·fail 은 판정이 있는 제품, incomplete 는 끊긴 검사, feedback 은 확인 상태별 건수.
- *  failRate 는 total 이 0 이면 null */
+ *  failRate 는 total 이 0 이면 null. review(2026-12-08)는 AI 판정이 애매(REVIEW)인 검사 수 */
 data class AiSummary(
     val total: Int,
     val pass: Int,
@@ -122,7 +122,26 @@ data class AiSummary(
     val failRate: Double?,
     val incomplete: Int,
     val feedback: Map<String, Int>,
+    val review: Int = 0,
 )
+
+/** `GET /stats` (2026-12-08, 앱 M-08) — 모두 면 검사 1건 단위, 판정이 있는 검사만.
+ *  face·label 이 없는 옛 기록은 null, series 는 검사가 있는 칸만(시각 순) */
+data class AiStats(
+    val summary: AiSummary,
+    val faces: List<FaceCount>,
+    val defects: List<DefectCount>,
+    val series: List<SeriesPoint>,
+    val stations: List<StationCount>,
+) {
+    data class FaceCount(val face: String?, val total: Int, val pass: Int, val fail: Int)
+    data class DefectCount(val label: String?, val count: Int, val faces: Map<String, Int>)
+    data class SeriesPoint(val t: String, val total: Int, val fail: Int)
+    data class StationCount(val stationId: String, val total: Int, val fail: Int)
+}
+
+/** `GET /classes` (2026-12-08) — 서버 모델의 면(PD)·결함 종류(QI) 이름 */
+data class AiClasses(val faces: List<String>, val defects: List<String>)
 
 /** `GET /results/{id}` 응답(§4.1) 중 앱이 쓰는 것만 */
 data class AiResultView(
@@ -210,13 +229,30 @@ object AiMessages {
     }
 
     /** `GET /summary` */
-    fun parseSummary(text: String): AiSummary {
+    fun parseSummary(text: String): AiSummary = summary(json.parseToJsonElement(text).jsonObject)
+
+    private fun summary(o: JsonObject) = AiSummary(
+        total = o.int("total") ?: 0, pass = o.int("pass") ?: 0, fail = o.int("fail") ?: 0, failRate = o.dbl("fail_rate"),
+        incomplete = o.int("incomplete") ?: 0, feedback = o.counts("feedback"), review = o.int("review") ?: 0,
+    )
+
+    /** `GET /stats` */
+    fun parseStats(text: String): AiStats {
         val o = json.parseToJsonElement(text).jsonObject
-        return AiSummary(
-            total = o.int("total") ?: 0, pass = o.int("pass") ?: 0, fail = o.int("fail") ?: 0, failRate = o.dbl("fail_rate"),
-            incomplete = o.int("incomplete") ?: 0,
-            feedback = (o["feedback"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.intOrNull ?: 0 } ?: emptyMap(),
+        fun rows(k: String) = (o[k] as? JsonArray)?.map { it.jsonObject } ?: emptyList()
+        return AiStats(
+            summary = summary(o["summary"]?.jsonObject ?: JsonObject(emptyMap())),
+            faces = rows("faces").map { AiStats.FaceCount(it.str("face"), it.int("total") ?: 0, it.int("pass") ?: 0, it.int("fail") ?: 0) },
+            defects = rows("defects").map { AiStats.DefectCount(it.str("label"), it.int("count") ?: 0, it.counts("faces")) },
+            series = rows("series").map { AiStats.SeriesPoint(it.str("t") ?: "", it.int("total") ?: 0, it.int("fail") ?: 0) },
+            stations = rows("stations").map { AiStats.StationCount(it.str("station_id") ?: "-", it.int("total") ?: 0, it.int("fail") ?: 0) },
         )
+    }
+
+    /** `GET /classes` */
+    fun parseClasses(text: String): AiClasses {
+        val o = json.parseToJsonElement(text).jsonObject
+        return AiClasses(o.strings("faces"), o.strings("defects"))
     }
 
     /** `GET /storage` */

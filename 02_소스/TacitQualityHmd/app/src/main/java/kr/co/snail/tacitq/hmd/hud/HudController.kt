@@ -2,6 +2,7 @@ package kr.co.snail.tacitq.hmd.hud
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.widget.TextView
 import kr.co.snail.tacitq.hmd.databinding.ActivityMainBinding
@@ -112,12 +113,12 @@ class HudController(
         gate.onPing(now)                                      // 살아 있다는 신호로도 친다
         hint = h.text to when (h.tone) { "OK" -> Tone.OK; "WARN" -> Tone.WARN; "INFO" -> Tone.STOP; else -> Tone.IDLE }
         if (current?.screen == "H-01") current?.let(::render)
-        if (beep.onHint(h.tone, current?.screen, now)) sound(Cue.INSPECT)
+        if (beep.onHint(h.tone, current?.screen, SystemClock.elapsedRealtime())) sound(Cue.INSPECT)
     }
 
-    /** 알림음 — 삐빅이 다른 소리를 덮지 않게 [beep] 에 알린다 */
+    /** 알림음 — 삐빅이 다른 소리를 덮지 않게 [beep] 에 알린다. [beep] 시각은 단조 시계(벽시계가 바뀌어도 틀어지지 않게) */
     private fun sound(cue: Cue) {
-        beep.onPlayed(cue, System.currentTimeMillis())
+        beep.onPlayed(cue, SystemClock.elapsedRealtime())
         play(cue)
     }
 

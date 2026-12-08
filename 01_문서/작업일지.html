@@ -164,6 +164,9 @@
     <a class="nav-item s-dev" href="#log-lead-1204">통신 로그 파일 · 알림줄 실제 상태 · 반장 알림 삭제</a>
     <a class="nav-item s-dev" href="#history-1204">폰 검사 기록 삭제 · M-05 서버 조회 보강 · 서버 요약 API</a>
     <a class="nav-item s-dev" href="#beep-1204">HMD 검사 중 "삐빅" — 바코드 스캐너 방식</a>
+    <a class="nav-item s-dev" href="#review-1208">검토 반영 — 안내 쪽지 최신 1개 · 단조 시계</a>
+    <a class="nav-item s-dev" href="#screens-1208">앱 버전 표시 · 이력 날짜·시각 조회 · ID 복사 · 영상 메뉴 검사 전 항목</a>
+    <a class="nav-item s-dev" href="#stats-1208">통계 탭 · 이력 면 · 결함 종류 조건</a>
   </nav>
 </aside>
 
@@ -1227,6 +1230,139 @@ M-07 "HMD 표시 점검"의 안내 글자 단계에서도 삐빅이 한 번 난�
   <li class="done">HMD <code>SoundCuesTest</code> 10건 — 조준 화면의 INFO만 · 바로 뒤따르는 안내는 한 번 · 띵·부저 동안 쉼 · 계속 비출 때 순서(삐빅 삐빅 삐빅 띵 삐빅 삐빅 부저)</li>
   <li>Android Studio 빌드(폰 · HMD) — 여기서는 안드로이드와 무관한 파일만 컴파일했다</li>
   <li>실기기: 제품을 비추는 동안 삐빅이 이어지는지 · 내려놓으면 멈추는지 · HMD 영상을 끊으면(HMD 앱을 뒤로) 멈추는지 · 부저가 삐빅에 묻히지 않는지 · 공장 소음 속 크기</li>
+</ul>
+</section>
+<section id="review-1208">
+<div class="section-head">
+  <h3>검토 반영 — 안내 쪽지 최신 1개 통로 · 삐빅 간격은 단조 시계</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>12-04 "삐빅"으로 폰이 검사 중 안내(<code>HINT</code>)를 0.4초마다 보내게 되면서 드러난 문제를 고쳤다. 쪽지 규격은 2 그대로다. 앱 버전 <strong>HMD 0.5.1(7) · 모바일 0.2.1(3)</strong> — 폰 통신 로그의 HELLO app · 통신 로그 화면 맨 위 버전으로 이번 빌드인지 구별한다.</p>
+
+<h4>1. 안내 쪽지가 밀리거나 순서가 바뀜 — 폰</h4>
+<p>전에는 안내마다 코루틴을 새로 띄워 BLE 쓰기를 했다(<code>InspectionService.sendHint</code>). 이 코루틴들은 LIVE · PING · RESULT · SHOW와 같은 BLE 쓰기 잠금을 기다리고,
+쓰기 한 번은 HMD 응답을 최대 1초까지 기다린다. 안내가 바뀔 때만 보내던 때는 드물었지만, 초당 2.5건이 되면서 BLE가 느릴 때 두 가지가 생길 수 있었다.</p>
+<ul>
+  <li>밀린 안내가 늦게 도착 — 제품을 내려놓은 뒤에도 삐빅이 이어진다("조용함 = 제품이 안 잡힘"이 깨짐). 화면 지시(SHOW)도 그 뒤에 서서 늦어진다</li>
+  <li>순서 바뀜 — 코루틴이 여러 스레드에서 돌아 띄운 순서대로 잠금을 잡는다는 보장이 없다. "제품을 비춰 주세요" 뒤에 "상면 검사 중"이 도착하면 HMD에 "검사 중"이 남는다</li>
+</ul>
+<p><strong>고침:</strong> 실시간 결함(<code>liveOut</code>)과 같은 방식으로, 최신 1개만 두는 통로(<code>hintOut</code>, <code>Channel.CONFLATED</code>) 하나로 차례대로 보낸다.
+앞 쓰기가 안 끝났으면 새 안내가 옛 안내를 덮으므로 쌓이지 않고, 보내는 쪽이 하나라 순서가 바뀌지 않는다. 쓰기 방식(응답 있는 쓰기)은 그대로다.</p>
+
+<h4>2. 간격을 벽시계로 잼 — 폰 · HMD</h4>
+<p>폰의 안내 다시 보내기 간격(<code>AiFlow.hint</code>)과 HMD 삐빅의 쉬는 시간·중복 막기(<code>InspectBeep</code>)가 벽시계(<code>System.currentTimeMillis</code>)로 재고 있었다.
+시간 동기화로 벽시계가 뒤로 가면 그 차이만큼 폰은 안내를 다시 보내지 않고 HMD는 삐빅을 내지 않는다.</p>
+<p><strong>고침:</strong> 간격은 단조 시계로 잰다 — 폰 <code>AiFlow</code>에 <code>ticks</code>(기본 <code>System.nanoTime</code>)를 따로 두었다(검사 결과의 기록 시각은 그대로 벽시계 <code>clock</code>).
+HMD <code>HudController</code>는 <code>InspectBeep</code>에 <code>SystemClock.elapsedRealtime</code>을 넘긴다.
+HMD의 3초 무소식 판단(<code>ShowGate</code>) 등 다른 곳의 벽시계는 이번에 바꾸지 않았다.</p>
+
+<h4>3. 주석</h4>
+<p><code>AiFlow.HINT_REPEAT_MS</code>(400ms) 주석이 "= 삐빅(0.25초) 간격"으로 되어 있던 것을 바로잡았다 — 0.25초는 소리 길이이고, 간격은 0.4초다.</p>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>AiFlowTest</code> 10건 통과 — 새 시험 "벽시계가 뒤로 가도 검사 중 안내 간격은 단조 시계로 잰다"(고치기 전 코드에서는 이 1건만 실패하는 것을 확인)</li>
+  <li class="done">HMD <code>SoundCuesTest</code> 10건 통과(<code>InspectBeep</code> 로직은 그대로)</li>
+  <li>Android Studio 빌드(폰 · HMD) — 작성 환경에 Android SDK가 없어 <code>InspectionService</code> · <code>HudController</code>는 컴파일하지 못했다. 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실기기: 제품을 내려놓으면 삐빅이 바로 멈추는지 · 결함이 많아 LIVE가 잦을 때도 삐빅 간격이 유지되는지 · M-07 "HMD 표시 점검" 안내 글자 단계</li>
+</ul>
+</section>
+<section id="screens-1208">
+<div class="section-head">
+  <h3>앱 버전 표시 · 이력 날짜·시각 조회 · 제품 ID 복사 · 영상 메뉴 검사 전 항목</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>현장 요청 3가지. 모바일 앱 <strong>0.3.0(4)</strong>(다시 조회 버튼 위치 · 이름은 0.3.1(5)), 판정 서버(<code>server/api</code>) 다시 배포. HMD 앱은 그대로(0.5.1(7)), 게이트웨이도 그대로(쿼리를 그대로 넘긴다).</p>
+
+<h4>1. 앱 버전 — 폰 · HMD</h4>
+<p>전에는 "쪽지 규격" 칸에 규격 번호와 HMD 앱 버전이 함께 있었고, 폰 앱 버전은 통신 로그 화면에서만 보였다.
+M-01 검사 중 상태와 M-07 상태에 <strong>"앱 버전"</strong> 줄을 따로 두었다 — "폰 0.3.0(4) · HMD 0.5.1(7)".
+폰은 앱 자신의 버전, HMD는 BLE HELLO의 <code>app</code>(붙기 전이면 "검사 시작 후 (BLE 로 받음)", 버전이 없는 옛 HMD 앱이면 "알 수 없음").
+"쪽지 규격" 칸은 규격 번호만 보인다(다르면 전처럼 빨간 글자 · 알림 창). <code>HmdProtocol.versions</code>.</p>
+
+<h4>2. 이력(M-05) — 날짜 지정 · 2시간 단위 시각 · 제품 ID 복사</h4>
+<table class="col-table">
+  <tr><th style="width:18%">항목</th><th>동작</th></tr>
+  <tr><td>날짜 지정</td><td>기간에 "날짜 지정"을 더했다. 날짜를 직접 넣는다 — <code>2026-12-08</code> 또는 <code>20261208</code>(기본 오늘). 틀리면 빨간 글자로 형식을 알리고 조회하지 않는다</td></tr>
+  <tr><td>시각</td><td>하루짜리 기간(오늘 · 어제 · 날짜 지정)에서 라디오로 고른다 — <strong>하루 전체</strong>(기본) · 00–02시 · 02–04시 · … · 22–24시(2시간 단위 12칸). 7일 · 30일 · 전체에서는 보이지 않는다</td></tr>
+  <tr><td>서버</td><td><code>GET /products</code>·<code>GET /summary</code>에 <code>from_hour</code>·<code>to_hour</code>(선택)를 더했다 — <code>from</code> 날짜 <code>from_hour</code>시부터 <code>to</code> 날짜 <code>to_hour</code>시 전까지(24 = 다음 날 0시). 없으면 전과 같다. 목록과 위 요약(건수 · 불합격률)이 모두 고른 시각 범위를 따른다. <code>server/api/day_range.py</code>, API 규격 §4.5 · §4.9</td></tr>
+  <tr><td>제품 ID 복사</td><td>목록 행마다 · 상세 맨 위에 "ID 복사" — 클립보드에 넣는다(행을 눌러 상세를 여는 것과 따로 눌린다). 안드로이드 13 이상은 시스템이 복사됐다고 알려 주고, 그 아래는 토스트</td></tr>
+</table>
+<p>목록 제목에 범위가 나온다 — "검사 기록 (최신 순 · 12-08 08–10시 · ST-02)".</p>
+<p><strong>다시 조회</strong>(0.3.1(5)): 피드백 필터 줄 끝에 있던 "새로 고침"이 그 필터만의 버튼처럼 보여, 지금 조건이 적힌 목록 제목 줄 오른쪽으로 옮기고 이름을 "↻ 다시 조회"로 바꿨다.
+지금 조건 그대로 목록 첫 페이지와 위 요약을 다시 받는다 — 조건을 바꾸면 이미 자동으로 조회되므로, 그 사이 새로 쌓인 기록을 받을 때 쓴다. 조회 중에는 "조회 중…"(눌리지 않음).</p>
+
+<h4>3. 영상(M-07) — 검사 전에도 항목을 보인다</h4>
+<p>전에는 검사 시작 전이면 안내 한 줄뿐이라 검사 중에 무엇을 볼 수 있는지 알 수 없었다. 이제 검사 전에도 모든 칸이 보이고 값은 <strong>"검사 시작 후 표시"</strong>다.</p>
+<ul>
+  <li>최근 검사(최대 5건) · 최근 결함 프레임 — 무엇이 나오는지 한 줄 설명. 검사 중인데 아직 없으면 "아직 없음 — …"</li>
+  <li>상태 — 해상도 · 초당 장수 · HMD 화면(BLE) · HMD 영상 · 연결된 HMD · 쪽지 규격 · 앱 버전 · HMD 카메라 · HMD 배터리 · AI 서버 · 서버 진행 · 보냄·버림 · 마지막 판정</li>
+  <li>HMD 표시 점검 버튼 — 보이되 검사 중 · HMD 연결 때만 눌린다(그 설명을 붙임)</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">모바일 <code>HistoryQueryTest</code> 9건 — 날짜 지정 · 틀린 날짜는 조회 안 함 · 2시간 칸은 하루짜리 기간에서만 · 12칸(00–02 ~ 22–24) · 날짜 두 형식 · 목록 제목</li>
+  <li class="done">모바일 <code>HmdProtocolTest</code> 5건 — 쪽지 규격 칸은 번호만 · 앱 버전 줄(HMD 붙기 전 · 옛 HMD 앱)</li>
+  <li class="done">서버 <code>test_day_range.py</code> 3건 — 날짜만이면 전과 같다 · 2시간 범위(22–24 = 다음 날 0시) · 시각만 있거나 거꾸로면 422</li>
+  <li>Android Studio 빌드 — 화면(M-01 · M-05 · M-07)과 <code>AiResultsApi</code>는 작성 환경에 Android SDK가 없어 컴파일하지 못했다. 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실서버: 판정 서버 다시 빌드 뒤 <code>curl "localhost:8000/products?from=2026-12-08&amp;to=2026-12-08&amp;from_hour=8&amp;to_hour=10"</code> · 게이트웨이(:8080)로도 같은 결과</li>
+  <li>실기기: M-05 날짜 지정 · 시각 칸 · 요약 건수가 시각을 따르는지 · ID 복사 뒤 붙여넣기 · M-07 검사 전 화면 · 앱 버전 줄</li>
+</ul>
+</section>
+
+<section id="stats-1208">
+<div class="section-head">
+  <h3>통계 탭 · 이력 면 · 결함 종류 조건</h3>
+  <span class="date-badge">2026-12-08</span>
+  <span class="status dev">작성 완료 · 실기기 확인 대기</span>
+</div>
+
+<p>이력이 쌓이면서 기간별로 얼마나 검사했고 어떤 결함이 많은지 한눈에 보려는 요청. 모바일 앱 <strong>0.4.0(6)</strong>,
+판정 서버(<code>server/api</code>)와 게이트웨이(<code>server/gateway</code>, 프록시 경로 추가) 다시 배포. HMD 앱은 그대로(0.5.1(7)).
+통계 단위는 <strong>면 검사 1건</strong>(상면 · 하면비닐 · 엣지) — 작업자별 · 제품 단위는 넣지 않았다(서버 기록에 작업자가 없고, 한 건 = 면 검사 1건이라 제품 묶음이 없다).</p>
+
+<h4>1. 서버 — 통계 · 면·결함 이름 · 조건</h4>
+<table class="col-table">
+  <tr><th style="width:22%">API</th><th>내용</th></tr>
+  <tr><td><code>GET /stats</code> (§4.10)</td><td>범위는 <code>/summary</code>와 같다(스테이션 · 날짜 · 시각 · 면). <code>summary</code>(요약 + 애매 판정 수 <code>review</code>) · <code>faces</code>(면별 건수 · 합격 · 불합격) · <code>defects</code>(불합격 검사의 결함 종류별 건수와 면별 나눔, 많은 순) · <code>series</code>(추이 — <code>bucket</code> 2시간 <code>hour2</code> · 하루 <code>day</code> · 한 달 <code>month</code>, 서버 시간대 KST) · <code>stations</code>(스테이션별). 판정이 있는 검사만 센다</td></tr>
+  <tr><td><code>GET /classes</code> (§4.11)</td><td>지금 올라간 모델의 이름 — <code>faces</code>(PD: 엣지 · 상면 · 하면비닐), <code>defects</code>(QI 18종: 칩찍힘 · 라벨불량 · … · 크랙). <code>server/models/*.json</code>의 <code>classNames</code>와 같다. 앱이 조건 목록을 여기서 받으므로 모델을 바꾸면 앱 목록도 따라 바뀐다</td></tr>
+  <tr><td><code>GET /products</code> · <code>/summary</code></td><td><code>face</code>(면) 조건, <code>/products</code>에는 <code>defect_label</code>(결함 종류 — 불합격 검사에만 있으므로 고르면 불합격만)도. 요약에 <code>review</code></td></tr>
+</table>
+<p>결함 종류는 검사마다 하나(그 검사에서 가장 나쁜 결함)로 센다 — 서버 기록이 그렇게 남는다.</p>
+
+<h4>2. 앱 — 통계 탭(M-08)</h4>
+<p>하단 탭에 <strong>통계</strong>를 더했다(검사 · 영상 · 이력 · 통계). 조건은 이력 탭과 <strong>같이 쓴다</strong> — 기간(오늘 · 어제 · 7일 · 30일 · 전체 · 날짜 지정) · 2시간 단위 시각 · 스테이션 · 면. 한쪽에서 바꾸면 다른 쪽도 같은 조건이다.</p>
+<table class="col-table">
+  <tr><th style="width:18%">묶음</th><th>보이는 것</th></tr>
+  <tr><td>요약</td><td>숫자 칸 4개 — 검사(합격 · 불합격) · 불합격률 · 애매 판정(AI 판정 REVIEW) · 판정 없음(끊긴 검사, 위 건수에 없음)</td></tr>
+  <tr><td>면별</td><td>상면 · 하면비닐 · 엣지 순 — 건수와 불합격률 막대(빈 칸은 옅은 빨강 바탕). 면이 없는 옛 기록은 "면 없음"</td></tr>
+  <tr><td>결함 종류</td><td>많은 순 가로 막대(한 색) · 끝에 건수 · 아래에 불합격 중 비율과 면별 나눔. <strong>누르면 그 결함 종류로 이력 탭을 연다</strong></td></tr>
+  <tr><td>추이</td><td>하루(시각 안 고름)는 2시간 12칸, 7일 · 30일은 하루씩, 전체는 한 달씩 — 칸마다 합격(회색) 위에 불합격(빨강)을 쌓는다. 검사가 없는 칸은 0으로 채운다. 막대를 누르면 그 칸의 값, "표로 보기"로 칸별 표. 하루 안의 2시간 하나를 골랐으면 칸이 하나라 뺀다</td></tr>
+  <tr><td>작업자 확인</td><td>AI 판정 틀림 비율 = 맞음 · 틀림으로 확인한 것 중 틀림 · 확인 남음(미입력 · 확인필요). 자동 확인 모드 검사는 넣지 않는다</td></tr>
+  <tr><td>스테이션별</td><td>전체 스테이션을 골랐고 스테이션이 둘 이상일 때 — 건수와 불합격률</td></tr>
+</table>
+<p>제목에 "면 검사 기준"을 적어 제품 수로 읽지 않게 했다. 검사 중이면 새 검사가 끝날 때마다 다시 받는다. 서버가 옛 버전이면(404) "판정 서버 · 게이트웨이 배포 필요"를 띄운다.</p>
+
+<h4>3. 앱 — 이력(M-05) 조건</h4>
+<ul>
+  <li><strong>면</strong> — 전체 면 · 상면 · 하면비닐 · 엣지(서버 목록에 다른 면이 있으면 뒤에). 목록과 위 요약이 모두 따른다</li>
+  <li><strong>결함 종류</strong> — "결함 종류: 전체 ▾"를 누르면 펼침 목록(18종이라 칩 대신). 고르면 그 종류의 불합격 검사만. 위 요약은 따르지 않는다(기간 · 스테이션 · 면만)</li>
+  <li>목록 제목에 고른 면 · 결함 종류가 나온다 — "검사 기록 (최신 순 · 오늘 · ST-02 · 상면 · 스크래치)"</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 <code>test_stats.py</code> 5건(시험용 PostgreSQL 16, 세션 시간대 UTC) — 하루 2시간 칸(23:59 KST가 22시 칸) · 일별 추이 · 월별 · 빈 범위 · 틀린 bucket · 이력 면 · 결함 종류 조건 · 요약이 면을 따름. 기존 <code>test_summary</code> · <code>test_day_range</code> · <code>test_ws_stats</code>와 함께 14건 통과</li>
+  <li class="done">모바일 <code>AiMessagesTest</code> 12건 — 통계 · 면·결함 이름 해석, 요약 <code>review</code>(없으면 0)</li>
+  <li class="done">모바일 <code>HistoryQueryTest</code> 13건 — 면 순서(상면 · 하면비닐 · 엣지 먼저) · 추이 칸 고르기 · 빈 칸 0 채우기(2시간 12칸 · 날짜 · 달) · 비율 · 틀림 비율</li>
+  <li>Android Studio 빌드 — 화면(M-05 · M-08 · <code>HistoryScope.kt</code>)은 작성 환경에 Android SDK · Compose 라이브러리가 없어 컴파일하지 못했다(문법만 확인). 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
+  <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl "localhost:8080/stats?from=2026-12-08&amp;to=2026-12-08&amp;bucket=hour2"</code> · <code>curl localhost:8080/classes</code></li>
+  <li>실기기: 통계 탭 각 묶음 · 결함 종류 누르면 이력이 그 종류로 열리는지 · 이력 면 · 결함 종류 조건 · 두 탭 조건이 같이 바뀌는지</li>
 </ul>
 </section>
 

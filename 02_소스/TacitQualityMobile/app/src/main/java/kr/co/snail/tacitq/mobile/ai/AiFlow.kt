@@ -43,6 +43,8 @@ class AiFlow(
     private val emit: (Event) -> Unit,
     private val markHoldMs: Long = 500,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 안내 다시 보내기 간격용 단조 시계(ms) — 벽시계가 바뀌어도(시간 동기화) 간격이 틀어지지 않는다 */
+    private val ticks: () -> Long = { System.nanoTime() / 1_000_000 },
     /** HMD 조준 화면에 띄울 진행 안내(BLE HINT) — 바뀔 때, 그리고 검사 중에는 [HINT_REPEAT_MS] 마다 */
     private val onHint: (text: String, tone: String) -> Unit = { _, _ -> },
     private val onLive: (LiveMark) -> Unit = {},
@@ -111,14 +113,14 @@ class AiFlow(
 
     /** 같은 안내는 다시 보내지 않는다 — [repeatMs] 가 있으면 그만큼 지난 뒤에는 다시 보낸다 */
     private fun hint(text: String, tone: String, repeatMs: Long? = null) {
-        val now = clock()
+        val now = ticks()
         if (text == lastHint && (repeatMs == null || now - lastHintAt < repeatMs)) return
         lastHint = text; lastHintAt = now
         onHint(text, tone)
     }
 
     companion object {
-        /** 검사 중 안내를 다시 보내는 간격 = HMD "삐빅"(0.25초) 간격. 면 검사 1건(8장, 약 0.8초)에 두어 번 */
+        /** 검사 중 안내를 다시 보내는 간격 — HMD 는 받을 때마다 "삐빅"(소리 0.25초)을 낸다. 면 검사 1건(8장, 약 0.8초)에 두어 번 */
         const val HINT_REPEAT_MS = 400L
     }
 }

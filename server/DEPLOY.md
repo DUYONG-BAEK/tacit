@@ -29,13 +29,13 @@ PD(제품 탐지) → QI(불량 탐지) 두 YOLO 모델로 도는 판정 서버�
 a4-api: 프레임마다 PD ─(제품 있음)─▶ QI ─▶ inspect (프레임마다) ─▶ 면 검사 (같은 면 연속 8장) ─▶ product_end (검사마다)
         제품 프레임은 전부 사진 저장, 결함 프레임은 1초에 1장 오버레이 ─▶ a4-db 기록
 결과: a4-api ──▶ a4-gateway ──▶ 데이터 채널(JSON) ──▶ 앱
-조회: 앱 ──▶ :8080/results/*, /products*, /summary, /storage ──▶ (프록시) ──▶ a4-api
+조회: 앱 ──▶ :8080/results/*, /products*, /summary, /stats, /classes, /storage ──▶ (프록시) ──▶ a4-api
 ```
 
 | 컨테이너 | 이미지 | 역할 | GPU | 네트워크 |
 |---|---|---|---|---|
 | `a4-db` | `postgres:17` | 제품·프레임·결함 프레임·피드백 기록 (§4.3) | — | `a4-net` |
-| `a4-api` | `a4-api` (`api/`) | PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, `/results/*`, `/products*`, `/summary`, `/storage`, DB 기록 | 1장 | `a4-net`, `-p 8000:8000` |
+| `a4-api` | `a4-api` (`api/`) | PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, `/results/*`, `/products*`, `/summary`, `/stats`, `/classes`, `/storage`, DB 기록 | 1장 | `a4-net`, `-p 8000:8000` |
 | `a4-gateway` | `a4-gateway` (`gateway/`) | WebRTC 수신·중계. 분석하지 않는다 | — | `--network host` (:8080) |
 
 **모델** (서버는 추론만 한다. 학습은 서버 밖에서 하고 `.pt`만 가져온다)
@@ -64,11 +64,14 @@ $PWD/
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   ├── api.py               FastAPI: /ws, /predict, /results/*. 로그·프레임·결과 저장
+│   ├── day_range.py         이력 조회 범위 — 날짜 + 시각(from_hour·to_hour) → 시작·끝 시각 (2026-12-08)
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
 │   ├── detect.py            PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
 │   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
+│   ├── test_day_range.py    이력 조회 범위 시험 (pytest, GPU·DB 없이, 2026-12-08)
+│   ├── test_stats.py        통계·면·결함 종류 조회 시험 (pytest, TEST_DATABASE_URL 필요, 2026-12-08)
 │   ├── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
 │   ├── test_summary.py      /summary 집계 시험 (pytest, 시험용 PostgreSQL — TEST_DATABASE_URL 없으면 건너뜀, 2026-12-04)
 │   └── test_ws_stats.py     연결 통계 시험 (pytest, GPU·DB 없이)
@@ -254,7 +257,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 - 행은 파일(원본·오버레이)을 쓴 뒤에 `done`으로 한 번에 넣는다. 그래서 조회에 행이 보이면 이미지도 있다.
 - 제품 단위 때의 행(`pending`·`failed`, 여러 장의 `scores`, `alert_id`)도 같은 테이블에 남아 있다. 기간을 섞어 볼 때는 `scores`의 길이나 날짜·`checkpoint`로 나눈다.
-- 엔드포인트: `GET /results/{id}`, `GET /results/{id}/overlay`, `PUT /products/{id}/feedback`, `GET /products`, `GET /products/{id}`, `GET /products/{id}/frames`, `GET /products/{id}/frames/{seq}.jpg`, `GET /summary`, `GET /storage` (규격은 `A4_WEBRTC_API.md` §4). 조회 응답의 `alert`는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 `null`이다. `POST /results/{id}/decision`은 없어졌다 (`404`).
+- 엔드포인트: `GET /results/{id}`, `GET /results/{id}/overlay`, `PUT /products/{id}/feedback`, `GET /products`, `GET /products/{id}`, `GET /products/{id}/frames`, `GET /products/{id}/frames/{seq}.jpg`, `GET /summary`, `GET /stats`, `GET /classes`, `GET /storage` (규격은 `A4_WEBRTC_API.md` §4). 조회 응답의 `alert`는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 `null`이다. `POST /results/{id}/decision`은 없어졌다 (`404`).
 - 풀 설정(연결 대기 1초, 꺼낼 때 연결 확인)의 근거는 `A4_PLAN.md`(보관) §7.5·§8-16. 이번 전환에서 바뀌지 않았다.
 
 ```bash
@@ -554,7 +557,7 @@ read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; ec
 cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
 git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
 ls api gateway
-#   기대: api 11개 (Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
+#   기대: api 14개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stats.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
@@ -856,7 +859,7 @@ read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; ec
 cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
 git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
 ls api gateway
-#   기대: api 11개 (Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
+#   기대: api 14개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stats.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do

@@ -60,6 +60,8 @@ import kr.co.snail.tacitq.mobile.vm.AppViewModel
  *
  * HMD 에 따로 붙지 않고 서비스가 이미 받는 프레임 중 마지막 1장([InspectionService.liveFrame])만 쓴다.
  * 화면이 보일 때만, 초당 최대 10장만 그림으로 바꾼다 — 화면이 꺼져 있거나 다른 메뉴에 있으면 비용 없음.
+ * 2026-12-08: 검사 전에도 항목(최근 검사 · 최근 결함 프레임 · 상태 · HMD 표시 점검 · 마지막 판정)은 다 보이고 값만 비어 있다 —
+ * 검사를 시작하면 무엇을 볼 수 있는지 미리 안다.
  */
 @OptIn(FlowPreview::class)
 @Composable
@@ -133,36 +135,49 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
 
     // 최근 면 검사 카드(최대 5건, 새 것이 위) — 불합격이면 결함 프레임 사진 전부, 합격이면 대표 프레임. 수동 모드면 맞음·틀림·확인필요
     // (폰이 작업자 옆 삼각대에 있다). 더 오래된 검사는 이력(M-05)
+    if (!running) {
+        Spacer(Modifier.height(10.dp))
+        NoteBox("안내", "검사 탭에서 '검사 시작'을 누르면 HMD 카메라 영상이 위에 실시간으로 나오고(AI 서버로 보내는 영상과 같은 영상), " +
+            "아래 항목들이 채워집니다.")
+    }
     if (running && recent.isNotEmpty()) {
         SectionTitle("최근 검사 (${recent.size}/${InspectionService.RECENT}건 · 새 것이 위)")
         recent.forEach { key(it.product.productId) { ResultCard(it, settings) } }
+    } else {
+        SectionTitle("최근 검사 (최대 ${InspectionService.RECENT}건 · 새 것이 위)")
+        Placeholder(
+            (if (running) "아직 없음 — " else "") + "면 검사가 끝날 때마다 카드가 생깁니다: 면 · 판정 · 결함 종류 · 사진" +
+                "(불합격이면 결함 프레임 전부) · 수동 모드면 맞음·틀림·확인필요",
+        )
     }
 
     // 최근 결함 확대 — 서버가 저장한 결함 프레임(result_id)이 오면 바뀐다. 누르면 전체 화면(API §4.2)
-    if (running) lastDefectId?.let { id ->
-        SectionTitle("최근 결함 프레임 (누르면 크게)")
-        DefectThumb(id, settings.aiUrl, Modifier.fillMaxWidth(0.5f))
-    }
+    SectionTitle("최근 결함 프레임 (누르면 크게)")
+    val defectId = lastDefectId.takeIf { running }
+    if (defectId != null) DefectThumb(defectId, settings.aiUrl, Modifier.fillMaxWidth(0.5f))
+    else Placeholder((if (running) "아직 없음 — " else "") + "서버가 결함 프레임을 저장하면 그 사진이 나옵니다")
 
-    if (running) {
-        val s = status
+    run {
+        val s = status.takeIf { running }
         val b = bitmap
         SectionTitle("상태")
         Row {
-            Field("해상도", if (b != null && f?.codec == "jpeg") "${b.width}×${b.height}" else f?.codec ?: "-", modifier = Modifier.weight(1f))
-            Field("초당 장수", if (f != null) "%.0f fps".format(fps) else "-", modifier = Modifier.weight(1f))
+            Field("해상도", if (!running) IDLE_VALUE else if (b != null && f?.codec == "jpeg") "${b.width}×${b.height}" else f?.codec ?: "-",
+                  modifier = Modifier.weight(1f))
+            Field("초당 장수", if (!running) IDLE_VALUE else if (f != null) "%.0f fps".format(fps) else "-", modifier = Modifier.weight(1f))
         }
-        LinkStatus()                                              // HMD·AI 서버 연결 — M-01 검사 중 상태와 같다
-        Field("보냄 · 버림", s?.let { "${it.sent} · ${it.dropped}" } ?: "-")
+        LinkStatus()                                              // HMD·AI 서버 연결 — M-01 검사 중 상태와 같다(검사 전이면 항목만)
+        Field("보냄 · 버림", if (!running) IDLE_VALUE else s?.let { "${it.sent} · ${it.dropped}" } ?: "-")
         // HMD 표시 점검 — 견본 쪽지를 HMD 에 보내 안내 글자·가운데 결함 원·직전 결과 칸·예외 띠가 보이는지 본다(위 따라 그리기와 비교)
         val checking by InspectionService.displayCheckRunning.collectAsStateWithLifecycle()
         Spacer(Modifier.height(8.dp))
         PrimaryButton(
             text = if (checking) "HMD 표시 점검 중…" else "HMD 표시 점검",
-            color = T.Teal, enabled = !checking && hmdBle == InspectionService.HMD_BLE_OK,
+            color = T.Teal, enabled = running && !checking && hmdBle == InspectionService.HMD_BLE_OK,
         ) { InspectionService.checkHmdDisplay(ctx) }
         Text(
-            "제품을 내려놓고 누르세요. 약 7초 동안 안내 글자 → 가운데 결함 원 → 직전 결과 칸 → 예외 띠를 차례로 띄웁니다. " +
+            (if (running) "" else "검사 중에 HMD 가 연결돼 있을 때 누를 수 있습니다. ") +
+                "제품을 내려놓고 누르세요. 약 7초 동안 안내 글자 → 가운데 결함 원 → 직전 결과 칸 → 예외 띠를 차례로 띄웁니다. " +
                 "결과 칸의 '점검'은 첫 검사 결과로 바뀝니다.",
             fontSize = 11.sp, color = T.Muted, modifier = Modifier.padding(top = 4.dp),
         )
@@ -171,14 +186,17 @@ fun LiveViewScreen(@Suppress("UNUSED_PARAMETER") vm: AppViewModel) {
         val pass = seg?.pass ?: (judge?.endsWith("PASS") == true)
         Field(
             "마지막 판정",
-            seg?.let { "${it.face?.let { f -> "$f " } ?: ""}${if (it.pass) "합격" else "불합격"} (${it.aiDecision}${it.defectLabel?.let { l -> " $l" } ?: ""}) · 결함 프레임 ${it.defectFrames}/${it.frames}장" }
+            if (!running) IDLE_VALUE else seg?.let { "${it.face?.let { f -> "$f " } ?: ""}${if (it.pass) "합격" else "불합격"} (${it.aiDecision}${it.defectLabel?.let { l -> " $l" } ?: ""}) · 결함 프레임 ${it.defectFrames}/${it.frames}장" }
                 ?: judge?.let { "${it.substringBefore(' ')} · ${if (pass) "합격" else "불합격"} · ${s.lastDelayMs}ms" } ?: "아직 없음",
-            accent = when { seg == null && judge == null -> null; pass -> T.Green; else -> T.Red },
+            accent = when { !running || (seg == null && judge == null) -> null; pass -> T.Green; else -> T.Red },
         )
-    } else {
-        Spacer(Modifier.height(10.dp))
-        NoteBox("안내", "검사 탭에서 '검사 시작'을 누르면 HMD 카메라 영상이 여기에 실시간으로 나옵니다. AI 서버로 보내는 영상과 같은 영상입니다.")
     }
+}
+
+/** 아직 값이 없는 칸 — 무엇이 나올지 적어 둔다 */
+@Composable
+private fun Placeholder(text: String) {
+    Text(text, fontSize = 12.sp, color = T.Muted, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 /**

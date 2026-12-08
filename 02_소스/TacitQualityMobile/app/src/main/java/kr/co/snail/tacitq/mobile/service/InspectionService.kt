@@ -89,6 +89,8 @@ class InspectionService : LifecycleService() {
     private var relayJob: Job? = null
     /** HMD 실시간 결함 쪽지(LIVE) — 메시지마다 코루틴을 띄우면 BLE 잠금 앞에 쌓이므로 최신 1개만 두는 통로 하나로 보낸다 */
     private val liveOut = Channel<ByteArray>(Channel.CONFLATED)
+    /** HMD 진행 안내 쪽지(HINT) — LIVE 와 같은 이유로 최신 1개만 두는 통로 하나로 보낸다. 밀린 안내가 늦게 가거나(뒤늦은 "삐빅") 순서가 바뀌지 않게 */
+    private val hintOut = Channel<ByteArray>(Channel.CONFLATED)
     @Volatile private var hmdUrl = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -218,6 +220,7 @@ class InspectionService : LifecycleService() {
             }
             launch { ble.run() }
             launch { for (b in liveOut) runCatching { ble.writeNoResponse(b) } }
+            launch { for (b in hintOut) runCatching { ble.write(b) } }
             launch { ble.state.collect { hmdBle.value = it } }
             launch { ble.peer.collect { hmdPeer.value = it } }
             ai.status.collect { relayStatus.value = it }
@@ -237,10 +240,13 @@ class InspectionService : LifecycleService() {
         if (!p.pass) vibrate(3)
     }
 
-    /** HMD 조준 화면 진행 안내 — 화면 지시(SHOW)와 달리 순번·ACK 없이 최신 것만 보낸다. M-07 따라 그리기에도 */
+    /**
+     * HMD 조준 화면 진행 안내 — 화면 지시(SHOW)와 달리 순번·ACK 없이 최신 것만 보낸다([hintOut]). M-07 따라 그리기에도.
+     * 검사 중에는 0.4초마다 오므로(HMD "삐빅") 안내마다 코루틴을 띄우면 BLE 가 느릴 때 쌓이고 순서도 보장되지 않는다(2026-12-08)
+     */
     private fun sendHint(text: String, tone: String) {
         hudHint.value = text to tone
-        effectScope.launch { runCatching { ble.write(HintWire.encode(text, tone)) } }
+        hintOut.trySend(HintWire.encode(text, tone))
     }
 
     /** HMD 직전 검사 결과 칸 — 다음 결과까지 유지. M-07 따라 그리기에도 */

@@ -143,6 +143,21 @@ class AiMessagesTest {
         assertEquals(listOf(5, 2, 3, 1), listOf(s.total, s.pass, s.fail, s.incomplete))
         assertEquals(0.6, s.failRate!!, 1e-9); assertEquals(1, s.feedback["NOT_ENTERED"])
         val e = AiMessages.parseSummary("""{"total":0,"pass":0,"fail":0,"fail_rate":null,"incomplete":0,"feedback":{}}""")
-        assertNull(e.failRate); assertTrue(e.feedback.isEmpty())
+        assertNull(e.failRate); assertTrue(e.feedback.isEmpty()); assertEquals(0, e.review)
+    }
+
+    @Test fun 통계와_면_결함_이름() {
+        val s = AiMessages.parseStats("""{"summary":{"total":4,"pass":2,"fail":2,"fail_rate":0.5,"incomplete":0,"review":1,
+            "feedback":{"NONE":4}},
+            "faces":[{"face":"상면","total":3,"pass":1,"fail":2},{"face":null,"total":1,"pass":1,"fail":0}],
+            "defects":[{"label":"스크래치","count":2,"faces":{"상면":1,"-":1}}],
+            "series":[{"t":"2026-12-08 08","total":4,"fail":2}],
+            "stations":[{"station_id":"ST-01","total":4,"fail":2}]}""")
+        assertEquals(1, s.summary.review); assertEquals(0.5, s.summary.failRate!!, 1e-9)
+        assertEquals(listOf("상면", null), s.faces.map { it.face }); assertEquals(2, s.faces[0].fail)
+        assertEquals(mapOf("상면" to 1, "-" to 1), s.defects.single().faces)
+        assertEquals("2026-12-08 08", s.series.single().t); assertEquals("ST-01", s.stations.single().stationId)
+        val c = AiMessages.parseClasses("""{"faces":["엣지","상면","하면비닐"],"defects":["칩찍힘","크랙"]}""")
+        assertEquals(listOf("엣지", "상면", "하면비닐"), c.faces); assertEquals(listOf("칩찍힘", "크랙"), c.defects)
     }
 }

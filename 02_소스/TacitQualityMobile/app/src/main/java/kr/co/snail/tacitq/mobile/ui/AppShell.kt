@@ -30,7 +30,7 @@ import kr.co.snail.tacitq.mobile.vm.Screen
 /**
  * 앱 뼈대 — 상단 바 · 본문 · 하단 탭 3개.
  *
- * 하단 탭은 검사(M-01) · 영상(M-07) · 이력(M-05).
+ * 하단 탭은 검사(M-01) · 영상(M-07) · 이력(M-05) · 통계(M-08, 2026-12-08).
  * 2026-11-11: 수거(M-03 · M-04)·관리(M-06) 탭 숨김 — 샘플 데이터 화면이라 지금 시스템(AI 서버)과 맞지 않는다.
  * 화면 코드는 남겨 두었다(다시 쓰려면 아래 목록에 되돌린다).
  */
@@ -38,6 +38,7 @@ private val TABS = listOf(
     Triple("▣", "검사", Screen.M01),
     Triple("◉", "영상", Screen.M07),
     Triple("≣", "이력", Screen.M05),
+    Triple("▤", "통계", Screen.M08),
 )
 
 @Composable
@@ -89,7 +90,7 @@ fun AppShell(vm: AppViewModel) {
                 color = when (screen) {
                     Screen.M02 -> T.Red
                     Screen.M03 -> T.Amber
-                    Screen.M05 -> T.Teal
+                    Screen.M05, Screen.M08 -> T.Teal
                     else -> T.Purple
                 },
                 onLog = { showLog = true },
@@ -112,6 +113,7 @@ fun AppShell(vm: AppViewModel) {
                     Screen.M05 -> InspectionHistoryScreen(vm)
                     Screen.M06 -> AdminDashboardScreen(vm)
                     Screen.M07 -> LiveViewScreen(vm)
+                    Screen.M08 -> StatsScreen(vm)
                 }
                 Spacer(Modifier.height(18.dp))
             }

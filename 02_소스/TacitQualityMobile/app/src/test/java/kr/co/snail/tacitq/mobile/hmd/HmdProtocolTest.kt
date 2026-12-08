@@ -9,7 +9,7 @@ import org.junit.Test
 class HmdProtocolTest {
     @Test fun `같으면 알리지 않는다`() {
         assertNull(HmdProtocol.mismatch(HmdHello(null, proto = HmdProtocol.VERSION, app = "0.3.0(3)")))
-        assertEquals("2 (HMD 앱 0.3.0(3))", HmdProtocol.text(HmdHello(null, proto = 2, app = "0.3.0(3)")))
+        assertEquals("2", HmdProtocol.text(HmdHello(null, proto = 2, app = "0.3.0(3)")))       // 앱 버전은 versions 에 따로
     }
 
     @Test fun `옛 HMD 앱은 번호가 없어 1 로 보고 업데이트를 알린다`() {
@@ -23,4 +23,11 @@ class HmdProtocolTest {
     }
 
     @Test fun `HELLO 가 아직 없으면 줄표`() = assertEquals("-", HmdProtocol.text(null))
+
+    @Test fun `앱 버전 - 폰과 HMD`() {
+        assertEquals("폰 0.3.0(4) · HMD 0.5.1(7)", HmdProtocol.versions("0.3.0(4)", HmdHello(null, proto = 2, app = "0.5.1(7)")))
+        assertEquals("폰 0.3.0(4) · HMD -", HmdProtocol.versions("0.3.0(4)", null))
+        assertEquals("폰 0.3.0(4) · HMD 검사 시작 후", HmdProtocol.versions("0.3.0(4)", null, "검사 시작 후"))
+        assertEquals("폰 0.3.0(4) · HMD 알 수 없음 (옛 HMD 앱)", HmdProtocol.versions("0.3.0(4)", HmdHello(null)))
+    }
 }
