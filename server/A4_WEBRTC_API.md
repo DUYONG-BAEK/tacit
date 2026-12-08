@@ -4,6 +4,10 @@
 > WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
 > `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
 
+> **2026-12-08 변경 (시각 범위)**: `GET /products`(§4.5)·`GET /summary`(§4.9)에 **`from_hour`·`to_hour`**(선택)를 더한다 —
+> `from` 날짜 `from_hour`시부터 `to` 날짜 `to_hour`시 전까지로 좁힌다(앱 M-05: 날짜 하나 + 2시간 단위). 없으면 전과 같다(하루 전체).
+> 판정 서버만 바뀐다(게이트웨이는 쿼리를 그대로 넘긴다). 다른 API는 그대로.
+
 > **2026-12-04 변경 (요약 조회)**: **`GET /summary`**(§4.9)를 더한다 — 기간·스테이션의 건수·불합격률·작업자 확인 상태별 건수.
 > 범위 쿼리는 `GET /products`와 같다. 두 전송 모두(`:8080`은 게이트웨이가 넘긴다). 다른 API는 그대로.
 
@@ -382,6 +386,7 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
 | `feedback` | 피드백 값, 쉼표로 여러 개 (§4.4의 5가지) |
 | `decision` | `PASS` / `FAIL` |
 | `from`, `to` | 시작 날짜 범위 `YYYY-MM-DD` (둘 다 포함, 서버 시간대 KST) |
+| `from_hour`, `to_hour` | (선택, 2026-12-08) 시각으로 좁히기 — `from` 날짜 `from_hour`시(0~23)부터 `to` 날짜 `to_hour`시(1~24, 24 = 다음 날 0시) 전까지. 시각만 주거나 시작이 끝보다 늦으면 422. 예: `from=2026-12-08&to=2026-12-08&from_hour=8&to_hour=10` |
 | `limit` | 1~200, 기본 50 |
 | `before` | 이전 응답의 `next_before` — 다음 페이지 |
 | `incomplete` | `1`이면 판정이 없는 제품(끊긴 검사·진행 중)도 넣는다. 기본은 뺀다 (2026-11-23) |
@@ -445,7 +450,7 @@ GET /products/{product_id}/frames/{seq}.jpg[?overlay=1]
 GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
 ```
 
-쿼리는 §4.5의 `station`·`from`·`to`와 같다 (모두 선택, 없으면 전체). 피드백·판정 필터는 받지 않는다.
+쿼리는 §4.5의 `station`·`from`·`to`·`from_hour`·`to_hour`와 같다 (모두 선택, 없으면 전체). 피드백·판정 필터는 받지 않는다.
 
 ```json
 {

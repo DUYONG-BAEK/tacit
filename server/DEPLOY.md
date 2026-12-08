@@ -64,11 +64,13 @@ $PWD/
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   ├── api.py               FastAPI: /ws, /predict, /results/*. 로그·프레임·결과 저장
+│   ├── day_range.py         이력 조회 범위 — 날짜 + 시각(from_hour·to_hour) → 시작·끝 시각 (2026-12-08)
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
 │   ├── detect.py            PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
 │   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
+│   ├── test_day_range.py    이력 조회 범위 시험 (pytest, GPU·DB 없이, 2026-12-08)
 │   ├── test_stream.py       면 검사 시험 (pytest, GPU·DB 없이 — 이미지에는 들어가도 쓰지 않는다)
 │   ├── test_summary.py      /summary 집계 시험 (pytest, 시험용 PostgreSQL — TEST_DATABASE_URL 없으면 건너뜀, 2026-12-04)
 │   └── test_ws_stats.py     연결 통계 시험 (pytest, GPU·DB 없이)
@@ -554,7 +556,7 @@ read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; ec
 cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
 git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
 ls api gateway
-#   기대: api 11개 (Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
+#   기대: api 13개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do
@@ -856,7 +858,7 @@ read -rsp "새 DB 비밀번호 (영문·숫자): " A4_DB_PASSWORD < /dev/tty; ec
 cd /home/admin/odServer   # 프로젝트 폴더 ($PWD) = 저장소의 server/ 폴더
 git pull                  # 코드를 최신으로. 또는 PC에서 바뀐 파일을 api/·gateway/ 에 덮어쓴다 — 결과는 같다 (그때는 이 줄을 지운다)
 ls api gateway
-#   기대: api 11개 (Dockerfile api.py db.py detect.py requirements.txt stream.py stream_client.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
+#   기대: api 13개 (Dockerfile api.py day_range.py db.py detect.py requirements.txt stream.py stream_client.py test_day_range.py test_stream.py test_summary.py test_ws_stats.py ws_stats.py)
 #         gateway 5개 (Dockerfile README.md gateway.py requirements.txt webrtc_client.py)
 #   모델 — 파일명은 api/detect.py 의 PD_MODEL·QI_MODEL. 없으면: mkdir -p models && cp <모델 위치>/<파일명>.pt models/
 for m in $(grep -o 'yolo_[a-z_]*_[0-9]*\.pt' api/detect.py | sort -u); do

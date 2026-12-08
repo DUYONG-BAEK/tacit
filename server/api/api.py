@@ -75,6 +75,7 @@ from pydantic import BaseModel, Field
 from ultralytics import YOLO, settings
 
 import db
+from day_range import day_range
 import detect
 import stream
 import ws_stats
@@ -349,33 +350,39 @@ def feedback_endpoint(product_id: str, body: FeedbackIn) -> dict:
     return product
 
 
-def _local_midnight(day: datetime.date) -> datetime.datetime:
-    """그 날짜의 0시 (서버 시간대 — Dockerfile의 TZ=Asia/Seoul)."""
-    return datetime.datetime.combine(day, datetime.time.min).astimezone()
+def _range(from_, to, from_hour, to_hour):
+    """시작 날짜 범위(+ 그 안의 시각, 2026-12-08) → [start, end). 잘못된 조합은 422 (day_range.py)."""
+    try:
+        return day_range(from_, to, from_hour, to_hour)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
 
 
 @app.get("/products")
 def products_endpoint(station: str | None = None, from_: datetime.date | None = Query(default=None, alias="from"),
                       to: datetime.date | None = None, feedback: str | None = None,
                       decision: Literal["PASS", "FAIL"] | None = None, limit: int = Query(default=50, ge=1, le=200),
-                      before: str | None = None, incomplete: bool = False) -> dict:
+                      before: str | None = None, incomplete: bool = False,
+                      from_hour: int | None = Query(default=None, ge=0, le=23),
+                      to_hour: int | None = Query(default=None, ge=1, le=24)) -> dict:
     """이력 목록, 최신 순. from·to는 시작 날짜 범위(둘 다 포함), feedback은 쉼표로 여러 값.
+    from_hour·to_hour(선택, 2026-12-08)는 from 날짜 from_hour시 ~ to 날짜 to_hour시 전까지로 좁힌다.
     판정이 없는 행(끊긴 면 검사·진행 중)은 incomplete=1일 때만 넣는다."""
     states = [v for v in feedback.split(",") if v] if feedback else None
     if states and any(v not in FEEDBACK_STATES for v in states):
         raise HTTPException(status_code=422, detail=f"feedback은 {', '.join(FEEDBACK_STATES)} 중에서 고른다.")
-    start = _local_midnight(from_) if from_ else None
-    end = _local_midnight(to + datetime.timedelta(days=1)) if to else None
+    start, end = _range(from_, to, from_hour, to_hour)
     return db.list_products(station, start, end, states, decision, limit, before, incomplete)
 
 
 @app.get("/summary")
 def summary_endpoint(station: str | None = None, from_: datetime.date | None = Query(default=None, alias="from"),
-                     to: datetime.date | None = None) -> dict:
+                     to: datetime.date | None = None,
+                     from_hour: int | None = Query(default=None, ge=0, le=23),
+                     to_hour: int | None = Query(default=None, ge=1, le=24)) -> dict:
     """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 작업자 확인 상태별 건수.
-    범위는 /products와 같다(from·to 둘 다 포함, 시작 시각 기준)."""
-    start = _local_midnight(from_) if from_ else None
-    end = _local_midnight(to + datetime.timedelta(days=1)) if to else None
+    범위는 /products와 같다(from·to 둘 다 포함 · from_hour·to_hour, 시작 시각 기준)."""
+    start, end = _range(from_, to, from_hour, to_hour)
     return db.summary(station, start, end)
 
 
