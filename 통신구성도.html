@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>TacitQ 통신 구성도</title>
+<style>
+  :root {
+    --video: #2563eb; --result: #16a34a; --ble: #9333ea; --http: #64748b;
+    --ink: #0f172a; --sub: #475569; --line: #cbd5e1;
+  }
+  body { margin: 0; padding: 28px 32px 48px; font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; color: var(--ink); background: #fff; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--sub); font-size: 13.5px; margin: 0 0 18px; }
+  svg { width: 100%; max-width: 1380px; height: auto; display: block; }
+  svg text { font-family: inherit; }
+  .zone-hot { fill: #fff7ed; stroke: #fdba74; stroke-dasharray: 6 5; }
+  .zone-wifi { fill: #eff6ff; stroke: #93c5fd; stroke-dasharray: 6 5; }
+  .zone-label { font-size: 14px; font-weight: 700; }
+  .col { fill: #fff; stroke: #94a3b8; stroke-width: 1.5; }
+  .box { fill: #f8fafc; stroke: var(--line); }
+  .t { font-size: 16px; font-weight: 700; }
+  .ts { font-size: 12px; fill: var(--sub); }
+  .b { font-size: 13px; font-weight: 600; }
+  .bs { font-size: 11.5px; fill: var(--sub); }
+  .l { font-size: 12px; font-weight: 600; }
+  .ls { font-size: 11px; fill: var(--sub); }
+  .video { stroke: var(--video); } .result { stroke: var(--result); } .ble { stroke: var(--ble); } .http { stroke: var(--http); }
+  .arrow { fill: none; stroke-width: 2.2; }
+  .legend { display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; margin: 14px 0 26px; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 28px; height: 0; border-top: 3px solid; display: inline-block; }
+  h2 { font-size: 17px; margin: 26px 0 10px; }
+  table { border-collapse: collapse; width: 100%; max-width: 1380px; font-size: 13px; }
+  th, td { border: 1px solid #e2e8f0; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; white-space: nowrap; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
+  .foot { color: var(--sub); font-size: 12px; margin-top: 22px; }
+</style>
+</head>
+<body>
+<h1>TacitQ 품질검사 지원 시스템 — 통신 구성도</h1>
+<p class="lead">HMD 카메라 영상 → 폰 → AI 판정 서버, 판정 결과 → 폰 화면과 HMD 화면. 폰은 핫스팟(HMD 쪽)과 사내 Wi-Fi(서버 쪽)에 동시에 붙는다.</p>
+
+<svg viewBox="0 0 1380 640" role="img" aria-label="통신 구성도">
+  <defs>
+    <marker id="m-video" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+    <marker id="m-result" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="m-ble" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9333ea"/></marker>
+    <marker id="m-http" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+  </defs>
+
+  <!-- 망 -->
+  <rect x="16" y="16" width="594" height="608" rx="16" class="zone-hot"/>
+  <text x="36" y="44" class="zone-label" fill="#c2410c">폰 핫스팟 망</text>
+  <text x="36" y="62" class="ts">HMD ↔ 폰</text>
+  <rect x="610" y="16" width="754" height="608" rx="16" class="zone-wifi"/>
+  <text x="1344" y="44" class="zone-label" fill="#1d4ed8" text-anchor="end">사내 Wi-Fi 192.168.1.0/24</text>
+  <text x="1344" y="62" class="ts" text-anchor="end">폰 ↔ AI 서버</text>
+
+  <!-- HMD -->
+  <rect x="40" y="80" width="270" height="520" rx="12" class="col"/>
+  <text x="60" y="108" class="t">HMD</text>
+  <text x="60" y="127" class="ts">RealWear Navigator 520 · TacitQualityHmd</text>
+
+  <rect x="60" y="150" width="230" height="60" rx="8" class="box"/>
+  <text x="74" y="174" class="b">카메라 (CameraX)</text>
+  <text x="74" y="194" class="bs">4:3 1440×1080 → JPEG 품질 80</text>
+
+  <rect x="60" y="300" width="230" height="60" rx="8" class="box"/>
+  <text x="74" y="324" class="b">MjpegServer :8080</text>
+  <text x="74" y="344" class="bs">multipart/x-mixed-replace</text>
+
+  <rect x="60" y="375" width="230" height="70" rx="8" class="box"/>
+  <text x="74" y="399" class="b">BleServer (GATT 서버)</text>
+  <text x="74" y="419" class="bs">LinkService · 부팅 시 자동 광고</text>
+  <text x="74" y="435" class="bs">PING 3초 끊기면 끊김 화면</text>
+
+  <rect x="60" y="480" width="230" height="70" rx="8" class="box"/>
+  <text x="74" y="504" class="b">HUD 화면 · 알림음</text>
+  <text x="74" y="524" class="bs">안내 · 결함 원 · 직전 결과 칸</text>
+  <text x="74" y="540" class="bs">부저 · 합격음 · 시작/멈춤음</text>
+
+  <path d="M175,210 V298" class="arrow video" marker-end="url(#m-video)"/>
+  <text x="185" y="258" class="ls">프레임</text>
+  <path d="M175,445 V478" class="arrow ble" marker-end="url(#m-ble)"/>
+
+  <!-- 폰 -->
+  <rect x="460" y="80" width="300" height="520" rx="12" class="col"/>
+  <text x="480" y="108" class="t">모바일 (Android 폰)</text>
+  <text x="480" y="127" class="ts">TacitQualityMobile · 두 망 동시 접속</text>
+
+  <rect x="480" y="150" width="260" height="60" rx="8" class="box"/>
+  <text x="494" y="174" class="b">AiEdgeLink — WebRTC</text>
+  <text x="494" y="194" class="bs">압축 (기본) · VP8 송신</text>
+
+  <rect x="480" y="225" width="260" height="60" rx="8" class="box"/>
+  <text x="494" y="249" class="b">AiDirectLink — WebSocket</text>
+  <text x="494" y="269" class="bs">압축 안 함 · HMD JPEG 그대로</text>
+
+  <rect x="480" y="300" width="260" height="60" rx="8" class="box"/>
+  <text x="494" y="324" class="b">MjpegReader (HmdVideoSource)</text>
+  <text x="494" y="344" class="bs">받은 프레임 → M-01에서 고른 송신기로</text>
+
+  <rect x="480" y="375" width="260" height="70" rx="8" class="box"/>
+  <text x="494" y="399" class="b">GattBleLink (GATT 클라이언트)</text>
+  <text x="494" y="419" class="bs">HMD 자동 찾기 · 끊기면 5초 뒤 재연결</text>
+  <text x="494" y="435" class="bs">HELLO로 HMD 영상 주소 자동 설정</text>
+
+  <rect x="480" y="460" width="260" height="60" rx="8" class="box"/>
+  <text x="494" y="484" class="b">AiResultsApi — HTTP</text>
+  <text x="494" y="504" class="bs">이력 · 사진 · 피드백 · 통계 조회</text>
+
+  <rect x="480" y="535" width="260" height="50" rx="8" class="box"/>
+  <text x="494" y="557" class="b">화면</text>
+  <text x="494" y="574" class="bs">M-01 검사 · M-07 영상 · M-05 · M-08</text>
+
+  <!-- 서버 -->
+  <rect x="960" y="80" width="380" height="520" rx="12" class="col"/>
+  <text x="980" y="108" class="t">AI 판정 서버</text>
+  <text x="980" y="127" class="ts">개발 서버 192.168.1.11 · Docker · GPU 1장</text>
+
+  <rect x="980" y="150" width="340" height="100" rx="8" class="box"/>
+  <text x="994" y="174" class="b">a4-gateway :8080</text>
+  <text x="994" y="194" class="bs">--network host · aiortc · 분석하지 않음</text>
+  <text x="994" y="212" class="bs">WebRTC 수신 → 디코딩 → I420 원본 중계</text>
+  <text x="994" y="230" class="bs">HTTP 조회 요청을 a4-api로 프록시</text>
+
+  <rect x="980" y="320" width="340" height="120" rx="8" class="box"/>
+  <text x="994" y="344" class="b">a4-api :8000</text>
+  <text x="994" y="364" class="bs">FastAPI · YOLO PD(면 탐지) → QI(결함 탐지)</text>
+  <text x="994" y="382" class="bs">/ws · /products · /summary · /stats · /classes</text>
+  <text x="994" y="400" class="bs">/results · /storage · /predict</text>
+  <text x="994" y="420" class="bs">면 검사: 같은 면 연속 8장, 결함 2장↑ = 불합격</text>
+
+  <rect x="980" y="510" width="160" height="70" rx="8" class="box"/>
+  <text x="994" y="534" class="b">a4-db</text>
+  <text x="994" y="554" class="bs">PostgreSQL 17</text>
+  <text x="994" y="570" class="bs">a4-net :5432</text>
+
+  <rect x="1160" y="510" width="160" height="70" rx="8" class="box"/>
+  <text x="1174" y="534" class="b">디스크</text>
+  <text x="1174" y="554" class="bs">product_frames/ · results/</text>
+  <text x="1174" y="570" class="bs">logs/&lt;날짜&gt;.jsonl</text>
+
+  <!-- 서버 내부 -->
+  <path d="M1020,250 V318" class="arrow video" marker-end="url(#m-video)"/>
+  <path d="M1290,318 V250" class="arrow result" marker-end="url(#m-result)"/>
+  <text x="1155" y="278" class="l" text-anchor="middle">WebSocket localhost:8000/ws</text>
+  <text x="1155" y="296" class="ls" text-anchor="middle">I420 원본 프레임 ↓ (재압축 없음) · 판정 JSON ↑</text>
+
+  <path d="M1060,440 V508" class="arrow http" marker-start="url(#m-http)" marker-end="url(#m-http)"/>
+  <text x="1070" y="478" class="ls">SQL 기록</text>
+  <path d="M1240,440 V508" class="arrow http" marker-end="url(#m-http)"/>
+  <text x="1250" y="478" class="ls">사진·로그</text>
+
+  <!-- ① MJPEG -->
+  <path d="M290,330 H478" class="arrow video" marker-end="url(#m-video)"/>
+  <text x="384" y="304" class="l" text-anchor="middle">① MJPEG over HTTP</text>
+  <text x="384" y="320" class="ls" text-anchor="middle">http://&lt;HMD-IP&gt;:8080 · 초당 10장</text>
+
+  <!-- ② BLE -->
+  <path d="M292,410 H478" class="arrow ble" marker-start="url(#m-ble)" marker-end="url(#m-ble)"/>
+  <text x="384" y="400" class="l" text-anchor="middle">② BLE GATT 쪽지</text>
+  <text x="384" y="428" class="ls" text-anchor="middle">→ 화면 지시 · PING(1초)</text>
+  <text x="384" y="443" class="ls" text-anchor="middle">← HELLO(30초) · ACK</text>
+
+  <!-- ③-a WebRTC -->
+  <path d="M740,172 H978" class="arrow video" marker-end="url(#m-video)"/>
+  <path d="M978,192 H742" class="arrow result" marker-end="url(#m-result)"/>
+  <text x="860" y="142" class="l" text-anchor="middle">③-a 압축(기본) · WebRTC</text>
+  <text x="860" y="162" class="ls" text-anchor="middle">POST /offer · VP8 (UDP 51000–51100)</text>
+  <text x="860" y="210" class="ls" text-anchor="middle">DataChannel 판정 JSON</text>
+
+  <!-- ③-b WebSocket -->
+  <path d="M740,250 H925 V365 H978" class="arrow video" marker-end="url(#m-video)"/>
+  <path d="M978,385 H905 V268 H742" class="arrow result" marker-end="url(#m-result)"/>
+  <text x="832" y="242" class="l" text-anchor="middle">③-b 압축 안 함 · WebSocket</text>
+  <text x="822" y="286" class="ls" text-anchor="middle">ws://…:8000/ws</text>
+  <text x="822" y="301" class="ls" text-anchor="middle">?station=ST-02&amp;mode=</text>
+  <text x="822" y="318" class="ls" text-anchor="middle">JPEG ↑ · 판정 JSON ↓</text>
+
+  <!-- ④ HTTP -->
+  <path d="M742,490 H945 V420 H978" class="arrow http" marker-start="url(#m-http)" marker-end="url(#m-http)"/>
+  <text x="840" y="480" class="l" text-anchor="middle">④ HTTP 조회·피드백</text>
+  <text x="840" y="510" class="ls" text-anchor="middle">WebRTC면 :8080 (게이트웨이 경유)</text>
+  <text x="840" y="525" class="ls" text-anchor="middle">압축 안 함이면 :8000 직접</text>
+</svg>
+
+<div class="legend">
+  <span><i style="border-color:var(--video)"></i>영상 프레임</span>
+  <span><i style="border-color:var(--result)"></i>판정 결과 메시지 (JSON)</span>
+  <span><i style="border-color:var(--ble)"></i>BLE 화면 지시·상태</span>
+  <span><i style="border-color:var(--http)"></i>HTTP 조회·피드백 / 저장</span>
+</div>
+
+<h2>링크별 상세</h2>
+<table>
+  <tr><th>#</th><th>구간</th><th>방식</th><th>주소 · 포트</th><th>내용</th></tr>
+  <tr><td>①</td><td>HMD → 폰</td><td>MJPEG over HTTP</td><td><code>http://&lt;HMD-IP&gt;:8080</code> (폰 핫스팟)</td><td>4:3 1440×1080, JPEG 품질 80, 초당 10장. HMD IP는 BLE HELLO로 자동으로 받음. 영상이 끊기면 폰이 다시 붙음</td></tr>
+  <tr><td>②</td><td>폰 ↔ HMD</td><td>BLE GATT (HMD = 서버, 폰 = 클라이언트), 쪽지 규격 2</td><td>서비스 <code>9e7a1000-…</code><br>DOWN <code>9e7a1001-…</code> (폰 → HMD 쓰기)<br>UP <code>9e7a1002-…</code> (읽기·알림)</td><td>폰 → HMD: SHOW(화면 지시) · PING(1초) · HINT(진행 안내) · LIVE(실시간 결함) · RESULT(직전 결과)<br>HMD → 폰: HELLO(UP 읽기, 연결 직후·영상 끊김·30초마다 — 규격 번호·앱 버전·영상 주소·카메라·배터리) · ACK</td></tr>
+  <tr><td>③-a</td><td>폰 ↔ 게이트웨이</td><td>WebRTC (기본, 압축)</td><td><code>POST http://192.168.1.11:8080/offer</code><br>미디어 UDP 51000–51100</td><td>offer 본문: <code>station_id</code> · <code>feedback_mode</code>(manual/auto). 영상 트랙 VP8, 서버 메시지는 DataChannel(JSON)으로 받음</td></tr>
+  <tr><td>(내부)</td><td>게이트웨이 ↔ a4-api</td><td>WebSocket</td><td><code>ws://localhost:8000/ws?client&amp;station&amp;mode</code></td><td>디코딩한 I420 원본 프레임(머리말: magic · 폭 · 높이 · rx_at)을 다시 압축하지 않고 넘김. a4-api의 판정 JSON을 DataChannel로 전달</td></tr>
+  <tr><td>③-b</td><td>폰 ↔ a4-api</td><td>WebSocket (압축 안 함)</td><td><code>ws://192.168.1.11:8000/ws?station=&lt;id&gt;&amp;mode=&lt;manual|auto&gt;</code></td><td>HMD JPEG을 그대로 바이너리로 보냄(최신 1장만, 밀리면 버림). 같은 JSON 메시지를 같은 소켓으로 받음</td></tr>
+  <tr><td>④</td><td>폰 → 서버</td><td>HTTP (OkHttp)</td><td><code>:8080</code>(게이트웨이가 a4-api로 프록시) 또는 <code>:8000</code></td><td><code>PUT /products/{id}/feedback</code> · <code>GET /products</code> · <code>/products/{id}/frames/{seq}.jpg?overlay=1</code> · <code>/results/{id}</code> · <code>/summary</code> · <code>/stats</code> · <code>/classes</code> · <code>/storage</code></td></tr>
+  <tr><td>(내부)</td><td>a4-api → a4-db</td><td>PostgreSQL</td><td><code>a4-db:5432</code> (Docker 네트워크 a4-net)</td><td>면 검사(제품) · 프레임 · 결함 프레임 · 피드백 기록</td></tr>
+  <tr><td>(내부)</td><td>a4-api → 디스크</td><td>파일</td><td><code>product_frames/</code> · <code>results/</code> · <code>logs/</code></td><td>제품 프레임 사진 전부, 결함 오버레이(1초에 1장), 이벤트 로그(JSONL)</td></tr>
+</table>
+
+<h2>서버 → 폰 판정 메시지 (③-a · ③-b 공통)</h2>
+<table>
+  <tr><th>메시지</th><th>언제</th><th>내용</th></tr>
+  <tr><td><code>searching</code></td><td>제품이 안 보일 때 (바뀔 때만)</td><td>—</td></tr>
+  <tr><td><code>inspect</code></td><td>제품이 보이는 프레임마다</td><td>프레임 판정(OK/NG/REVIEW) · 제품·결함 위치 · <code>face</code>(검사 중인 면) · <code>count</code>(몇 번째 장) · <code>rx_at</code></td></tr>
+  <tr><td><code>product_end</code></td><td>면 검사 1건이 끝날 때 (약 0.8초마다)</td><td>합격/불합격 · 결함 종류 · <code>face</code> · <code>best_seq</code>(대표 프레임) · <code>defect_seqs</code>(결함 프레임 전부)</td></tr>
+</table>
+
+<p class="foot">근거: <code>server/gateway/gateway.py</code> · <code>server/api/api.py</code> · <code>server/DEPLOY.md</code> §1 · <code>server/A4_WEBRTC_API.md</code> · 모바일 <code>ai/AiEdgeLink.kt</code> · <code>ai/AiDirectLink.kt</code> · <code>ai/AiResultsApi.kt</code> · <code>hmd/GattBleLink.kt</code> · HMD <code>MjpegServer.kt</code> · <code>link/BleServer.kt</code> · <code>protocol/Wire.kt</code> (저장소 최신 커밋 기준)</p>
+</body>
+</html>
