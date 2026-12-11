@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>통신 구성도 (예정)</title>
+<style>
+  :root { --wifi:#2563eb; --bt:#9333ea; --lan:#0d9488; --ink:#0f172a; --sub:#64748b; }
+  body { margin:0; padding:28px 32px 40px; font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); }
+  h1 { font-size:21px; margin:0 0 16px; }
+  svg { width:100%; max-width:1100px; height:auto; display:block; }
+  svg text { font-family:inherit; }
+  .name { font-size:16px; font-weight:700; text-anchor:middle; }
+  .desc { font-size:12.5px; fill:var(--sub); text-anchor:middle; }
+  .data { font-size:13.5px; font-weight:600; text-anchor:middle; }
+  .pill { font-size:12px; font-weight:700; text-anchor:middle; }
+  .new { font-size:11px; font-weight:700; text-anchor:middle; fill:#92400e; }
+  .arrow { fill:none; stroke-width:2.8; }
+  .legend { display:flex; gap:22px; flex-wrap:wrap; font-size:13.5px; margin-top:14px; align-items:center; }
+  .legend span { display:inline-flex; align-items:center; gap:8px; }
+  .legend i { width:28px; border-top:3px solid; }
+  .legend b { font-size:11px; color:#92400e; background:#fde68a; border-radius:9px; padding:2px 8px; }
+</style>
+</head>
+<body>
+<h1>통신 구성도 (예정)</h1>
+
+<svg viewBox="0 20 1100 570" role="img" aria-label="HMD, 모바일, 대시보드 PC, 거치형 카메라, AI 서버 통신 구성도">
+  <defs>
+    <marker id="mw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9333ea"/></marker>
+    <marker id="ml" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+  </defs>
+
+  <!-- HMD -->
+  <text x="170" y="62" class="name">HMD</text>
+  <text x="170" y="80" class="desc">카메라 · 화면 표시</text>
+  <g transform="translate(10,-75)">
+    <ellipse cx="150" cy="215" rx="72" ry="34" fill="none" stroke="#334155" stroke-width="9"/>
+    <rect x="62" y="200" width="26" height="46" rx="8" fill="#334155"/>
+    <path d="M214,228 Q236,250 232,280" fill="none" stroke="#334155" stroke-width="8" stroke-linecap="round"/>
+    <rect x="212" y="276" width="46" height="34" rx="6" fill="#0f172a"/>
+    <rect x="218" y="281" width="34" height="24" rx="3" fill="#38bdf8"/>
+    <circle cx="242" cy="230" r="9" fill="#0f172a"/>
+    <circle cx="242" cy="230" r="4" fill="#94a3b8"/>
+  </g>
+
+  <!-- 모바일 (축소) -->
+  <g transform="translate(170,460) scale(0.7) translate(-470,-245)">
+    <rect x="412" y="140" width="116" height="210" rx="18" fill="#1e293b"/>
+    <rect x="421" y="158" width="98" height="174" rx="6" fill="#e0f2fe"/>
+    <rect x="455" y="147" width="30" height="5" rx="2.5" fill="#475569"/>
+    <rect x="432" y="172" width="76" height="40" rx="4" fill="#bae6fd"/>
+    <rect x="432" y="220" width="76" height="8" rx="2" fill="#7dd3fc"/>
+    <rect x="432" y="234" width="56" height="8" rx="2" fill="#7dd3fc"/>
+  </g>
+  <text x="170" y="562" class="name">모바일</text>
+  <text x="170" y="580" class="desc">HMD 연동</text>
+
+  <!-- 대시보드 PC + 스탠딩 디스플레이 -->
+  <g>
+    <rect x="525" y="122" width="80" height="20" rx="10" fill="#fde68a"/>
+    <text x="565" y="136" class="new">추가 예정</text>
+    <rect x="480" y="150" width="170" height="110" rx="8" fill="#1e293b"/>
+    <rect x="489" y="159" width="152" height="92" rx="4" fill="#f1f5f9"/>
+    <rect x="497" y="167" width="64" height="34" rx="3" fill="#bfdbfe"/>
+    <rect x="567" y="167" width="66" height="34" rx="3" fill="#bbf7d0"/>
+    <rect x="497" y="222" width="10" height="22" fill="#60a5fa"/>
+    <rect x="511" y="212" width="10" height="32" fill="#60a5fa"/>
+    <rect x="525" y="228" width="10" height="16" fill="#f87171"/>
+    <rect x="539" y="208" width="10" height="36" fill="#60a5fa"/>
+    <rect x="567" y="210" width="66" height="6" rx="2" fill="#cbd5e1"/>
+    <rect x="567" y="222" width="54" height="6" rx="2" fill="#cbd5e1"/>
+    <rect x="567" y="234" width="60" height="6" rx="2" fill="#cbd5e1"/>
+    <rect x="559" y="260" width="12" height="70" fill="#475569"/>
+    <ellipse cx="565" cy="334" rx="44" ry="8" fill="#334155"/>
+    <rect x="606" y="282" width="40" height="56" rx="4" fill="#334155"/>
+    <circle cx="626" cy="294" r="3.5" fill="#4ade80"/>
+    <rect x="614" y="304" width="24" height="3" rx="1.5" fill="#64748b"/>
+    <rect x="614" y="311" width="24" height="3" rx="1.5" fill="#64748b"/>
+  </g>
+  <text x="565" y="366" class="name">대시보드 PC</text>
+  <text x="565" y="384" class="desc">스탠딩 디스플레이 · 결과 확인</text>
+
+  <!-- 거치형 카메라 -->
+  <g>
+    <rect x="720" y="40" width="80" height="20" rx="10" fill="#fde68a"/>
+    <text x="760" y="54" class="new">추가 예정</text>
+    <text x="760" y="86" class="name">거치형 카메라</text>
+    <text x="760" y="104" class="desc">컨베이어 위 고정</text>
+    <path d="M950,80 L990,150 L910,150 Z" fill="#fde68a" opacity="0.7"/>
+    <path d="M870,50 L900,150 L860,150 Z" fill="#fde68a" opacity="0.45"/>
+    <path d="M1030,50 L1050,150 L1010,150 Z" fill="#fde68a" opacity="0.45"/>
+    <polygon points="860,48 1040,48 1070,82 830,82" fill="none" stroke="#1e293b" stroke-width="5" stroke-linejoin="round"/>
+    <rect x="852" y="40" width="18" height="14" rx="2" fill="#0f172a"/>
+    <rect x="941" y="40" width="18" height="14" rx="2" fill="#0f172a"/>
+    <rect x="1030" y="40" width="18" height="14" rx="2" fill="#0f172a"/>
+    <rect x="821" y="75" width="18" height="14" rx="2" fill="#0f172a"/>
+    <rect x="941" y="75" width="18" height="14" rx="2" fill="#0f172a"/>
+    <rect x="1061" y="75" width="18" height="14" rx="2" fill="#0f172a"/>
+    <polygon points="860,150 1060,150 1078,176 842,176" fill="#a8a29e"/>
+    <path d="M880,150 L866,176 M910,150 L898,176 M940,150 L930,176 M970,150 L962,176 M1000,150 L994,176 M1030,150 L1026,176" stroke="#78716c" stroke-width="2"/>
+    <rect x="928" y="156" width="40" height="12" rx="2" fill="#e7e5e4"/>
+  </g>
+
+  <!-- AI 서버 -->
+  <g transform="translate(90,110)">
+    <rect x="810" y="140" width="150" height="110" rx="6" fill="#334155"/>
+    <rect x="818" y="148" width="134" height="28" rx="3" fill="#475569"/>
+    <rect x="818" y="181" width="134" height="28" rx="3" fill="#475569"/>
+    <rect x="818" y="214" width="134" height="28" rx="3" fill="#475569"/>
+    <circle cx="940" cy="162" r="4" fill="#4ade80"/><circle cx="940" cy="195" r="4" fill="#4ade80"/><circle cx="940" cy="228" r="4" fill="#4ade80"/>
+    <rect x="828" y="217" width="44" height="22" rx="3" fill="#f59e0b"/>
+    <text x="850" y="232" font-size="11" font-weight="700" text-anchor="middle" fill="#1e293b">GPU</text>
+  </g>
+  <text x="975" y="384" class="name">AI 서버</text>
+  <text x="975" y="402" class="desc">불량 판정</text>
+
+  <!-- DB -->
+  <g>
+    <path d="M975,410 V434" stroke="#64748b" stroke-width="2.8" marker-end="url(#mg)"/>
+    <path d="M939,444 v40 a36,10 0 0 0 72,0 v-40" fill="#334155"/>
+    <ellipse cx="975" cy="444" rx="36" ry="10" fill="#475569"/>
+    <path d="M939,464 a36,10 0 0 0 72,0" fill="none" stroke="#64748b" stroke-width="2"/>
+    <text x="928" y="466" class="name" style="text-anchor:end">DB</text>
+    <text x="928" y="484" class="desc" style="text-anchor:end">검사 기록 · 사진</text>
+  </g>
+
+  <!-- HMD → PC : 영상 -->
+  <rect x="343" y="128" width="64" height="22" rx="11" fill="#dbeafe"/>
+  <text x="375" y="143" class="pill" fill="#1d4ed8">Wi-Fi</text>
+  <text x="375" y="168" class="data">카메라 영상</text>
+  <path d="M276,178 H474" class="arrow" stroke="#2563eb" marker-end="url(#mw)"/>
+
+  <!-- PC → 모바일 : 결과 -->
+  <path d="M474,240 H380 V450 H219" class="arrow" stroke="#2563eb" marker-end="url(#mw)"/>
+  <text x="300" y="440" class="data">판정 결과 · 안내</text>
+  <rect x="268" y="460" width="64" height="22" rx="11" fill="#dbeafe"/>
+  <text x="300" y="475" class="pill" fill="#1d4ed8">Wi-Fi</text>
+
+  <!-- 모바일 ↔ HMD : Bluetooth -->
+  <path d="M145,382 V244" class="arrow" stroke="#9333ea" marker-end="url(#mb)"/>
+  <text x="133" y="318" class="data" style="text-anchor:end">판정 결과</text>
+  <text x="133" y="336" class="data" style="text-anchor:end">· 안내</text>
+  <path d="M200,244 V382" class="arrow" stroke="#9333ea" marker-end="url(#mb)"/>
+  <text x="212" y="318" class="data" style="text-anchor:start">HMD 상태</text>
+  <rect x="210" y="282" width="92" height="22" rx="11" fill="#f3e8ff"/>
+  <text x="256" y="297" class="pill" fill="#7e22ce">Bluetooth</text>
+
+  <!-- PC ↔ AI 서버 -->
+  <rect x="748" y="226" width="64" height="22" rx="11" fill="#dbeafe"/>
+  <text x="780" y="241" class="pill" fill="#1d4ed8">Wi-Fi</text>
+  <text x="780" y="266" class="data">카메라 영상 · 작업자 피드백</text>
+  <path d="M652,278 H896" class="arrow" stroke="#2563eb" marker-end="url(#mw)"/>
+  <path d="M896,322 H652" class="arrow" stroke="#2563eb" marker-end="url(#mw)"/>
+  <text x="780" y="346" class="data">판정 결과 · 이력 · 사진 · 통계</text>
+
+  <!-- 거치형 카메라 → AI 서버 : 유선 -->
+  <path d="M975,180 V246" class="arrow" stroke="#0d9488" marker-end="url(#ml)"/>
+  <rect x="885" y="200" width="78" height="22" rx="11" fill="#ccfbf1"/>
+  <text x="924" y="215" class="pill" fill="#0f766e">유선 LAN</text>
+  <text x="987" y="216" class="data" style="text-anchor:start">카메라 영상</text>
+</svg>
+
+<div class="legend">
+  <span><i style="border-color:var(--wifi)"></i>Wi-Fi</span>
+  <span><i style="border-color:var(--bt)"></i>Bluetooth</span>
+  <span><i style="border-color:var(--lan)"></i>유선 LAN</span>
+  <span><b>추가 예정</b>새로 들어오는 장비</span>
+</div>
+</body>
+</html>

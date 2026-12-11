@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>TacitQ 통신 구성도</title>
+<style>
+  :root { --video:#2563eb; --result:#16a34a; --ble:#9333ea; --http:#64748b; --ink:#0f172a; --sub:#64748b; }
+  body { margin:0; padding:28px 32px 40px; font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); }
+  h1 { font-size:21px; margin:0 0 16px; }
+  svg { width:100%; max-width:1200px; height:auto; display:block; }
+  svg text { font-family:inherit; }
+  .name { font-size:15px; font-weight:700; text-anchor:middle; }
+  .desc { font-size:12px; fill:var(--sub); text-anchor:middle; }
+  .l { font-size:13px; font-weight:600; }
+  .ls { font-size:11.5px; fill:var(--sub); }
+  .arrow { fill:none; stroke-width:2.5; }
+  .legend { display:flex; gap:20px; flex-wrap:wrap; font-size:13px; margin:12px 0 22px; }
+  .legend span { display:inline-flex; align-items:center; gap:8px; }
+  .legend i { width:26px; border-top:3px solid; }
+  table { border-collapse:collapse; width:100%; max-width:1200px; font-size:13px; }
+  th, td { border:1px solid #e2e8f0; padding:6px 10px; text-align:left; }
+  th { background:#f1f5f9; }
+  td:first-child { font-weight:700; white-space:nowrap; }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:12px; background:#f1f5f9; padding:1px 4px; border-radius:3px; }
+</style>
+</head>
+<body>
+<h1>TacitQ 통신 구성도</h1>
+
+<svg viewBox="0 0 1200 500" role="img" aria-label="통신 구성도">
+  <defs>
+    <marker id="mv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+    <marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9333ea"/></marker>
+    <marker id="mh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+  </defs>
+
+  <!-- 망 -->
+  <rect x="10" y="10" width="460" height="480" rx="16" fill="#fff7ed" stroke="#fdba74" stroke-dasharray="6 5"/>
+  <text x="30" y="38" class="l" fill="#c2410c">폰 핫스팟</text>
+  <rect x="470" y="10" width="720" height="480" rx="16" fill="#eff6ff" stroke="#93c5fd" stroke-dasharray="6 5"/>
+  <text x="1170" y="38" class="l" fill="#1d4ed8" text-anchor="end">사내 Wi-Fi 192.168.1.0/24</text>
+
+  <!-- HMD: 머리띠 + 붐 + 디스플레이 -->
+  <g>
+    <ellipse cx="150" cy="215" rx="72" ry="34" fill="none" stroke="#334155" stroke-width="9"/>
+    <rect x="62" y="200" width="26" height="46" rx="8" fill="#334155"/>
+    <path d="M214,228 Q236,250 232,280" fill="none" stroke="#334155" stroke-width="8" stroke-linecap="round"/>
+    <rect x="212" y="276" width="46" height="34" rx="6" fill="#0f172a"/>
+    <rect x="218" y="281" width="34" height="24" rx="3" fill="#38bdf8"/>
+    <circle cx="242" cy="230" r="9" fill="#0f172a"/>
+    <circle cx="242" cy="230" r="4" fill="#94a3b8"/>
+    <text x="160" y="352" class="name">HMD</text>
+    <text x="160" y="370" class="desc">RealWear 520 · 카메라 · HUD</text>
+  </g>
+
+  <!-- 폰 -->
+  <g>
+    <rect x="412" y="140" width="116" height="210" rx="18" fill="#1e293b"/>
+    <rect x="421" y="158" width="98" height="174" rx="6" fill="#e0f2fe"/>
+    <rect x="455" y="147" width="30" height="5" rx="2.5" fill="#475569"/>
+    <rect x="432" y="172" width="76" height="40" rx="4" fill="#bae6fd"/>
+    <rect x="432" y="220" width="76" height="8" rx="2" fill="#7dd3fc"/>
+    <rect x="432" y="234" width="56" height="8" rx="2" fill="#7dd3fc"/>
+    <text x="470" y="378" class="name">모바일 (Android)</text>
+    <text x="470" y="396" class="desc">핫스팟 + Wi-Fi 동시 접속</text>
+  </g>
+
+  <!-- 서버 묶음 -->
+  <rect x="720" y="70" width="450" height="400" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="4 4"/>
+  <text x="740" y="96" class="l">AI 판정 서버 · 192.168.1.11 (Docker)</text>
+
+  <!-- 게이트웨이: 랙 2단 -->
+  <g>
+    <rect x="750" y="135" width="110" height="80" rx="6" fill="#334155"/>
+    <rect x="758" y="143" width="94" height="28" rx="3" fill="#475569"/>
+    <rect x="758" y="179" width="94" height="28" rx="3" fill="#475569"/>
+    <circle cx="840" cy="157" r="4" fill="#4ade80"/><circle cx="840" cy="193" r="4" fill="#4ade80"/>
+    <rect x="766" y="154" width="40" height="5" rx="2" fill="#94a3b8"/><rect x="766" y="190" width="40" height="5" rx="2" fill="#94a3b8"/>
+    <text x="805" y="240" class="name">게이트웨이 :8080</text>
+    <text x="805" y="258" class="desc">WebRTC 수신·중계</text>
+  </g>
+
+  <!-- 판정 API: 랙 3단 + GPU -->
+  <g>
+    <rect x="960" y="120" width="150" height="110" rx="6" fill="#334155"/>
+    <rect x="968" y="128" width="134" height="28" rx="3" fill="#475569"/>
+    <rect x="968" y="161" width="134" height="28" rx="3" fill="#475569"/>
+    <rect x="968" y="194" width="134" height="28" rx="3" fill="#475569"/>
+    <circle cx="1090" cy="142" r="4" fill="#4ade80"/><circle cx="1090" cy="175" r="4" fill="#4ade80"/><circle cx="1090" cy="208" r="4" fill="#4ade80"/>
+    <rect x="978" y="197" width="44" height="22" rx="3" fill="#f59e0b"/>
+    <text x="1000" y="212" font-size="11" font-weight="700" text-anchor="middle" fill="#1e293b">GPU</text>
+    <text x="1035" y="255" class="name">AI 판정 API :8000</text>
+    <text x="1035" y="273" class="desc">YOLO PD(면) → QI(결함)</text>
+  </g>
+
+  <!-- DB: 원통 -->
+  <g>
+    <path d="M985,370 v58 a50,13 0 0 0 100,0 v-58" fill="#334155"/>
+    <ellipse cx="1035" cy="370" rx="50" ry="13" fill="#475569"/>
+    <path d="M985,392 a50,13 0 0 0 100,0 M985,412 a50,13 0 0 0 100,0" fill="none" stroke="#64748b" stroke-width="2"/>
+    <text x="1035" y="462" class="desc" style="font-size:13px;font-weight:700;fill:#0f172a">PostgreSQL · 사진·로그</text>
+  </g>
+
+  <!-- ① 영상 HMD → 폰 -->
+  <path d="M262,230 H408" class="arrow" stroke="#2563eb" marker-end="url(#mv)"/>
+  <text x="335" y="206" class="l" text-anchor="middle">① 영상</text>
+  <text x="335" y="222" class="ls" text-anchor="middle">MJPEG · HTTP :8080</text>
+
+  <!-- ② BLE 폰 ↔ HMD -->
+  <path d="M262,295 H408" class="arrow" stroke="#9333ea" marker-start="url(#mb)" marker-end="url(#mb)"/>
+  <text x="335" y="285" class="l" text-anchor="middle">② BLE</text>
+  <text x="335" y="315" class="ls" text-anchor="middle">화면 지시 ↔ 상태</text>
+
+  <!-- ③ WebRTC 폰 → 게이트웨이 -->
+  <path d="M530,165 H746" class="arrow" stroke="#2563eb" marker-end="url(#mv)"/>
+  <path d="M746,188 H532" class="arrow" stroke="#16a34a" marker-end="url(#mr)"/>
+  <text x="638" y="142" class="l" text-anchor="middle">③ WebRTC (기본)</text>
+  <text x="638" y="157" class="ls" text-anchor="middle">VP8 영상</text>
+  <text x="638" y="205" class="ls" text-anchor="middle">판정 결과 (DataChannel)</text>
+
+  <!-- 게이트웨이 → API -->
+  <path d="M862,165 H956" class="arrow" stroke="#2563eb" marker-end="url(#mv)"/>
+  <path d="M956,188 H864" class="arrow" stroke="#16a34a" marker-end="url(#mr)"/>
+  <text x="909" y="155" class="ls" text-anchor="middle">원본 프레임</text>
+  <text x="909" y="205" class="ls" text-anchor="middle">판정 결과</text>
+
+  <!-- ③' WebSocket 폰 ↔ API 직접 -->
+  <path d="M530,295 H925 V210 H956" class="arrow" stroke="#2563eb" stroke-dasharray="7 5" marker-start="url(#mv)" marker-end="url(#mv)"/>
+  <text x="690" y="287" class="l" text-anchor="middle">③' WebSocket (압축 안 함)</text>
+  <text x="690" y="313" class="ls" text-anchor="middle">JPEG ↑ · 판정 결과 ↓  :8000/ws</text>
+
+  <!-- ④ HTTP 조회 -->
+  <path d="M530,342 H945 V225 H956" class="arrow" stroke="#64748b" marker-start="url(#mh)" marker-end="url(#mh)"/>
+  <text x="690" y="334" class="l" text-anchor="middle">④ HTTP 조회·피드백</text>
+  <text x="690" y="360" class="ls" text-anchor="middle">이력 · 사진 · 통계</text>
+
+  <!-- API → DB -->
+  <path d="M1035,278 V354" class="arrow" stroke="#64748b" marker-end="url(#mh)"/>
+  <text x="1045" y="320" class="ls">기록</text>
+</svg>
+
+<div class="legend">
+  <span><i style="border-color:var(--video)"></i>영상</span>
+  <span><i style="border-color:var(--result)"></i>판정 결과</span>
+  <span><i style="border-color:var(--ble)"></i>BLE 제어</span>
+  <span><i style="border-color:var(--http)"></i>조회·저장</span>
+  <span><i style="border-color:var(--video);border-top-style:dashed"></i>선택 경로 (M-01에서 ③ 또는 ③')</span>
+</div>
+
+<table>
+  <tr><th>#</th><th>구간</th><th>방식 · 주소</th><th>내용</th></tr>
+  <tr><td>①</td><td>HMD → 폰</td><td>MJPEG over HTTP <code>&lt;HMD-IP&gt;:8080</code></td><td>1440×1080 · 초당 10장</td></tr>
+  <tr><td>②</td><td>폰 ↔ HMD</td><td>BLE GATT</td><td>폰 → HMD: 화면 지시·PING(1초) / HMD → 폰: HELLO(영상 주소·배터리)·ACK</td></tr>
+  <tr><td>③</td><td>폰 ↔ 서버</td><td>WebRTC <code>POST :8080/offer</code>, UDP 51000–51100</td><td>영상 VP8 → 게이트웨이가 원본으로 풀어 API로 / 결과는 DataChannel</td></tr>
+  <tr><td>③'</td><td>폰 ↔ 서버</td><td>WebSocket <code>:8000/ws</code></td><td>압축 안 한 JPEG 직접 전송 / 결과는 같은 소켓</td></tr>
+  <tr><td>④</td><td>폰 ↔ 서버</td><td>HTTP <code>:8080</code>(프록시) 또는 <code>:8000</code></td><td>이력 · 사진 · 피드백 · 통계 조회</td></tr>
+</table>
+</body>
+</html>
