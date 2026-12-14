@@ -167,6 +167,7 @@
     <a class="nav-item s-confirmed" href="#review-1208">검토 반영 — 안내 쪽지 최신 1개 · 단조 시계</a>
     <a class="nav-item s-confirmed" href="#screens-1208">앱 버전 표시 · 이력 날짜·시각 조회 · ID 복사 · 영상 메뉴 검사 전 항목</a>
     <a class="nav-item s-confirmed" href="#stats-1208">통계 탭 · 이력 면 · 결함 종류 조건</a>
+    <a class="nav-item s-dev" href="#volume-1214">HMD 버튼 = 알림음 볼륨</a>
   </nav>
 </aside>
 
@@ -1363,6 +1364,32 @@ M-01 검사 중 상태와 M-07 상태에 <strong>"앱 버전"</strong> 줄을 �
   <li>Android Studio 빌드 — 화면(M-05 · M-08 · <code>HistoryScope.kt</code>)은 작성 환경에 Android SDK · Compose 라이브러리가 없어 컴파일하지 못했다(문법만 확인). 위 시험은 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다</li>
   <li>실서버: 판정 서버 · 게이트웨이 다시 빌드 뒤 <code>curl "localhost:8080/stats?from=2026-12-08&amp;to=2026-12-08&amp;bucket=hour2"</code> · <code>curl localhost:8080/classes</code></li>
   <li>실기기: 통계 탭 각 묶음 · 결함 종류 누르면 이력이 그 종류로 열리는지 · 이력 면 · 결함 종류 조건 · 두 탭 조건이 같이 바뀌는지</li>
+</ul>
+</section>
+
+  <section id="volume-1214">
+<div class="section-head">
+  <h3>HMD 버튼 = 알림음 볼륨</h3>
+  <span class="date-badge">2026-12-14</span>
+  <span class="status dev">실기기 확인 남음</span>
+</div>
+
+<p>알림음이 고정 볼륨이라 현장에서 크기를 바꿀 수 없었다 — HMD 버튼(볼륨 키)을 이 앱이 가로채 판정 화면 → 카메라에 쓰고 있었기 때문(2026-10-18).
+그런데 폰이 2026-11-03 규격부터 판정 화면(H-02·H-03)을 보내지 않아 그 기능은 쓰이지 않고 있었다. 그래서 <strong>HMD 버튼 2개를 알림음 볼륨 조절 전용</strong>으로 바꿨다. HMD 앱 <strong>0.5.2(8)</strong>, 쪽지 규격은 2 그대로 · 폰 앱은 고치지 않았다.</p>
+
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>내용</th></tr>
+  <tr><td>버튼</td><td>위 = 한 칸 올림 · 아래 = 한 칸 내림, 어느 화면에서나. 길게 눌러도 한 칸(누를 때마다 한 칸)</td></tr>
+  <tr><td>바뀌는 볼륨</td><td>알림음이 경보 용도(<code>USAGE_ALARM</code>)라 <strong>HMD 전체 경보 볼륨</strong>(<code>STREAM_ALARM</code>)을 바꾼다 — 다른 알람 소리도 같이 바뀐다. 앱이 뒤에 있을 때는 버튼이 원래대로(미디어 볼륨 등) 동작</td></tr>
+  <tr><td>확인</td><td>시스템 볼륨 막대(<code>FLAG_SHOW_UI</code>) + 바뀐 크기로 "삐빅" 한 번 — 공장 소음 속에서 귀로 맞춘다</td></tr>
+  <tr><td>가장 작게</td><td>안드로이드(9 이상)는 경보 볼륨을 0까지 내리지 않는다 — 알림음이 아예 꺼지지는 않는다(실기기 확인 남음)</td></tr>
+  <tr><td>코드</td><td><code>hud/AlertSounds.kt</code> <code>adjustVolume()</code> · <code>MainActivity.dispatchKeyEvent</code>. 버튼만 쓰던 <code>HudController.toCamera()</code>는 지웠다(판정 화면 그리기 코드는 2026-11-03 때처럼 호출만 끊긴 채 남아 있다)</td></tr>
+</table>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li>Android Studio 빌드 — 작성 환경에 Android SDK가 없어 컴파일하지 못했다</li>
+  <li>실기기: 조준 · 대기 · 수동 판정(H-09) 화면에서 버튼 위·아래로 볼륨이 바뀌는지 · 볼륨 막대가 520에 뜨는지 · 가장 작게 해도 소리가 나는지 · 앱을 뒤로 보낸 뒤 버튼이 원래대로인지</li>
 </ul>
 </section>
 

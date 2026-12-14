@@ -286,9 +286,9 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
   <tr><th style="width:18%">단계</th><th>규칙</th></tr>
-  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.3 초과 — <code>detect.PD_CONF</code>, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
+  <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.4 초과 — <code>detect.PD_CONF</code>, 2026-12-14 전 0.3, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
   <tr><td>불량 탐지 (QI)</td><td>같은 프레임 <strong>전체</strong>를 640 타일(간격 512)로 덮어 추론 → 결함 상자의 중심이 PD 상자 안인 것만 남긴다(배경 오탐 제거)</td></tr>
-  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.3(<code>detect.QI_CONF</code>, 2026-12-03 전 0.25) → T×1.1(0.33) 초과 NG, T×0.9(0.27) 미만 OK, 사이는 REVIEW(애매)</td></tr>
+  <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.4(<code>detect.QI_CONF</code>, 2026-12-14 전 0.3, 2026-12-03 전 0.25) → T×1.1(0.44) 초과 NG, T×0.9(0.36) 미만 OK, 사이는 REVIEW(애매)</td></tr>
   <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 8장</strong>(<code>INSPECT_FRAMES</code>, 2026-12-03 전 5장)이면 검사 1건 → <code>product_end</code>. 8장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 8장 뒤에도 같은 면이면 새 검사(같은 면 16장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
   <tr><td>판정</td><td>8장 중 결함(NG·REVIEW) 프레임이 <strong>2장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>, 2026-12-03 전 5장 중 1장)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임). <code>defect_seqs</code> = 결함 프레임 seq 전부(seq 순, 2026-12-03) — 폰이 불합격 사진을 전부 보인다</td></tr>
   <tr><td>저장</td><td>제품 프레임 <strong>전부</strong> 사진(JPEG 90) · 결함 프레임은 연결마다 1초에 1장 오버레이(<code>result_id</code>) · 연결마다 설정값·통계(<code>sessions.config</code>·<code>stats</code>)</td></tr>
@@ -305,7 +305,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 
 <h4>HMD 알림음 (2026-12-03 · 12-04 검사 중 "삐빅")</h4>
 <p>520에는 진동이 없어(진동은 폰만) 큼지막한 일만 소리로 알린다. 다른 알림끼리 헷갈리지 않게 <strong>5가지뿐</strong>이고, 뜻이 같은 상황은 같은 소리 — 자세한 내용은 화면으로 구별한다.
-소리는 520 기본 소리에서 골라 HMD 앱 <code>res/raw</code>에 넣었고, 경보 볼륨(<code>USAGE_ALARM</code>)으로 낸다(앱이 볼륨 키를 HMD 버튼으로 쓰므로).</p>
+소리는 520 기본 소리에서 골라 HMD 앱 <code>res/raw</code>에 넣었고, 경보 볼륨(<code>USAGE_ALARM</code>)으로 낸다. <strong>HMD 버튼 2개(볼륨 키)로 경보 볼륨을 한 칸씩 올리고 내린다</strong>(2026-12-14, 어느 화면에서나) — 볼륨 막대를 띄우고 "삐빅"으로 바뀐 크기를 들려준다. 안드로이드는 경보 볼륨을 무음까지 내리지 않는다. HMD 전체 경보 볼륨이라 다른 알람 소리도 같이 바뀐다.</p>
 <table class="col-table">
   <tr><th style="width:18%">소리</th><th style="width:20%">파일</th><th>나는 때</th></tr>
   <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code></td><td><code>RESULT</code> FAIL마다(연속이면 겹칠 수 있다)</td></tr>
@@ -387,7 +387,7 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <li class="done">단위(JVM, 2026-11-06): 모바일 52건 · HMD 17건</li>
   <li class="done">서버(작성 환경): 제품 단위·피드백 API 42건 + 게이트웨이 종단(2026-11-06), 면 5장 · <code>sessions.config</code>·<code>stats</code>(실제 PostgreSQL 16, 2026-11-09)</li>
   <li class="done">개발 서버 배포 · 앱 연결 로그로 처리 속도·도착 속도·<code>product_end</code>·면 기록 확인 (2026-11-09)</li>
-  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.3) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
+  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.4) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
 </ul>
 
 <div class="warn-box"><strong>주의:</strong> 판정 모델은 가모델이다(결함 위치·종류가 자주 틀림). 지금 목표는 <strong>연동과 시나리오 흐름 확인</strong>이다.

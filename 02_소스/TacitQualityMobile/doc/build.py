@@ -44,6 +44,7 @@ SECTIONS = [
     ("review-1208", "검토 반영 — 안내 쪽지 최신 1개 · 단조 시계", "s-confirmed"),
     ("screens-1208", "앱 버전 표시 · 이력 날짜·시각 조회 · ID 복사 · 영상 메뉴 검사 전 항목", "s-confirmed"),
     ("stats-1208", "통계 탭 · 이력 면 · 결함 종류 조건", "s-confirmed"),
+    ("volume-1214", "HMD 버튼 = 알림음 볼륨", "s-dev"),
 ]
 
 BASE_DIR  = os.path.dirname(os.path.abspath(__file__))
