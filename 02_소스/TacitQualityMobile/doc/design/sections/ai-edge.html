@@ -21,6 +21,7 @@
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
   <tr><th style="width:18%">단계</th><th>규칙</th></tr>
+  <tr><td>검수장면 판정 (LD, 2026-12-14)</td><td>프레임마다 먼저 LD(분류). 검수장면 확률이 0.5 이상(<code>detect.LD_CONF</code>)이면 PD로. 아니면 PD·QI를 돌리지 않고 <code>searching</code>(<code>not_inspect_scene</code>) — 진행 중이던 면 검사는 제품 없음과 같이 끊긴다. 화면 가운데 정사각형만 본다(Ultralytics 분류 전처리)</td></tr>
   <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.4 초과 — <code>detect.PD_CONF</code>, 2026-12-14 전 0.3, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
   <tr><td>불량 탐지 (QI)</td><td>같은 프레임 <strong>전체</strong>를 640 타일(간격 512)로 덮어 추론 → 결함 상자의 중심이 PD 상자 안인 것만 남긴다(배경 오탐 제거)</td></tr>
   <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.4(<code>detect.QI_CONF</code>, 2026-12-14 전 0.3, 2026-12-03 전 0.25) → T×1.1(0.44) 초과 NG, T×0.9(0.36) 미만 OK, 사이는 REVIEW(애매)</td></tr>
@@ -114,7 +115,7 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <tr><td>모바일 hmd/</td><td><code>ShowWire</code>(SHOW · PING · HINT · LIVE · RESULT · ACK) · <code>HmdHello</code> · <code>HmdProtocol</code>(쪽지 규격 번호) · <code>GattBleLink</code>(BLE · HELLO) · <code>HmdRenderer</code>(순번 · ACK) · <code>HudMirror</code>(M-07 따라 그리기 — HMD <code>Screens</code>·<code>LiveHold</code>와 같은 규칙)</td></tr>
   <tr><td>모바일 화면</td><td><code>M01ShiftPrep</code> · <code>M07LiveView</code> · <code>M05InspectionHistory</code> · <code>ProductViews</code> · <code>DefectViewer</code> · <code>M06AdminDashboard</code> · <code>CommLogView</code></td></tr>
   <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 직전 결과 칸 · 큰 글자) · <code>hud/MarkerView</code> · <code>hud/SoundCues</code>(알림음 — 언제 어떤 소리) · <code>hud/AlertSounds</code>(재생 · <code>res/raw</code>) · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
-  <tr><td>서버</td><td><code>api/stream.py</code>(프레임 판정 · 면 검사) · <code>api/detect.py</code>(PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/ws_stats.py</code>(연결 통계) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
+  <tr><td>서버</td><td><code>api/stream.py</code>(프레임 판정 · 면 검사) · <code>api/detect.py</code>(LD · PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/ws_stats.py</code>(연결 통계) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
 </table>
 
 <h4>시험</h4>
@@ -126,4 +127,4 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
 </ul>
 
 <div class="warn-box"><strong>주의:</strong> 판정 모델은 가모델이다(결함 위치·종류가 자주 틀림). 지금 목표는 <strong>연동과 시나리오 흐름 확인</strong>이다.
-PD·QI 임곗값은 서버가 정한다 — 앱은 서버 판정을 그대로 쓰고, 바꾸려면 서버 관리자에게 요청한다.</div>
+LD·PD·QI 임곗값은 서버가 정한다 — 앱은 서버 판정을 그대로 쓰고, 바꾸려면 서버 관리자에게 요청한다.</div>

@@ -6,7 +6,7 @@
 import pytest
 
 import stream
-from stream import DEFECT_MIN_FRAMES, INSPECT_FRAMES, Inspections, face_of
+from stream import DEFECT_MIN_FRAMES, INSPECT_FRAMES, Inspections, Searching, face_of
 
 N = INSPECT_FRAMES
 WALL = "2026-11-23T10:00:00.000+09:00"
@@ -203,3 +203,14 @@ def test_defect_seqs_empty_when_clean():
     for _ in range(N):
         f.face("상면")
     assert f.done[0]["defect_seqs"] == []
+
+
+def test_searching_sent_only_when_reason_changes():
+    """searching은 (state, reason)이 바뀔 때만. 기타장면(not_inspect_scene)과 제품 없음(no_product)은 서로 다른 reason"""
+    s = Searching()
+    assert s.not_inspected("not_inspect_scene") == [{"state": "searching", "reason": "not_inspect_scene"}]
+    assert s.not_inspected("not_inspect_scene") == []
+    assert s.not_inspected("no_product") == [{"state": "searching", "reason": "no_product"}]
+    assert s.not_inspected("no_product") == []
+    s.inspected()
+    assert s.not_inspected("no_product") == [{"state": "searching", "reason": "no_product"}], "inspect 뒤에는 다시 보낸다"

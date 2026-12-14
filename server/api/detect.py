@@ -1,8 +1,9 @@
-"""PD(제품 탐지) → QI(불량 탐지) 모델 래퍼. api.py가 쓴다.
+"""LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지) 모델 래퍼. api.py가 쓴다.
 
     read_image(data)                         프레임 바이트 -> BGR 배열 (Ultralytics가 numpy 입력을 BGR로 받는다)
     read_frame(data)                         /ws 프레임 (게이트웨이의 I420 원본 또는 이미지 파일) -> (BGR, rx_at, 이미지 파일 여부)
     encode_jpeg(image, quality)              BGR -> JPEG 바이트 (제품 프레임 사진)
+    scene_prob(ld, image)                    LD가 본 검수장면 확률. LD_CONF 이상이면 그 프레임을 PD로 넘긴다 (api.process_frame)
     find_products(pd, image)                 PD 상자 목록. 하나라도 있으면(클래스 무관) 그 프레임을 QI로 넘긴다 (api.process_frame)
     inspect(qi, image, conf)                 QI 결함 목록. 프레임을 640 타일로 덮어 추론 -> 프레임 좌표 -> 클래스별 NMS
     filter_in_products(detections, products) 상자 중심이 어느 제품 상자 안에 있는 결함만 남긴다 (stream.judge)
@@ -20,10 +21,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 MODEL_DIR = Path("models")  # 호스트 폴더를 읽기 전용으로 붙인다 (docker run -v $PWD/models:/app/models:ro)
+LD_MODEL = MODEL_DIR / "yolo_labelling_decision_model_20261210140747.pt"
 PD_MODEL = MODEL_DIR / "yolo_product_detection_model_20261110100300.pt"
 QI_MODEL = MODEL_DIR / "yolo_quality_inspection_model_20261117172542.pt"
 
 DEVICE = 0  # 컨테이너에 보이는 첫 GPU (docker run --gpus). GPU가 없으면 api.py 기동 시 예열에서 멈춘다 — CPU로 조용히 돌지 않게
+# LD(분류 모델, 2026-12-14 추가). Ultralytics 분류 전처리(Resize → CenterCrop)라 16:9 프레임은 가운데 정사각형만 본다
+# — 학습 검증 점수도 같은 전처리로 잰 값이다. 기타장면 프레임은 PD·QI를 돌리지 않는다 (searching not_inspect_scene).
+LD_IMGSZ = 224  # LD 학습 imgsz
+LD_CLASS = "0_검수장면"  # 검수장면 클래스 이름 (LD 모델의 names)
+LD_CONF = 0.5  # p(검수장면)이 이 값 이상이면 검수장면. 클래스가 2개라 0.5는 top1과 같다 — 놓침·오탐을 보고 조정한다
 PD_IMGSZ = 640  # PD 학습 imgsz — 프레임 전체를 줄여서 본다
 PD_CONF = 0.4  # PD 상자로 인정하는 신뢰도 (2026-12-03 0.25(Ultralytics predict 기본값) → 0.3, 2026-12-14 → 0.4)
 # QI 결함 판정 기준 (임시, 가모델). 프레임 점수 = 그 프레임 결함의 최대 conf, 결함이 없으면 0.
@@ -74,6 +81,13 @@ def encode_jpeg(image: np.ndarray, quality: int) -> bytes:
     if not ok:
         raise OSError("JPEG 인코딩 실패")
     return buffer.tobytes()
+
+
+def scene_prob(model, image: np.ndarray) -> float:
+    """LD가 본 검수장면(LD_CLASS) 확률. 모델에 LD_CLASS가 없으면 KeyError (api.py 예열에서 기동이 멈춘다)."""
+    index = {name: i for i, name in model.names.items()}[LD_CLASS]
+    result = model.predict(image, imgsz=LD_IMGSZ, device=DEVICE, verbose=False)[0]
+    return float(result.probs.data[index])
 
 
 def find_products(model, image: np.ndarray) -> list[dict]:

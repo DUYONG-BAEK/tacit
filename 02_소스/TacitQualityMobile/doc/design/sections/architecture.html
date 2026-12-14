@@ -20,7 +20,7 @@
       ▼  │  WebRTC 영상  폰 → 서버 (사내 Wi-Fi, POST /offer: station_id · feedback_mode)
 [AI 서버 · gpudev]
   a4-gateway :8080  WebRTC 수신 · 중계 · HTTP 프록시 (분석 안 함)
-      └─ 원본 I420 (+ rx_at) → a4-api :8000 /ws   PD → QI → 프레임 판정 → 면 검사 · 판정 (GPU)
+      └─ 원본 I420 (+ rx_at) → a4-api :8000 /ws   LD → PD → QI → 프레임 판정 → 면 검사 · 판정 (GPU)
                                 └─ a4-db (PostgreSQL 17) · product_frames/ 사진 · results/ 오버레이 · logs/
 </pre>
 
@@ -50,7 +50,7 @@
   <tr><td><code>ui/screen/*</code></td><td>M-01 검사 · M-07 영상 · M-05 이력 · M-08 통계 · M-06 관리 · 통신 로그 (M-02~M-04는 예시)</td></tr>
   <tr><td><code>core/StateMachine</code></td><td>상태 기계(교대·장애 띠·HMD 화면 지시·건수). 폰 기록(Room 기록·전송 큐)은 2026-12-04 삭제 — 기록과 이력은 서버</td></tr>
   <tr><td rowspan="3">AI 서버</td><td><code>a4-gateway</code> (<code>server/gateway</code>)</td><td>WebRTC 수신·중계·HTTP 프록시. 분석하지 않는다. <code>--network host</code> :8080</td></tr>
-  <tr><td><code>a4-api</code> (<code>server/api</code>)</td><td>PD·QI 추론(GPU 1장), 프레임·제품 판정(<code>stream.py</code>), 사진·DB 기록, 조회 API. :8000</td></tr>
+  <tr><td><code>a4-api</code> (<code>server/api</code>)</td><td>LD·PD·QI 추론(GPU 1장), 프레임·제품 판정(<code>stream.py</code>), 사진·DB 기록, 조회 API. :8000</td></tr>
   <tr><td><code>a4-db</code></td><td>PostgreSQL 17 — 세션(설정값·통계) · 제품 · 프레임 · 결함 프레임 · 피드백 기록</td></tr>
 </table>
 
