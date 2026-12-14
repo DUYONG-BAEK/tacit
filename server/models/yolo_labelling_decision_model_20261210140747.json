@@ -1,0 +1,61 @@
+{
+ "trainedAt": "2026-12-10 13:32:26",
+ "datasetSeafilePath": "/학습용데이터/20261210/20261210 140747 LabellingDecision YOLO.zip",
+ "fromScratch": true,
+ "baseModelSeafilePath": null,
+ "score": {
+  "confusion": [
+   [
+    307,
+    15
+   ],
+   [
+    26,
+    243
+   ]
+  ],
+  "balancedAccuracy": 0.9284,
+  "valImages": 591,
+  "missRate": 0.0466,
+  "falseAlarmRate": 0.0967,
+  "top1": 0.9306,
+  "epochsRun": 30
+ },
+ "trainedWhere": "PC",
+ "epochs": 30,
+ "imageSize": 224,
+ "batch": 32,
+ "seed": 0,
+ "deterministic": true,
+ "baseModel": "yolo26n-cls.pt",
+ "classNames": [
+  "0_검수장면",
+  "1_기타장면"
+ ],
+ "ultralytics": "8.4.117",
+ "recordedBy": "upload-ld-cpu01.sh",
+ "recordedAt": "2026-12-10 14:08:28",
+ "split": {
+  "how": "원본영상 261개 단위(md5 % 10 < 2 → val)",
+  "train": {
+   "0_검수장면": 1332,
+   "1_기타장면": 1287
+  },
+  "val": {
+   "0_검수장면": 322,
+   "1_기타장면": 269
+  },
+  "trainVideos": 215,
+  "valVideos": 46
+ },
+ "dataset": {
+  "countImages": 3210,
+  "perClass": {
+   "0_검수장면": 1654,
+   "1_기타장면": 1556
+  },
+  "train": 2619,
+  "val": 591,
+  "sourceVideos": 261
+ }
+}
