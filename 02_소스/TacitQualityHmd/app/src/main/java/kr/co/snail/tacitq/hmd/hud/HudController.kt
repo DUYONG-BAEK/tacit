@@ -102,10 +102,12 @@ class HudController(
         if (screenSeq == seq && current?.screen != "H-09") render(lastAim ?: Screens.idle())
     }
 
-    /** HMD 버튼 — 판정 화면(합격·불합격)이면 ttl 을 기다리지 않고 바로 조준 화면(카메라)으로 */
-    fun toCamera() {
-        val s = current?.screen ?: return
-        if (s == "H-02" || s == "H-03") render(lastAim ?: Screens.idle())
+    /** HMD 버튼 — 판정 화면(합격·불합격)이면 ttl 을 기다리지 않고 바로 조준 화면(카메라)으로. 넘어갔으면 true */
+    fun toCamera(): Boolean {
+        val s = current?.screen ?: return false
+        if (s != "H-02" && s != "H-03") return false
+        render(lastAim ?: Screens.idle())
+        return true
     }
 
     /** 진행 안내 — 조준 화면이면 바로 바꿔 그리고, 판정 화면이면 기억해 두었다가 돌아올 때 쓴다 */

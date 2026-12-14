@@ -168,14 +168,19 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * HMD 버튼 2개(볼륨 업·다운 신호로 들어옴, 실장비 2026-10-18 확인) — 판정 화면에서 누르면 바로 카메라로.
-     * 이 앱이 앞에 있을 때는 볼륨을 바꾸지 않는다(다른 앱에선 원래대로).
+     * 그 밖의 화면에서는 알림음(경보) 볼륨을 한 칸 올리고 내린다(다른 앱에선 원래대로).
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
         if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                Log.i(TAG, "버튼 ${android.view.KeyEvent.keyCodeToString(code)} → 카메라로")
-                hud.toCamera()
+                val key = android.view.KeyEvent.keyCodeToString(code)
+                if (hud.toCamera()) {
+                    Log.i(TAG, "버튼 $key → 카메라로")
+                } else {
+                    Log.i(TAG, "버튼 $key → 알림음 볼륨")
+                    sounds.adjustVolume(code == android.view.KeyEvent.KEYCODE_VOLUME_UP)
+                }
             }
             return true
         }

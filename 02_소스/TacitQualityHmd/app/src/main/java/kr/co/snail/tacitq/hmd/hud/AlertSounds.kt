@@ -2,6 +2,7 @@ package kr.co.snail.tacitq.hmd.hud
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import kr.co.snail.tacitq.hmd.R
 
@@ -14,9 +15,10 @@ import kr.co.snail.tacitq.hmd.R
  * ([InspectBeep]) — 바코드 스캐너처럼 "삐빅 삐빅 띵 삐빅 삐빅 부저". 불합격 부저(1.1초)는 불합격마다 울린다 — 연속 불합격이면 앞 부저와 겹칠 수 있다.
  * 동시에 3개까지(부저 둘 + 삐빅).
  *
- * 경보 용도(USAGE_ALARM)로 낸다 — HMD 버튼(볼륨 키)은 이 앱이 가로채므로 앱 안에서 미디어 볼륨을 바꿀 수 없다(폰 진동도 경보 용도).
+ * 경보 용도(USAGE_ALARM)로 낸다(폰 진동도 경보 용도). 볼륨은 HMD 버튼(볼륨 키)으로 경보 볼륨을 바꾼다 — [adjustVolume].
  */
 class AlertSounds(context: Context) {
+    private val audio = context.getSystemService(AudioManager::class.java)
     private val pool = SoundPool.Builder()
         .setMaxStreams(3)
         .setAudioAttributes(
@@ -37,6 +39,19 @@ class AlertSounds(context: Context) {
 
     fun play(cue: Cue) {
         ids[cue]?.let { pool.play(it, 1f, 1f, 1, 0, 1f) }
+    }
+
+    /**
+     * 경보 볼륨 한 칸 올리기·내리기(HMD 전체 경보 볼륨 — 이 소리들이 이 볼륨으로 난다). 볼륨 막대를 띄우고 "삐빅"으로 바뀐 크기를 들려준다.
+     * 안드로이드는 경보 볼륨을 0(무음)까지 내리지 않는다 — 알림음이 아예 꺼지지는 않는다.
+     */
+    fun adjustVolume(up: Boolean) {
+        audio.adjustStreamVolume(
+            AudioManager.STREAM_ALARM,
+            if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            AudioManager.FLAG_SHOW_UI,
+        )
+        play(Cue.INSPECT)
     }
 
     fun release() = pool.release()

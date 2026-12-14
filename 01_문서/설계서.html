@@ -305,7 +305,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 
 <h4>HMD 알림음 (2026-12-03 · 12-04 검사 중 "삐빅")</h4>
 <p>520에는 진동이 없어(진동은 폰만) 큼지막한 일만 소리로 알린다. 다른 알림끼리 헷갈리지 않게 <strong>5가지뿐</strong>이고, 뜻이 같은 상황은 같은 소리 — 자세한 내용은 화면으로 구별한다.
-소리는 520 기본 소리에서 골라 HMD 앱 <code>res/raw</code>에 넣었고, 경보 볼륨(<code>USAGE_ALARM</code>)으로 낸다(앱이 볼륨 키를 HMD 버튼으로 쓰므로).</p>
+소리는 520 기본 소리에서 골라 HMD 앱 <code>res/raw</code>에 넣었고, 경보 볼륨(<code>USAGE_ALARM</code>)으로 낸다. HMD 버튼(볼륨 키)은 판정 화면에서는 카메라로 넘기고, 그 밖의 화면에서는 경보 볼륨을 한 칸씩 올리고 내린다.</p>
 <table class="col-table">
   <tr><th style="width:18%">소리</th><th style="width:20%">파일</th><th>나는 때</th></tr>
   <tr><td>불합격 — 부저</td><td><code>Alarm_Buzzer</code></td><td><code>RESULT</code> FAIL마다(연속이면 겹칠 수 있다)</td></tr>
