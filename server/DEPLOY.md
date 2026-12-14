@@ -149,8 +149,8 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 | 파일 | 이름 | 값 | 뜻 |
 |---|---|---|---|
-| `api/detect.py` | `QI_CONF` | 0.3 (2026-12-03, 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.3 → NG > 0.33, REVIEW 0.27~0.33, 하한 0.27) |
-| | `PD_CONF` | 0.3 (2026-12-03, 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
+| `api/detect.py` | `QI_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.4 → NG > 0.44, REVIEW 0.36~0.44, 하한 0.36). 확실한 것만 NG로 — 실측 후 다시 정한다 |
+| | `PD_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격 (학습 격자) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
@@ -645,7 +645,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -918,7 +918,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         pd_classes 3개, qi_classes 18개, pd_conf 0.3, qi_conf 0.3) 다음 db_ready
+#         pd_classes 3개, qi_classes 18개, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 echo; echo '══ ⑥ 스테이션 등록'
