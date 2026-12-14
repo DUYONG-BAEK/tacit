@@ -1,7 +1,8 @@
 """프레임 단위 판정 — 한 프레임의 inspect 메시지를 만들고, searching을 보낼지 정한다 (api.py /ws).
 
-    프레임마다 api.process_frame()(디코딩 → PD → 제품이 있으면 QI) 다음:
-        제품 없음  Searching.no_product() — searching은 (state, reason)이 바뀔 때만 보낸다
+    프레임마다 api.process_frame()(디코딩 → LD → 검수장면이면 PD → 제품이 있으면 QI) 다음:
+        기타장면   Searching.not_inspected("not_inspect_scene") — 면 검사는 제품 없음과 같이 끊긴다 (2026-12-14)
+        제품 없음  Searching.not_inspected("no_product") — searching은 (state, reason)이 바뀔 때만 보낸다
         제품 있음  judge() → inspect 메시지, Searching.inspected()
 
 판정 (threshold = detect.QI_CONF):
@@ -16,7 +17,7 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다.
     시작    면이 잡힌 프레임에서, 진행 중인 검사가 없으면 그 면의 검사를 시작한다
     완료    같은 면이 연속 INSPECT_FRAMES장 → 판정하고 product_end(end_reason "done")를 보낸다.
             그 뒤에도 같은 면이 계속 들어오면 새 검사를 시작한다 (같은 면을 10장 보면 검사 2건)
-    미완료  INSPECT_FRAMES장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이 오면 처음 상태로.
+    미완료  INSPECT_FRAMES장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임(기타장면 포함)이 오면 처음 상태로.
             끊긴 검사는 end_reason "incomplete"(연결 종료면 "disconnect")로 기록만 하고 앱에는 보내지 않는다
     판정    결함 프레임(NG·REVIEW)이 DEFECT_MIN_FRAMES장 이상이면 FAIL — 그중 NG가 있으면 ai_decision NG, 없으면 REVIEW.
             아니면 PASS(ai_decision OK). defect_label은 점수가 가장 높은 결함 프레임의 것
@@ -58,15 +59,16 @@ class Searching:
     def __init__(self) -> None:
         self.last: tuple[str, str | None] = ("searching", None)
 
-    def no_product(self) -> list[dict]:
-        """제품이 안 보인 프레임. 바뀌었으면 보낼 메시지 하나, 아니면 빈 목록."""
-        if self.last == ("searching", "no_product"):
+    def not_inspected(self, reason: str) -> list[dict]:
+        """검사하지 않은 프레임. reason: no_product(제품이 안 보임) · not_inspect_scene(LD가 기타장면으로 봄).
+        바뀌었으면 보낼 메시지 하나, 아니면 빈 목록."""
+        if self.last == ("searching", reason):
             return []
-        self.last = ("searching", "no_product")
-        return [{"state": "searching", "reason": "no_product"}]
+        self.last = ("searching", reason)
+        return [{"state": "searching", "reason": reason}]
 
     def inspected(self) -> None:
-        """inspect를 보냈다 — 다음 no_product에서 searching을 다시 보낸다."""
+        """inspect를 보냈다 — 다음 not_inspected에서 searching을 다시 보낸다."""
         self.last = ("inspect", None)
 
 

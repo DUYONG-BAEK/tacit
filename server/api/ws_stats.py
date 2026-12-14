@@ -7,10 +7,11 @@
     bytes         받은 바이트 — 직접 연결은 JPEG, 게이트웨이는 I420 원본 크기다
     gap_max_ms    프레임 도착 간격의 최대값 — 네트워크가 막히면 커진다 (TCP라 손실 대신 멈칫으로 나타난다)
     broken        깨진 프레임(이미지 아님·잘림·해상도 초과) — ws_close에는 옛 이름 skipped_frames로도 남긴다
-    processed     처리한 프레임 (디코딩 → PD → 제품이 있으면 QI)
+    processed     처리한 프레임 (디코딩 → LD → 검수장면이면 PD → 제품이 있으면 QI)
+    not_scene     LD가 기타장면으로 봐 PD·QI를 돌리지 않은 프레임 (2026-12-14)
     lagged        처리가 밀려 건너뛴 프레임 = frames − processed − broken (5초 증가분은 처리 중인 장 때문에 ±1)
     product_frames 제품이 보인 프레임 (inspect를 보낸 프레임), decisions: 그중 판정별 개수
-    ms_avg        decode·pd는 processed로, qi는 product_frames로 나눈 평균
+    ms_avg        decode·ld는 processed로, pd는 processed − not_scene(PD를 돌린 수)으로, qi는 product_frames로 나눈 평균
     rx_to_send_ms 프레임을 받은 때부터 그 프레임의 메시지를 앱(또는 게이트웨이)에 보낸 때까지 (서버 안 지연)
     sent          보낸 메시지 수 (searching·inspect·product_end), send_failed: 보내기 실패
 
@@ -23,8 +24,8 @@ STATES = ("searching", "inspect", "product_end")
 
 
 def _zero() -> dict:
-    return {"frames": 0, "bytes": 0, "gap_max_ms": 0, "broken": 0, "processed": 0, "product_frames": 0,
-            "decisions": dict.fromkeys(DECISIONS, 0), "ms": {"decode": 0, "pd": 0, "qi": 0},
+    return {"frames": 0, "bytes": 0, "gap_max_ms": 0, "broken": 0, "processed": 0, "not_scene": 0, "product_frames": 0,
+            "decisions": dict.fromkeys(DECISIONS, 0), "ms": {"decode": 0, "ld": 0, "pd": 0, "qi": 0},
             "rx_to_send": {"sum": 0, "max": 0, "n": 0}, "sent": dict.fromkeys(STATES, 0), "send_failed": 0}
 
 
@@ -51,9 +52,11 @@ class WsStats:
             c["broken"] += 1
 
     def on_processed(self, timing: dict) -> None:
-        """timing: api.process_frame의 ms {"decode", "pd"[, "qi"]}"""
+        """timing: api.process_frame의 ms {"decode", "ld"[, "pd"[, "qi"]]}. "pd"가 없으면 LD가 기타장면으로 본 프레임"""
         for c in self._both():
             c["processed"] += 1
+            if "pd" not in timing:
+                c["not_scene"] += 1
             for key, value in timing.items():
                 c["ms"][key] += value
 
@@ -89,7 +92,8 @@ class WsStats:
         이름과 뜻은 그대로 둔다 (DEPLOY.md 확인 SQL이 쓴다)."""
         t = self.total
         s = _summary(t, None)
-        return {"processed": t["processed"], "skipped_frames": t["broken"], "product_frames": t["product_frames"],
+        return {"processed": t["processed"], "not_scene": t["not_scene"], "skipped_frames": t["broken"],
+                "product_frames": t["product_frames"],
                 "defect_frames": t["product_frames"] - t["decisions"].get("OK", 0), "ms_avg": s["ms_avg"],
                 "bytes": t["bytes"], "gap_max_ms": t["gap_max_ms"], "decisions": dict(t["decisions"]),
                 "rx_to_send_ms": s["rx_to_send_ms"], "sent": dict(t["sent"]), "send_failed": t["send_failed"]}
@@ -106,9 +110,10 @@ def _summary(c: dict, seconds: float | None) -> dict:
     r = c["rx_to_send"]
     return out | {
         "gap_max_ms": c["gap_max_ms"], "broken": c["broken"], "processed": c["processed"],
-        "lagged": max(c["frames"] - c["processed"] - c["broken"], 0), "product_frames": c["product_frames"],
-        "decisions": dict(c["decisions"]),
-        "ms_avg": {"decode": _avg(c["ms"]["decode"], c["processed"]), "pd": _avg(c["ms"]["pd"], c["processed"]),
+        "lagged": max(c["frames"] - c["processed"] - c["broken"], 0), "not_scene": c["not_scene"],
+        "product_frames": c["product_frames"], "decisions": dict(c["decisions"]),
+        "ms_avg": {"decode": _avg(c["ms"]["decode"], c["processed"]), "ld": _avg(c["ms"]["ld"], c["processed"]),
+                   "pd": _avg(c["ms"]["pd"], c["processed"] - c["not_scene"]),
                    "qi": _avg(c["ms"]["qi"], c["product_frames"])},
         "rx_to_send_ms": {"avg": _avg(r["sum"], r["n"]), "max": r["max"] if r["n"] else None},
         "sent": dict(c["sent"]), "send_failed": c["send_failed"],

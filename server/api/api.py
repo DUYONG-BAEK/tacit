@@ -1,4 +1,4 @@
-"""불량 판정 API — PD(제품 탐지)가 제품을 찾은 프레임마다 QI(불량 탐지)로 판정한다.
+"""불량 판정 API — LD(검수장면 판정)가 검수장면으로 보고 PD(제품 탐지)가 제품을 찾은 프레임마다 QI(불량 탐지)로 판정한다.
 
 실행: uvicorn api:app --host 0.0.0.0 --port 8000
 문서: http://localhost:8000/docs
@@ -11,12 +11,14 @@ POST /predict (multipart, field "file") -> 사진 한 장 확인·테스트용 (
       "overlay_jpg": base64 JPEG (결함 상자를 그린 사진)
     }
 좌표는 사진 픽셀 좌표(EXIF 회전 반영)다.
-이미지를 읽지 못하면(형식 오류·잘린 파일·해상도 초과) 400, PD가 제품을 찾지 못하면 422.
+이미지를 읽지 못하면(형식 오류·잘린 파일·해상도 초과) 400, LD가 기타장면으로 보면 422 "검수 장면이 아닙니다.",
+PD가 제품을 찾지 못하면 422 "제품을 찾지 못했습니다.".
 
-WebSocket /ws — 앱이 프레임(JPEG 등 이미지 바이너리)을 계속 보내면, 가장 최근 프레임 하나씩 PD → (제품이 있으면) QI로
-판정해 바로 보낸다 (A4_WEBRTC_API.md §3). 서버 -> 앱은 JSON:
+WebSocket /ws — 앱이 프레임(JPEG 등 이미지 바이너리)을 계속 보내면, 가장 최근 프레임 하나씩 LD → (검수장면이면) PD →
+(제품이 있으면) QI로 판정해 바로 보낸다 (A4_WEBRTC_API.md §3). 서버 -> 앱은 JSON:
     {"state": "searching"}                          연결 직후 한 번 (게이트웨이가 연결 확인으로 쓴다)
     {"state": "searching", "reason": "no_product"}  제품이 안 보임. (state, reason)이 바뀔 때만
+    {"state": "searching", "reason": "not_inspect_scene"}  LD가 기타장면으로 봄 (2026-12-14). 면 검사는 제품 없음과 같이 끊긴다
     {"state": "inspect", "seq", "frame_size", "decision", "defect_label", "score", "threshold",
      "products", "detections", "result_id", "overlay_url"}   제품이 보인 프레임마다
     inspect에는 product_id(면 검사 ID), face(검사 중인 면), count(그 검사의 몇 번째 장), rx_at도 붙는다
@@ -83,13 +85,15 @@ from stream import FEEDBACK_MODES, REVIEW_MARGIN, Inspections, Searching, initia
 
 # Ultralytics는 기본값으로 사용 통계(추론 포함)를 외부로 보낸다 — 판정 서버에서는 끈다 (DEPLOY.md §7).
 settings.update({"sync": False})
+ld_model = YOLO(str(detect.LD_MODEL))
 pd_model = YOLO(str(detect.PD_MODEL))
 qi_model = YOLO(str(detect.QI_MODEL))
 # QI 추론 하한. 이보다 낮은 결함은 점수를 QI_CONF × (1 - REVIEW_MARGIN) 아래로 두어 OK 판정을 바꾸지
 # 않으므로 받지 않는다 — 기준값은 detect.QI_CONF 하나다.
 QI_MIN_CONF = detect.QI_CONF * (1 - REVIEW_MARGIN)
 # Ultralytics 모델은 스레드 안전하지 않다 — 모델마다 한 번에 한 호출만. 락을 모델별로 둬서
-# 한 연결의 QI가 도는 동안 다른 연결·/predict의 PD는 돌 수 있다.
+# 한 연결의 QI가 도는 동안 다른 연결·/predict의 LD·PD는 돌 수 있다.
+ld_lock = threading.Lock()
 pd_lock = threading.Lock()
 qi_lock = threading.Lock()
 
@@ -111,12 +115,13 @@ def model_id(path: Path) -> str:
 
 
 # 결과마다 남겨, 모델이 바뀌어도 어느 모델의 판정인지 구분한다 (DB results.checkpoint).
-MODEL_ID = f"{model_id(detect.PD_MODEL)}|{model_id(detect.QI_MODEL)}"
+MODEL_ID = f"{model_id(detect.LD_MODEL)}|{model_id(detect.PD_MODEL)}|{model_id(detect.QI_MODEL)}"  # 2026-12-14 전은 PD|QI
 
 # 판정 설정값 — 연결마다 DB sessions.config에 남긴다 (2026-11-09). 값을 바꾼 뒤에도(예: 면 기준 3 → 5장)
 # 옛 제품·프레임 기록이 어느 값으로 계산됐는지 DB만으로 안다. 값이 바뀌면 이미지를 다시 빌드하므로 기동 때 한 번 만든다.
 CONFIG = {
     "checkpoint": MODEL_ID,
+    "ld_conf": detect.LD_CONF, "ld_imgsz": detect.LD_IMGSZ,
     "pd_conf": detect.PD_CONF, "pd_imgsz": detect.PD_IMGSZ,
     "qi_conf": detect.QI_CONF, "qi_min_conf": round(QI_MIN_CONF, 6), "review_margin": REVIEW_MARGIN,
     "tile": detect.TILE, "step": detect.STEP, "nms_iou": detect.NMS_IOU,
@@ -142,11 +147,13 @@ def log_event(event: str, **fields) -> None:
 # 예열: 기동 시 한 번씩 돌려 GPU로 올리고 CUDA를 초기화한다. 첫 프레임이 몇 초 늦어지지 않게 하고,
 # GPU가 없으면(--gpus 누락) 요청을 받기 전에 여기서 멈추게 한다 (detect.DEVICE).
 _blank = np.zeros((detect.TILE, detect.TILE, 3), np.uint8)
+detect.scene_prob(ld_model, _blank)  # LD 모델에 detect.LD_CLASS가 없으면 여기서 KeyError로 멈춘다
 detect.find_products(pd_model, _blank)
 detect.inspect(qi_model, _blank, detect.QI_CONF)
 
-log_event("startup", checkpoint=MODEL_ID, pd_classes=list(pd_model.names.values()),
-          qi_classes=list(qi_model.names.values()), pd_conf=detect.PD_CONF, qi_conf=detect.QI_CONF)
+log_event("startup", checkpoint=MODEL_ID, ld_classes=list(ld_model.names.values()),
+          pd_classes=list(pd_model.names.values()), qi_classes=list(qi_model.names.values()),
+          ld_conf=detect.LD_CONF, pd_conf=detect.PD_CONF, qi_conf=detect.QI_CONF)
 
 
 @asynccontextmanager
@@ -194,11 +201,18 @@ def predict_endpoint(request: Request, file: UploadFile = File(...)) -> dict:
     req["image_size"] = [image.shape[1], image.shape[0]]
 
     t1 = time.monotonic()
+    with ld_lock:
+        scene = detect.scene_prob(ld_model, image) >= detect.LD_CONF
+    tl = time.monotonic()
+    if not scene:
+        log_event("predict", **req, status=422, error="not_inspect_scene", ms={"decode": ms(t0, t1), "ld": ms(t1, tl)})
+        raise HTTPException(status_code=422, detail="검수 장면이 아닙니다.")
     with pd_lock:
         products = detect.find_products(pd_model, image)
     t2 = time.monotonic()
     if not products:
-        log_event("predict", **req, status=422, error="product_not_found", ms={"decode": ms(t0, t1), "pd": ms(t1, t2)})
+        log_event("predict", **req, status=422, error="product_not_found",
+                  ms={"decode": ms(t0, t1), "ld": ms(t1, tl), "pd": ms(tl, t2)})
         raise HTTPException(status_code=422, detail="제품을 찾지 못했습니다.")
     with qi_lock:
         detections = detect.inspect(qi_model, image, QI_MIN_CONF)
@@ -215,28 +229,35 @@ def predict_endpoint(request: Request, file: UploadFile = File(...)) -> dict:
     }
     log_event("predict", **req, status=200, products=len(products), defects=len(verdict["detections"]),
               score=response["score"], decision=response["decision"], threshold=detect.QI_CONF, checkpoint=MODEL_ID,
-              ms={"decode": ms(t0, t1), "pd": ms(t1, t2), "qi": ms(t2, t3), "encode": ms(t3, time.monotonic())})
+              ms={"decode": ms(t0, t1), "ld": ms(t1, tl), "pd": ms(tl, t2), "qi": ms(t2, t3),
+                  "encode": ms(t3, time.monotonic())})
     return response
 
 
-def process_frame(data: bytes) -> tuple[np.ndarray, int | None, bool, list[dict], list[dict], dict]:
-    """/ws 프레임 하나: 디코딩 → PD → (제품이 있으면) QI. 스레드에서 돈다.
-    반환: (BGR 프레임, rx_at, 이미지 파일 여부, PD 상자, QI 결함(제품 상자 필터 전), ms {"decode", "pd"[, "qi"]}).
+def process_frame(data: bytes) -> tuple[np.ndarray, int | None, bool, bool, list[dict], list[dict], dict]:
+    """/ws 프레임 하나: 디코딩 → LD → (검수장면이면) PD → (제품이 있으면) QI. 스레드에서 돈다.
+    반환: (BGR 프레임, rx_at, 이미지 파일 여부, 검수장면 여부, PD 상자, QI 결함(제품 상자 필터 전),
+    ms {"decode", "ld"[, "pd"[, "qi"]]}). 기타장면이면 PD 상자·QI 결함은 빈 목록이고 "pd"가 없다.
     "qi"는 QI를 돌렸을 때만 있다. 읽을 수 없는 프레임은 read_frame의 예외가 그대로 간다.
     """
     t0 = time.monotonic()
     image, rx_at, is_file = detect.read_frame(data)
     t1 = time.monotonic()
-    with pd_lock:
-        products = detect.find_products(pd_model, image)
+    with ld_lock:
+        scene = detect.scene_prob(ld_model, image) >= detect.LD_CONF
     t2 = time.monotonic()
-    timing = {"decode": ms(t0, t1), "pd": ms(t1, t2)}
-    detections = []
-    if products:
-        with qi_lock:
-            detections = detect.inspect(qi_model, image, QI_MIN_CONF)
-        timing["qi"] = ms(t2, time.monotonic())
-    return image, rx_at, is_file, products, detections, timing
+    timing = {"decode": ms(t0, t1), "ld": ms(t1, t2)}
+    products, detections = [], []
+    if scene:
+        with pd_lock:
+            products = detect.find_products(pd_model, image)
+        t3 = time.monotonic()
+        timing["pd"] = ms(t2, t3)
+        if products:
+            with qi_lock:
+                detections = detect.inspect(qi_model, image, QI_MIN_CONF)
+            timing["qi"] = ms(t3, time.monotonic())
+    return image, rx_at, is_file, scene, products, detections, timing
 
 
 def now_iso() -> str:
@@ -614,9 +635,9 @@ async def stream_endpoint(ws: WebSocket) -> None:
                 data, latest = latest, None
                 seq = latest_seq
                 rx_mono, rx_wall = latest_rx
-                # 디코딩·PD·QI는 스레드에서 — 이벤트 루프(수신)를 막지 않는다
+                # 디코딩·LD·PD·QI는 스레드에서 — 이벤트 루프(수신)를 막지 않는다
                 try:
-                    image, rx_at, is_file, found, detections, timing = await asyncio.to_thread(process_frame, data)
+                    image, rx_at, is_file, scene, found, detections, timing = await asyncio.to_thread(process_frame, data)
                 except (OSError, Image.DecompressionBombError):  # 이미지가 아니거나 잘렸거나 너무 큰 프레임 — 이 프레임만 건너뛴다
                     stats.on_broken()
                     found = None
@@ -625,10 +646,11 @@ async def stream_endpoint(ws: WebSocket) -> None:
                     if rx_at is None:  # 직접 연결(JPEG) — 판정 서버가 받은 시각. 게이트웨이 경로와 같은 뜻(서버가 프레임을 받은 시각)
                         rx_at = rx_wall
                     if not found:
-                        end = inspections.no_product(now_iso())  # 면이 없는 프레임 — 진행 중이던 검사는 미완료
+                        # 면이 없는 프레임(기타장면 포함) — 진행 중이던 검사는 미완료
+                        end = inspections.no_product(now_iso())
                         if end:
                             finish(end)
-                        messages += searching.no_product()
+                        messages += searching.not_inspected("no_product" if scene else "not_inspect_scene")
                     else:
                         searching.inspected()
                         h, w = image.shape[:2]
