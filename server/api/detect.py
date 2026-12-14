@@ -25,7 +25,7 @@ QI_MODEL = MODEL_DIR / "yolo_quality_inspection_model_20261117172542.pt"
 
 DEVICE = 0  # 컨테이너에 보이는 첫 GPU (docker run --gpus). GPU가 없으면 api.py 기동 시 예열에서 멈춘다 — CPU로 조용히 돌지 않게
 PD_IMGSZ = 640  # PD 학습 imgsz — 프레임 전체를 줄여서 본다
-PD_CONF = 0.3  # PD 상자로 인정하는 신뢰도 (2026-12-03 0.25(Ultralytics predict 기본값) → 0.3)
+PD_CONF = 0.4  # PD 상자로 인정하는 신뢰도 (2026-12-03 0.25(Ultralytics predict 기본값) → 0.3, 2026-12-14 → 0.4)
 # QI 결함 판정 기준 (임시, 가모델). 프레임 점수 = 그 프레임 결함의 최대 conf, 결함이 없으면 0.
 # 판정은 stream.py: 점수 > QI_CONF × 1.1이면 NG, < QI_CONF × 0.9이면 OK, 그 사이는 REVIEW.
 QI_CONF = 0.4  # 2026-12-14 0.3 → 0.4 (NG > 0.44, REVIEW 0.36~0.44, 하한 0.36). 확실한 것만 NG — 실측 후 다시 정한다
