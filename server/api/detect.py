@@ -1,6 +1,6 @@
 """PD(제품 탐지) → QI(불량 탐지) 모델 래퍼. api.py가 쓴다.
 
-    read_image(data)                         프레임 바이트 -> BGR 배열 (qi_test.py의 cv2.imread와 같은 채널 순서)
+    read_image(data)                         프레임 바이트 -> BGR 배열 (Ultralytics가 numpy 입력을 BGR로 받는다)
     read_frame(data)                         /ws 프레임 (게이트웨이의 I420 원본 또는 이미지 파일) -> (BGR, rx_at, 이미지 파일 여부)
     encode_jpeg(image, quality)              BGR -> JPEG 바이트 (제품 프레임 사진)
     find_products(pd, image)                 PD 상자 목록. 하나라도 있으면(클래스 무관) 그 프레임을 QI로 넘긴다 (api.process_frame)
@@ -30,8 +30,10 @@ PD_CONF = 0.4  # PD 상자로 인정하는 신뢰도 (2026-12-03 0.25(Ultralytic
 # 판정은 stream.py: 점수 > QI_CONF × 1.1이면 NG, < QI_CONF × 0.9이면 OK, 그 사이는 REVIEW.
 QI_CONF = 0.4  # 2026-12-14 0.3 → 0.4 (NG > 0.44, REVIEW 0.36~0.44, 하한 0.36). 확실한 것만 NG — 실측 후 다시 정한다
 # (2026-12-03 0.25 → 0.3)
-TILE, STEP = 640, 512  # QI 학습 격자 (qi_test.py와 같음, 겹침 128px)
-NMS_IOU = 0.5  # 겹친 타일에서 같은 자리가 두 번 잡힌 것 정리 (qi_test.py와 같은 클래스별 NMS)
+# QI 타일 크기·간격 (겹침 128px). TILE 640은 QI 학습 기록(imgsz 640, 데이터 tile640)으로 확인했다.
+# STEP·NMS_IOU는 AI팀 qi_test.py를 따랐다고 적혀 있었으나, 원본이 저장소에 없어 학습 때와 같은지 미확인 (2026-12-14)
+TILE, STEP = 640, 512
+NMS_IOU = 0.5  # 겹친 타일에서 같은 자리가 두 번 잡힌 것 정리 (클래스별 NMS)
 
 FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"  # 한글 클래스 이름용 (Dockerfile의 fonts-nanum)
 
