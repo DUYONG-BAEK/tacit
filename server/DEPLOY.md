@@ -43,8 +43,8 @@ a4-api: 프레임마다 LD ─(검수장면)─▶ PD ─(제품 있음)─▶ Q
 | 모델 | 파일 | 클래스 | 입력 |
 |---|---|---|---|
 | LD | `yolo_labelling_decision_model_20261210140747.pt` | 2: 0_검수장면, 1_기타장면 (분류) | 짧은 변을 224로 줄이고 가운데 224×224만 (16:9면 폭의 56%) |
-| PD | `yolo_product_detection_model_20261110100300.pt` | 3: 엣지, 상면, 하면비닐 | 프레임 전체를 640으로 줄여서 |
-| QI | `yolo_quality_inspection_model_20261117172542.pt` | 18: 칩찍힘 … 크랙 | 프레임을 640 타일로 잘라서 |
+| PD | `yolo_product_detection_model_20261210185259.pt` | 3: 엣지, 상면, 하면비닐 | 프레임 전체를 640으로 줄여서 |
+| QI | `yolo_quality_inspection_model_20261204190027.pt` | 18: 칩찍힘 … 크랙 | 프레임을 640 타일로 잘라서 |
 
 - PD·QI는 YOLO11n(약 2.6M 파라미터), LD는 YOLO26n-cls(분류, 2026-12-14 추가)다. 모두 Ultralytics 8.4.117로 학습했다. 서버도 같은 버전을 쓴다 (`api/requirements.txt`).
 - LD의 입력(가운데 정사각형만)은 Ultralytics 분류 모델의 고정 전처리다 (Resize → CenterCrop, 모델 파일에 함께 저장됨). 학습 검증 점수(top1 0.93)도 같은 전처리로 잰 값이다.
