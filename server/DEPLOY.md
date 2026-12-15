@@ -84,7 +84,8 @@ $PWD/
 │   ├── requirements.txt
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
 ├── tools/                   운영 도구 (이미지에 안 들어감)
-│   └── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
+│   ├── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
+│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직)
 ├── models/                  ← 사람이 둔다. LD·PD·QI .pt 세 개 (a4-api에 읽기 전용으로 붙인다)
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 몇 장 (.jpg)
 └── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
