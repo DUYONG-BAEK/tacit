@@ -85,7 +85,8 @@ $PWD/
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
 ├── tools/                   운영 도구 (이미지에 안 들어감)
 │   ├── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
-│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직)
+│   ├── qi_val.py            QI val을 서버 코드로 재기 (train_val_split.md §3). a4-api 이미지 안에서 돌린다
+│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직, QI 검증함)
 ├── models/                  ← 사람이 둔다. LD·PD·QI .pt 세 개 (a4-api에 읽기 전용으로 붙인다)
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 몇 장 (.jpg)
 └── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
@@ -122,14 +123,14 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 - 프레임 전체를 640×640 타일(간격 512, 겹침 128)로 덮어 추론한다. 마지막 타일은 프레임 끝에 맞춘다. 1920×1080이면 4×2 = 8타일, 3840×2160이면 32타일. 640보다 짧은 변은 타일 하나로 덮는다.
 - 타일의 상자를 프레임 좌표로 옮기고 **클래스별 NMS(IoU 0.5)** 로 겹친 타일의 중복을 정리한다. 간격 512·IoU 0.5는 AI팀 `qi_test.py`를 따랐다고 적혀 있었으나, 원본이 저장소에 없어 학습 때와 같은지 미확인이다 (2026-12-14).
 - 결함이 타일 경계에 걸치면 잘린 조각끼리 IoU가 낮아 상자가 2~4개 남을 수 있다. 판정(최대 conf)에는 영향이 없다.
-- QI는 640 타일로 학습했다 (학습 기록 imgsz 640, 데이터 `tile640`으로 확인). 타일을 자른 원본이 4K라는 것은 미확인이다 — 모델 기록에 원본 해상도가 없고, 근거였던 `qi_test.py`가 저장소에 없다 (2026-12-14). 4K가 맞다면 1080p 프레임에서는 결함이 학습 때의 절반 크기로 보인다 — 가모델 단계에서는 그대로 두고, 운영 프레임으로 재학습할 때 맞춘다.
+- QI는 640 타일로 학습했다 (학습 기록 imgsz 640, 데이터 `tile640`으로 확인). 원본은 4K다 — 학습 데이터셋의 val이 4K이고, 이 val을 서버의 타일 추론으로 재면 AI팀 성적과 같게 나온다 (그림 통째로는 거의 못 찾는다, 2026-12-15 `tools/train_val_split.md` §3). 1080p 프레임에서는 결함이 학습 때의 절반 크기로 보인다 — 가모델 단계에서는 그대로 두고, 운영 프레임으로 재학습할 때 맞춘다.
 
 ### 3.3 판정 — 프레임 한 장 (`stream.judge`)
 
 - **제품 상자 안의 결함만** 남긴다: 결함 상자의 **중심**이 어느 PD 상자 안(경계 포함)에 있으면 남기고, 아니면(배경) 버린다 (`detect.filter_in_products`).
 - **score** = 남은 결함의 최대 conf. 결함이 없으면 0.
-- **decision**: 기준값 `T = detect.QI_CONF`(임시 0.25)에 대해 `score > T × 1.1` → `NG`, `score < T × 0.9` → `OK`, 그 사이 → `REVIEW`.
-- QI 추론 하한은 `T × 0.9`로 자동 계산한다. 그보다 낮은 결함은 판정을 OK에서 바꾸지 못하므로 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG·REVIEW면 `detections`가 1개 이상이다.
+- **decision**: 기준값 `T = detect.QI_CONF`(§3.5)에 대해 `score > T × (1 + REVIEW_MARGIN)` → `NG`, `score < T × (1 - REVIEW_MARGIN)` → `OK`, 그 사이 → `REVIEW`. **2026-12-15부터 `REVIEW_MARGIN`이 0**이라 결함이 남으면 `NG`, 없으면 `OK`다 — `REVIEW`는 나오지 않는다 (전에는 ×0.9~×1.1, 근거가 없어 없앴다).
+- QI 추론 하한은 `T × (1 - REVIEW_MARGIN)`(지금 `T` 그대로)로 자동 계산한다. 그보다 낮은 결함은 판정을 OK에서 바꾸지 못하므로 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG(·REVIEW)면 `detections`가 1개 이상이다.
 - `defect_label` = 가장 확실한 결함 이름(`detections[0].label`), OK면 `null`.
 - 프레임 사이에서 상자를 합치지 않는다. 깜빡임(결함이 잡혔다 안 잡혔다)은 앱이 표시를 약 0.5초 유지해 처리한다 (`A4_WEBRTC_API.md` §3.4). 프레임을 모아 한 건으로 판정하는 것은 아래 §3.4의 면 검사가 한다.
 
@@ -157,13 +158,13 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 |---|---|---|---|
 | `api/detect.py` | `LD_CONF` | 0.5 (2026-12-14) | 검수장면 확률이 이 값 이상이면 PD로 넘긴다. 클래스가 2개라 0.5는 top1과 같다. 내리면 놓침(검수장면을 기타로 봄)이 줄고 오탐이 는다 |
 | | `LD_CLASS`, `LD_IMGSZ` | `0_검수장면`, 224 | LD 모델의 검수장면 클래스 이름, 학습 imgsz |
-| | `QI_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.4 → NG > 0.44, REVIEW 0.36~0.44, 하한 0.36). 확실한 것만 NG로 — 실측 후 다시 정한다 |
-| | `PD_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
+| | `QI_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T = QI 추론 하한 (`REVIEW_MARGIN` 0). 모델 파일에 conf가 없다. 0.25 초과 결함이 제품 안에 있으면 NG. val로는 하한 0.18~0.36 사이의 차이가 작아 기준을 세우기 어려워 기본값을 쓴다 (`tools/train_val_split.md` §3) |
+| | `PD_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | PD 상자로 인정하는 conf. 모델 파일에 conf가 없고 검증한 값이 없어 기본값을 쓴다. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격. 640은 학습 타일 크기(확인), 512가 학습 격자와 같은지는 미확인 (§3.2) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `LD_MODEL`, `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
 | | `DEVICE` | 0 | 컨테이너에 보이는 첫 GPU |
-| `api/stream.py` | `REVIEW_MARGIN` | 0.1 | REVIEW 폭 (T 대비) |
+| `api/stream.py` | `REVIEW_MARGIN` | 0 (2026-12-15, 전 0.1) | REVIEW 폭 (T 대비). 0.1의 근거가 없어 없앴다 — REVIEW는 나오지 않는다. 결함 프레임(NG·REVIEW) 수로 FAIL을 정하므로 면 검사 판정은 바뀌지 않는다 (`tools/train_val_split.md` §3) |
 | | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
 | | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
 | `api/api.py` | `SAVE_INTERVAL_S` | 1.0 | 결함 프레임(오버레이·`results`) 저장 간격 (연결마다) |
@@ -654,7 +655,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -928,7 +929,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.25, qi_conf 0.25) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 echo; echo '══ ⑥ 스테이션 등록'
@@ -973,7 +974,7 @@ REDEPLOY
 
 ### 6.2 기준값 바꾸기
 
-`api/detect.py`의 `QI_CONF`를 고치고 §5.1. REVIEW 구간(×0.9~×1.1)과 QI 추론 하한이 함께 움직인다. 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
+`api/detect.py`의 `QI_CONF`를 고치고 §5.1. QI 추론 하한이 함께 움직인다 (`T × (1 - REVIEW_MARGIN)`, 지금 `T` 그대로). 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
 
 ### 6.3 GPU 여러 장
 
@@ -1089,7 +1090,7 @@ docker run --rm --gpus '"device=0"' \
 - `--ld`·`--pd`·`--qi`는 바꿀 종류만 준다(모두 생략 가능 — 지금 모델만 확인·비교). 각각 **한 번만** 쓰고 파일을 이어 적는다 — 두 번 쓰면 마지막 것만 남는다. 줄 끝 `\` 뒤에 공백이 있으면 명령이 거기서 끊긴다.
 - 샘플은 사진은 그대로, 동영상은 초당 `--video-fps`(기본 2)장을 JPEG(quality 95, 게이트웨이와 같음)로 넣는다. 폴더는 하위 폴더까지 읽는다.
 - **"일치"는 기준과 같은 판정의 비율이지 정답률이 아니다.** `samples/`에 정답(라벨)이 없다. 어느 쪽이 맞는지는 비교 이미지를 사람이 본다.
-- 출력의 `OK 0.00`은 제품 상자 안에 하한(`QI_CONF × 0.9`) 이상의 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
+- 출력의 `OK 0.00`은 제품 상자 안에 하한(`QI_CONF × (1 - REVIEW_MARGIN)`, 지금 `QI_CONF` 그대로) 이상의 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
 - 임곗값이 여러 개면 가장 낮은 값으로 한 번 추론하고 높은 값은 결과를 걸러 얻는다 (NMS가 점수 순이라 값마다 따로 추론한 것과 같다). 값 개수가 늘어도 시간은 거의 같다.
 - 비교 이미지: 왼쪽 기준, 오른쪽 조합. 빨강 = 판정에 든 결함(결과 오버레이와 같은 그리기), 파랑 = PD 제품 상자. 파일은 `model_diff/<조합>/<프레임>_<기준 판정>_to_<조합 판정>.jpg`. 폴더 이름에 한글·괄호가 있어 경로는 따옴표로 감싼다.
 - 운영 `a4-api`와 같은 GPU를 잠깐 함께 쓴다 (모델이 작다).

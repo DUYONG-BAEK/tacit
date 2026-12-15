@@ -236,8 +236,8 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | `complete` | bool | 모든 면을 봤는지. 제품을 끝내지는 않는다 |
 | `rx_at` | int | 서버가 이 프레임을 받은 시각 (epoch ms) — WebRTC는 게이트웨이, WebSocket은 판정 서버가 받은 시각. 지연 측정용 (2026-12-02 전에는 WebSocket이면 `null`) |
 
-- `decision`은 서버가 `score`와 `threshold`로 정한다: `score > threshold × 1.1` → NG, `score < threshold × 0.9` → OK, 그 사이 → REVIEW. 앱은 `decision`만 본다.
-- 서버는 `threshold × 0.9` 미만의 결함은 받지 않는다. 그래서 결함이 하나라도 있으면 REVIEW 또는 NG이고, 없으면 OK다.
+- `decision`은 서버가 `score`와 `threshold`로 정한다: `score > threshold × (1 + m)` → NG, `score < threshold × (1 - m)` → OK, 그 사이 → REVIEW (`m` = `REVIEW_MARGIN`). 앱은 `decision`만 본다.
+- 2026-12-15부터 `m` = 0 (전에는 0.1): 서버는 `threshold`(0.25) 이하의 결함은 받지 않고, 결함이 하나라도 있으면 NG, 없으면 OK다. REVIEW는 값으로 남아 있지만 나오지 않는다.
 - 메시지에 이미지는 들어 있지 않다 (두 전송 모두).
 - 결함이 타일(640px) 경계에 걸치면 같은 결함에 상자가 겹쳐 두세 개 올 수 있다.
 
