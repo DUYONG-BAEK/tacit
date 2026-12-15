@@ -1,0 +1,43 @@
+{
+ "trainedAt": "2026-12-04 18:41:32",
+ "datasetSeafilePath": "/학습용데이터/20261204/20261204_r83 QI QualityInspection YOLO.zip",
+ "fromScratch": true,
+ "baseModelSeafilePath": null,
+ "score": {
+  "mAP50": 0.968,
+  "mAP50-95": 0.715,
+  "precision": 0.9441,
+  "recall": 0.9318,
+  "epochsRun": 80
+ },
+ "trainedWhere": "GPU01",
+ "epochs": 80,
+ "imageSize": 640,
+ "batch": 16,
+ "seed": 2,
+ "deterministic": true,
+ "baseModel": "yolo11n.pt",
+ "classNames": [
+  "칩찍힘",
+  "라벨불량",
+  "조립불량",
+  "떡짐",
+  "컬링불량",
+  "PET터짐",
+  "LG리턴",
+  "치수불량",
+  "PET밀림",
+  "비닐찍힘",
+  "스크래치",
+  "취급불량",
+  "이물찍힘",
+  "굴곡",
+  "홀누락",
+  "소재불량",
+  "미성형",
+  "크랙"
+ ],
+ "ultralytics": "8.4.117",
+ "recordedBy": "upload-qi-cpu01.sh",
+ "recordedAt": "2026-12-04 19:26:40"
+}
