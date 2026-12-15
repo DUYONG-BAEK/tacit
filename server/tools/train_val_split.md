@@ -1,0 +1,105 @@
+# 학습 데이터셋의 train · val 찾기
+
+모델을 같은 기준으로 재려면 그 모델이 학습에 쓰지 **않은** 사진(val)이 필요하다. AI팀이 주는 데이터셋 zip에는 train/val 폴더가 따로 없어서, 학습 기록으로 val을 다시 찾는다. 찾은 val은 `check_models.py`(DEPLOY.md §6.5)의 `--samples`로 넣는다.
+
+- 데이터셋은 Seafile `/학습용데이터/<날짜>/…YOLO.zip`이다 (모델 옆 `.json`의 `datasetSeafilePath`).
+- 서버의 `datasets/` 아래에 풀어 둔다. 사람이 두는 폴더이고 git에는 올리지 않는다.
+- **찾은 목록이 맞는지는 학습 기록의 숫자와 같게 나오는지로 확인한다.** AI팀의 split 스크립트를 직접 본 것은 아니다.
+
+```bash
+# Windows PC → 서버 (<서버IP>는 서버 주소)
+ssh root@<서버IP> "mkdir -p /home/ohsung/odServer/datasets"
+scp "20261210 140747 LabellingDecision YOLO.zip" root@<서버IP>:/home/ohsung/odServer/datasets/ld.zip
+scp "20261210 185259 ProductDetection YOLO.zip" root@<서버IP>:/home/ohsung/odServer/datasets/pd.zip
+
+# 서버 (프로젝트 폴더에서)
+cd datasets && unzip -q ld.zip -d ld && unzip -q pd.zip -d pd; cd ..
+```
+
+---
+
+## 1. LD (`yolo_labelling_decision_model_20261210140747`) — 찾음
+
+**데이터셋** `datasets/ld/`: `0_검수장면/`(1654장), `1_기타장면/`(1556장), `manifest.tsv`, `notes.json`
+
+`manifest.tsv` 열: `file`(예: `0_검수장면/00000_20260826 103204-Scene-002-01.jpg`), `classIndex`, `video`(원본 영상, 예: `20260826 103204`), `kind`, `how`, `path`
+
+**규칙** — 모델 옆 `.json`의 `split`:
+
+```
+"how": "원본영상 261개 단위(md5 % 10 < 2 → val)"
+val: 0_검수장면 322, 1_기타장면 269, valVideos 46
+```
+
+기록에 없는 부분(md5를 무엇으로 계산했는지와 그 값을 숫자로 바꾸는 방법)은 아래처럼 정했다.
+
+- md5 입력: `manifest.tsv`의 `video` 값 (UTF-8)
+- 숫자: md5 16진수 결과를 정수로 바꾼 값, `% 10 < 2`이면 val
+
+**확인 (2026-12-15, ohsungsa)** — 후보 두 가지를 계산해 기록과 비교했다.
+
+| md5 입력 | 영상 | val 영상 | val 0_검수장면 | val 1_기타장면 |
+|---|---|---|---|---|
+| 기록 (`.json`) | 261 | 46 | 322 | 269 |
+| `video` | 261 | **46** | **322** | **269** |
+| `video` + `kind` | 261 | 45 | 213 | 411 |
+
+`video`로 계산한 쪽이 세 숫자 모두 같다. 이 규칙을 쓴다.
+
+```bash
+# 1) 규칙 확인 — 기대: video: val 영상 46, 0_검수장면 322, 1_기타장면 269
+python3 - <<'EOF'
+import csv, hashlib, collections
+rows = list(csv.DictReader(open('datasets/ld/manifest.tsv', encoding='utf-8-sig'), delimiter='\t'))
+print('행', len(rows), '영상', len({r['video'] for r in rows}))
+for name, key in {'video': lambda r: r['video'], 'video+kind': lambda r: r['video'] + r['kind']}.items():
+    val = [r for r in rows if int(hashlib.md5(key(r).encode()).hexdigest(), 16) % 10 < 2]
+    c = collections.Counter(r['classIndex'] for r in val)
+    print(f"{name}: val 영상 {len({r['video'] for r in val})}, 0_검수장면 {c['0']}, 1_기타장면 {c['1']}")
+EOF
+
+# 2) val 사진만 datasets/ld_val/<클래스>/ 로 모은다 (하드링크 — 디스크를 더 쓰지 않는다. 다시 실행해도 된다)
+python3 - <<'EOF'
+import csv, hashlib, os
+rows = csv.DictReader(open('datasets/ld/manifest.tsv', encoding='utf-8-sig'), delimiter='\t')
+for r in rows:
+    if int(hashlib.md5(r['video'].encode()).hexdigest(), 16) % 10 < 2:
+        dst = 'datasets/ld_val/' + r['file']
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if not os.path.exists(dst):
+            os.link('datasets/ld/' + r['file'], dst)
+EOF
+ls datasets/ld_val/0_검수장면 | wc -l; ls datasets/ld_val/1_기타장면 | wc -l
+#   기대: 322, 269
+```
+
+**쓸 때 주의**
+
+- 이 val로 지금 LD를 재면, 학습 기록의 confusion `[[307, 15], [26, 243]]`(기준 0.5에서 놓침 15장, 오탐 26장)과 거의 같게 나와야 한다. 같으면 서버의 LD가 학습 때와 같게 동작한다는 확인도 된다.
+- `0_검수장면` 사진은 PD 학습 데이터에서 가져왔다 (`path`가 `PD34ds:PD-재학습-20261202-34판-상면엣지/ds/train/images/…`). 그래서 **PD 비교에는 쓰지 않는다.** 그 사진으로 학습한 PD가 유리하게 나온다.
+- `notes.json`의 `testVideosNotRemoved`: 시험용 영상(`MOV20261124_095631`, `_091735`)은 데이터셋에서 빼지 않았다. 이 두 영상으로 LD를 시험하면 그 영상이 train에 들어 있을 수 있다.
+
+---
+
+## 2. PD (`yolo_product_detection_model_20261210185259`) — 아직 못 찾음
+
+**데이터셋** `datasets/pd/`: `images/`(2662장, 한 폴더), `labels/`(2662개, YOLO 형식), `classes.txt`, `notes.json`, `sources.json`
+
+- 클래스 순서는 `엣지, 상면, 하면비닐`로 모델과 같다 (`classes.txt`, `notes.json`). 라벨 번호를 그대로 쓸 수 있다. 옛 데이터셋(`20260901 092234 …`)은 순서가 반대(`하면비닐, 상면, 엣지`)였다.
+
+**지금까지 아는 것**
+
+- `notes.json`: `train 2,610 · val 52`. AI팀 비교표의 "HMD val52"가 이 val이다 (37판 → 38판 0.882 → 0.907). 장수만 있고, 어느 사진인지는 없다.
+- 모델 옆 `.json`(`score`: mAP50 0.9155, mAP50-95 0.7514, precision 0.9062, recall 0.7852)에는 LD와 달리 `split`이 없다.
+- `stats.json`(zip 옆): `"images": []`, `"sourceVideos": null`. 목록이 없다.
+- `sources.json`: `version`, `sourceVideo`(사진 이름 → 원본 영상 경로, 2404개)뿐이다. split이 없다.
+- val 52장은 전체의 2%다. LD 규칙(`md5 % 10 < 2`, 약 20%)과는 다르다.
+
+**찾는 방법 (계획)**
+
+1. 단서를 모은다: 체크포인트의 `train_args`(학습에 쓴 data 경로 등), 사진 이름의 모양별 장수, 원본 영상 폴더(거치형 / HMD)별 장수, `sourceVideo`에 없는 사진.
+2. 단서로 val 52장 후보를 정한다.
+3. **후보가 맞는지는 학습 기록의 점수를 다시 재서 확인한다.** 새 PD로 후보 52장을 `val`(imgsz 640)하면 기록과 같은 값(mAP50 0.9155, recall 0.7852, precision 0.9062)이 나와야 한다. LD에서 세 숫자를 맞춘 것과 같은 방식이다.
+4. 찾지 못하면 AI팀에 12-10 PD 학습(#1932)의 val 52장 목록을 받는다.
+
+또 하나 확인할 것: `notes.json` 끝에 "등록 판, pin 은 #223 그대로"라고 적혀 있다. 이 38판을 현장에 넣어도 되는지 AI팀에 묻는다.
