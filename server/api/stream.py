@@ -10,7 +10,8 @@
     score      = 남은 결함의 최대 conf, 없으면 0
     decision   = score > threshold × (1 + REVIEW_MARGIN) → NG, < threshold × (1 - REVIEW_MARGIN) → OK, 그 사이 → REVIEW
 QI 하한이 threshold × (1 - REVIEW_MARGIN)(api.QI_MIN_CONF)이므로 결함이 하나라도 남으면 REVIEW 이상이다 —
-OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다.
+OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARGIN이 0이면 REVIEW 없이 NG·OK뿐이다
+(Ultralytics·NMS 모두 conf가 하한을 넘는 결함만 남기므로 score == threshold는 나오지 않는다).
 
 면 검사 (Inspections, 2026-11-23 — 제품 하나를 끝까지 본다는 가정을 버리고 면 단위로 검사한다):
     면      한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨 (엣지·상면·하면비닐)
@@ -30,7 +31,9 @@ GPU·I/O 없는 순수 로직이다. 한 연결의 메서드는 모두 그 연�
 
 from detect import filter_in_products
 
-REVIEW_MARGIN = 0.1  # 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다
+# 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다. 2026-12-15 0.1 → 0: 0.1의 근거가 없어 REVIEW 구간을 없앴다
+# (tools/train_val_split.md §3). 0이면 하한 = threshold이고, 남은 결함은 모두 threshold 초과라 NG다 — REVIEW는 나오지 않는다
+REVIEW_MARGIN = 0.0
 
 # 면 검사 (현장 시험으로 조정 — 숫자만 바꾸면 된다)
 INSPECT_FRAMES = 8  # 면 검사 1건 = 같은 면 연속 이 장수 (2026-12-03 5 → 8)
