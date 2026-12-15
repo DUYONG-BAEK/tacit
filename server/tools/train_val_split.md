@@ -81,7 +81,7 @@ ls datasets/ld_val/0_검수장면 | wc -l; ls datasets/ld_val/1_기타장면 | w
 
 ---
 
-## 2. PD (`yolo_product_detection_model_20261210185259`) — 아직 못 찾음
+## 2. PD (`yolo_product_detection_model_20261210185259`) — 아직 못 찾음 (후보 1개 아님으로 확인)
 
 **데이터셋** `datasets/pd/`: `images/`(2662장, 한 폴더), `labels/`(2662개, YOLO 형식), `classes.txt`, `notes.json`, `sources.json`
 
@@ -94,12 +94,56 @@ ls datasets/ld_val/0_검수장면 | wc -l; ls datasets/ld_val/1_기타장면 | w
 - `stats.json`(zip 옆): `"images": []`, `"sourceVideos": null`. 목록이 없다.
 - `sources.json`: `version`, `sourceVideo`(사진 이름 → 원본 영상 경로, 2404개)뿐이다. split이 없다.
 - val 52장은 전체의 2%다. LD 규칙(`md5 % 10 < 2`, 약 20%)과는 다르다.
+- 체크포인트의 `train_args`: `data = C:\Users\jimi0\Desktop\학습데이터셋, AI 모델\PD-재학습-20261210-38판-새영상확신부족\ds\data.yaml`, `split = val`, `name = r38_s0`. **AI팀 PC의 `ds/`에는 train·val이 나뉘어 있었고, zip으로 받을 때 한 폴더로 합쳐져 구분이 없어졌다.**
+- 체크포인트의 `train_metrics`(precision 0.90619, recall 0.78516, mAP50 0.91555, mAP50-95 0.75144)가 `.json`의 `score`와 같다. 이 값이 val 52장으로 잰 값이다.
 
-**찾는 방법 (계획)**
+**찾는 방법**
 
-1. 단서를 모은다: 체크포인트의 `train_args`(학습에 쓴 data 경로 등), 사진 이름의 모양별 장수, 원본 영상 폴더(거치형 / HMD)별 장수, `sourceVideo`에 없는 사진.
+1. 단서를 모은다: 체크포인트의 `train_args`·`train_metrics`, 사진 이름의 모양별 장수, 원본 영상 폴더(거치형 / HMD)별 장수, `sourceVideo`에 없는 사진.
 2. 단서로 val 52장 후보를 정한다.
-3. **후보가 맞는지는 학습 기록의 점수를 다시 재서 확인한다.** 새 PD로 후보 52장을 `val`(imgsz 640)하면 기록과 같은 값(mAP50 0.9155, recall 0.7852, precision 0.9062)이 나와야 한다. LD에서 세 숫자를 맞춘 것과 같은 방식이다.
-4. 찾지 못하면 AI팀에 12-10 PD 학습(#1932)의 val 52장 목록을 받는다.
+3. **후보가 맞는지는 학습 기록의 점수를 다시 재서 확인한다.** 새 PD로 후보 52장을 `val`(imgsz 640)하면 `train_metrics`와 같은 값이 나와야 한다. LD에서 세 숫자를 맞춘 것과 같은 방식이다. train 사진이 섞이면 모델이 이미 본 사진이라 점수가 기록보다 **높게** 나온다.
+4. 찾지 못하면 AI팀에 `ds/val/images`의 파일 목록을 받는다 (가장 확실하다).
+
+```bash
+# 단서 모으기 (GPU 필요 없음)
+docker run --rm -i -v $PWD/models:/app/models:ro -v $PWD/datasets/pd:/data/pd:ro a4-api python - <<'EOF'
+import json, re, os, collections, torch
+ck = torch.load('/app/models/yolo_product_detection_model_20261210185259.pt', map_location='cpu', weights_only=False)
+ta = ck.get('train_args') or {}
+for k in ('data', 'split', 'fraction', 'imgsz', 'seed', 'project', 'name'):
+    print(' ', k, ta.get(k))
+print('train_metrics', ck.get('train_metrics'))
+imgs = sorted(os.listdir('/data/pd/images'))
+src = json.load(open('/data/pd/sources.json', encoding='utf-8'))['sourceVideo']
+print('사진', len(imgs), 'sourceVideo', len(src), '겹침', len(set(imgs) & set(src)))
+for p, c in collections.Counter(re.sub(r'\d', '9', os.path.splitext(n)[0]) for n in imgs).most_common(15):
+    print(f'  {c:5d} {p}')
+for d, c in collections.Counter(os.path.dirname(v) for v in src.values()).most_common(20):
+    print(f'  {c:5d} {d}')
+EOF
+
+# 후보 확인 — datasets/pd_val/{images,labels}/ 에 후보를 하드링크로 두고 data.yaml 을 만든 뒤:
+#   data.yaml: path: /data/pd_val / train: images / val: images / names: {0: 엣지, 1: 상면, 2: 하면비닐}
+#   workers=0: 컨테이너의 공유 메모리(기본 64MB)가 모자라 데이터 로더 작업자가 "unable to allocate shared memory" 로 실패한다
+docker run --rm -i --gpus '"device=0"' \
+  -v $PWD/models:/app/models:ro \
+  -v $PWD/datasets/pd_val:/data/pd_val \
+  a4-api python - <<'EOF'
+from ultralytics import YOLO
+m = YOLO('/app/models/yolo_product_detection_model_20261210185259.pt')
+r = m.val(data='/data/pd_val/data.yaml', imgsz=640, batch=16, device=0, workers=0, plots=False, project='/tmp/val', verbose=False)
+print('결과', {k: round(v, 5) for k, v in r.results_dict.items()})
+print('기록', {'precision': 0.90619, 'recall': 0.78516, 'mAP50': 0.91555, 'mAP50-95': 0.75144})
+EOF
+```
+
+**시도한 후보**
+
+| 후보 | 장수 | precision | recall | mAP50 | mAP50-95 | 판단 |
+|---|---|---|---|---|---|---|
+| 기록 (`train_metrics`) | 52 | 0.90619 | 0.78516 | 0.91555 | 0.75144 | |
+| 이름이 `YYYYMMDD HHMMSS-t<7자리>-NNN` (2026-12-15) | 52 | 0.94447 | 0.84311 | 0.95134 | 0.87134 | **아님** — 네 값 모두 기록보다 높다 (train 사진으로 보인다). 원본 영상에 거치형도 섞여 있어 "HMD val52"와도 맞지 않는다 |
+
+첫 시도는 `workers=0` 없이 돌려 공유 메모리 오류가 함께 났다. 값이 기록과 크게 달라 판단은 바뀌지 않을 것으로 보지만, 다시 잴 때는 `workers=0`을 쓴다.
 
 또 하나 확인할 것: `notes.json` 끝에 "등록 판, pin 은 #223 그대로"라고 적혀 있다. 이 38판을 현장에 넣어도 되는지 AI팀에 묻는다.
