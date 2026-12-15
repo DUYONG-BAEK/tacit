@@ -18,7 +18,7 @@ cd datasets && unzip -q ld.zip -d ld && unzip -q pd.zip -d pd; cd ..
 
 ---
 
-## 1. LD (`yolo_labelling_decision_model_20261210140747`) — 찾음
+## 1. LD (`yolo_labelling_decision_model_20261210140747`) — 찾음 · 검증함
 
 **데이터셋** `datasets/ld/`: `0_검수장면/`(1654장), `1_기타장면/`(1556장), `manifest.tsv`, `notes.json`
 
@@ -73,9 +73,50 @@ ls datasets/ld_val/0_검수장면 | wc -l; ls datasets/ld_val/1_기타장면 | w
 #   기대: 322, 269
 ```
 
+**검증 — 서버의 LD로 val을 다시 판정해 학습 기록과 비교 (2026-12-15, ohsungsa)**
+
+학습 기록의 `confusion`은 줄이 정답, 칸이 판정이다 (`[[307, 15], [26, 243]]`: 검수장면 322장 중 놓침 15, 기타장면 269장 중 오탐 26). `missRate` 15/322 = 0.0466, `falseAlarmRate` 26/269 = 0.0967, `top1` 550/591 = 0.9306이 이 표와 맞는다.
+
+| | 검수장면 → 검수 | 놓침 | 오탐 | 기타장면 → 기타 | top1 |
+|---|---|---|---|---|---|
+| 기록 (`.json`) | 307 | 15 (0.0466) | 26 (0.0967) | 243 | 0.9306 |
+| 서버 방식 (`detect.read_image` → `detect.scene_prob`, `LD_CONF` 0.5) | 307 | 15 (0.0466) | 27 (0.1004) | 242 | 0.9289 |
+| 학습 검증 방식 (파일 경로를 Ultralytics에 그대로) | 307 | 15 (0.0466) | 27 (0.1004) | 242 | 0.9289 |
+
+- 591장 중 **1장(기타장면 1장이 오탐으로)만 다르다.** val을 바르게 찾았다고 본다. train 사진이 섞였다면 점수가 기록보다 좋게 나온다.
+- 두 방식이 같다. 서버의 사진 읽기(PIL, EXIF 회전 반영)가 판정을 바꾸지 않는다.
+- 1장 차이는 확률이 0.5 근처인 사진으로 보인다. 학습 PC와 서버는 JPEG을 푸는 라이브러리와 GPU가 달라 확률이 조금 다를 수 있다 (그 사진을 따로 찾아보지는 않았다).
+
+```bash
+docker run --rm -i --gpus '"device=0"' \
+  -v $PWD/models:/app/models:ro \
+  -v $PWD/datasets/ld_val:/data/ld_val:ro \
+  a4-api python - <<'EOF'
+import os
+from ultralytics import YOLO
+import detect
+m = YOLO(str(detect.LD_MODEL))
+idx = {n: i for i, n in m.names.items()}[detect.LD_CLASS]
+for how in ('서버 방식', '학습 검증 방식'):
+    cm = [[0, 0], [0, 0]]
+    for t, cls in enumerate(('0_검수장면', '1_기타장면')):
+        d = f'/data/ld_val/{cls}'
+        for n in sorted(os.listdir(d)):
+            f = f'{d}/{n}'
+            if how == '서버 방식':
+                p = detect.scene_prob(m, detect.read_image(open(f, 'rb').read()))
+            else:
+                p = float(m.predict(f, imgsz=detect.LD_IMGSZ, device=0, verbose=False)[0].probs.data[idx])
+            cm[t][0 if p >= detect.LD_CONF else 1] += 1
+    total = sum(map(sum, cm))
+    print(f"{how}: confusion {cm}, top1 {(cm[0][0] + cm[1][1]) / total:.4f}, "
+          f"놓침 {cm[0][1]} ({cm[0][1] / sum(cm[0]):.4f}), 오탐 {cm[1][0]} ({cm[1][0] / sum(cm[1]):.4f})")
+print("기록:      confusion [[307, 15], [26, 243]], top1 0.9306, 놓침 15 (0.0466), 오탐 26 (0.0967)")
+EOF
+```
+
 **쓸 때 주의**
 
-- 이 val로 지금 LD를 재면, 학습 기록의 confusion `[[307, 15], [26, 243]]`(기준 0.5에서 놓침 15장, 오탐 26장)과 거의 같게 나와야 한다. 같으면 서버의 LD가 학습 때와 같게 동작한다는 확인도 된다.
 - `0_검수장면` 사진은 PD 학습 데이터에서 가져왔다 (`path`가 `PD34ds:PD-재학습-20261202-34판-상면엣지/ds/train/images/…`). 그래서 **PD 비교에는 쓰지 않는다.** 그 사진으로 학습한 PD가 유리하게 나온다.
 - `notes.json`의 `testVideosNotRemoved`: 시험용 영상(`MOV20261124_095631`, `_091735`)은 데이터셋에서 빼지 않았다. 이 두 영상으로 LD를 시험하면 그 영상이 train에 들어 있을 수 있다.
 
