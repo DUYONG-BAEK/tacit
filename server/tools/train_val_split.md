@@ -195,3 +195,125 @@ EOF
 첫 시도는 `workers=0` 없이 돌려 공유 메모리 오류가 함께 났다. 값이 기록과 크게 달라 판단은 바뀌지 않을 것으로 보지만, 다시 잴 때는 `workers=0`을 쓴다.
 
 또 하나 확인할 것: `notes.json` 끝에 "등록 판, pin 은 #223 그대로"라고 적혀 있다. 이 38판을 현장에 넣어도 되는지 AI팀에 묻는다.
+
+---
+
+## 3. QI (`yolo_quality_inspection_model_20261204190027`) — val 있음 · 라벨 고쳐서 검증함
+
+**데이터셋** `datasets/qi/`: Seafile `20261204_r83 QI QualityInspection YOLO` (zip이 아니라 폴더로 받았다). LD·PD와 달리 **`train/`·`val/`이 나뉘어 있다** — val을 찾을 필요가 없다. 검증에는 `val/`과 메타 파일만 서버로 보낸다 (train은 Windows PC에만 둔다).
+
+```powershell
+cd "D:\20261204_r83 QI QualityInspection YOLO"
+tar -cf ..\qi.tar val data.yaml classes.txt notes.json README.txt manifest.tsv
+scp ..\qi.tar root@<서버IP>:/home/ohsung/odServer/datasets/qi.tar
+```
+
+```bash
+mkdir -p datasets/qi && tar -xf datasets/qi.tar -C datasets/qi
+```
+
+- `val/`: 121장(결함 101 · 라벨이 빈 정상 20), 상자 122. 사진은 4K(3840 긴 변)다. 모두 사람이 그림 전체를 본 사진이다 (`manifest.tsv`의 `partial`이 빈 값).
+- `manifest.tsv` 열: `file`, `split`, `video`(실제로는 날짜 8자리), `boxes`, `kinds`, `partial`. train 19042 + val 121.
+- 데이터셋 `README.txt`(AI팀): 모델은 **4K 사진을 640 타일로 잘라 학습**했고, `data.yaml`은 그림 통째 꼴이라 그대로 `val`하면 성적이 안 나온다고 적혀 있다. 이 val("val 정답 v3, 122곳")로 잰 83판s2 성적도 있다. 이 문서는 그 말을 믿지 않고 서버에서 다시 쟀다 — 결과는 아래처럼 맞았다.
+
+**val과 train이 떨어져 있는가 (2026-12-15)** — `manifest.tsv`로 확인
+
+| val 날짜 | 장수 | 정답 종류 | 같은 날 train | 가장 가까운 train 사진 (이름의 시각) |
+|---|---|---|---|---|
+| 20260923 | 66 | 이물찍힘 35 · 칩찍힘 15 · 소재불량 12 · 비닐찍힘 11 | 0장 | — |
+| 20261001 | 55 | 굴곡 19 · 미성형 19 · 크랙 10 · 칩찍힘 1 | 5005장 | 10초 이내 0장, 60초 이내 1장, 600초 이내 55장 |
+
+- 파일명이 겹치는 것은 없다. 0923은 train과 완전히 떨어져 있다. 1001은 같은 날 다른 제품이다 (README: "1001은 제품 단위로 나눠 일부만 학습으로 옮겼다").
+- **날짜와 종류가 겹친다.** 0923과 1001의 차이는 종류의 차이이기도 해서, 같은 날 train이 있어 생긴 이득을 따로 잴 수 없다.
+
+**0923 라벨이 틀렸다 — 고쳐서 쓴다**
+
+0923 사진은 세로(2160×3840), 1001 사진은 가로(3840×2160)다 (EXIF 회전 없음). 라벨은 두 날짜 모두 3840×2160 기준으로 정규화돼 있어 0923만 틀어졌다 (x를 3840으로, y를 2160으로 나눴다).
+
+- 근거: 서버 결함 중심이 x 0.45±0.22, y 0.47±0.15인데, 0923 정답 중심은 x 0.25±0.12, y 0.80±0.27이다. 결함 쪽에 2160/3840, 3840/2160을 곱하면 x 0.25±0.12, y 0.84±0.27로 맞는다. 0923 라벨 73줄 중 17줄은 값이 1을 넘었다 (YOLO 라벨로 성립하지 않는다). 회전·뒤집기 8가지로는 모두 0~2곳만 겹쳤다.
+- 고친 뒤 0923에서 찾음이 0/73 → 57/73(conf 0.1)이 됐다. README 성적과도 맞아(아래), AI팀 안의 정답은 맞고 **zip으로 내보낼 때 틀어진 것**으로 본다 — AI팀에 알린다.
+- train 라벨: 값이 1을 넘는 파일은 없다 (2026-12-15, Windows PowerShell). 0923도 1을 넘는 줄은 일부뿐이었으므로, 세로 사진이 train에 있다면 그 날짜는 따로 본다.
+
+```bash
+# val_fixed/ — 사진은 하드링크, 0923 라벨만 실제 크기 기준으로 고친다. 기대: 20260923 1 넘는 값 (전) 17 · (후) 0
+docker run --rm -i -v $PWD/datasets/qi:/data/qi a4-api python - <<'PY'
+import collections, os
+from PIL import Image
+src, dst = '/data/qi/val', '/data/qi/val_fixed'
+os.makedirs(f'{dst}/images', exist_ok=True)
+os.makedirs(f'{dst}/labels', exist_ok=True)
+c = collections.Counter()
+for n in sorted(os.listdir(f'{src}/images')):
+    stem, day = os.path.splitext(n)[0], n[:8]
+    if not os.path.exists(f'{dst}/images/{n}'):
+        os.link(f'{src}/images/{n}', f'{dst}/images/{n}')
+    w, h = Image.open(f'{src}/images/{n}').size
+    c[day, f'{w}x{h}'] += 1
+    out = []
+    for line in open(f'{src}/labels/{stem}.txt', encoding='utf-8'):
+        if not line.strip():
+            continue
+        k, x, y, bw, bh = line.split()[:5]
+        x, y, bw, bh = map(float, (x, y, bw, bh))
+        c[day, '1 넘는 값 (전)'] += any(v > 1 for v in (x, y, bw, bh))
+        if day == '20260923':  # 가로(h x w)로 보고 정규화한 라벨 -> 실제 크기(w x h) 기준으로
+            x, y, bw, bh = x * h / w, y * w / h, bw * h / w, bh * w / h
+        c[day, '1 넘는 값 (후)'] += any(v > 1 for v in (x, y, bw, bh))
+        out.append(f'{k} {x:.6f} {y:.6f} {bw:.6f} {bh:.6f}\n')
+    open(f'{dst}/labels/{stem}.txt', 'w', encoding='utf-8').writelines(out)
+for (day, what), v in sorted(c.items()):
+    print(day, what, v)
+PY
+```
+
+```powershell
+# train 라벨 중 값이 1을 넘는 파일 수 (날짜별). 아무것도 안 나오면 없다
+cd "D:\20261204_r83 QI QualityInspection YOLO\train\labels"
+Get-ChildItem *.txt | Where-Object { Get-Content $_.FullName | Where-Object { $v = $_ -split '\s+'; ($v[1..4] | Where-Object { [double]$_ -gt 1 }).Count -gt 0 } } | Group-Object { $_.Name.Substring(0, 8) } | Select-Object Count, Name
+```
+
+**검증 — 서버 코드로 val을 다시 판정 (2026-12-15, ohsungsa)** — `tools/qi_val.py`
+
+서버와 같이 PD 제품 상자 안의 결함만 센다. 찾음 = 정답 상자 중 서버 결함과 IoU 0.1 이상 겹친 수(종류 무관), 종류까지 = 같은 종류로 겹친 수, 정밀도 = 서버 결함 중 정답과 겹친 비율. 결함이 수십 px로 작아 IoU 0.5는 상자 크기만 조금 달라도 놓침이 되므로 0.1로 본다 (0.5도 출력한다).
+
+| 전체 122곳, IoU≥0.1 | 찾음 | 종류까지 | 정밀도 |
+|---|---|---|---|
+| README 83판s2, conf 0.1 | 74 | 50 | 48% |
+| 서버, conf 0.1 | 73 | 51 | 50% (236개 중) |
+| README 83판s2, conf 0.25 | 64 | 45 | 64% |
+| 서버, conf 0.25 | 67 | 48 | 65% (136개 중) |
+| **서버, 지금 설정 (하한 0.36)** | **66** | **48** | **68% (118개 중)** |
+| 통째 640, conf 0.1 (비교용) | 5 | 4 | — (11개 중) |
+
+| 지금 설정 (하한 0.36) | 0923 (train과 떨어짐) | 1001 |
+|---|---|---|
+| 찾음 / 종류까지 / 정밀도 | 52/73 · 37 · 75% | 14/49 · 11 · 48% |
+| 종류별 찾음 | 비닐찍힘 10/11, 이물찍힘 25/35, 소재불량 7/12 | 미성형 10/19, 크랙 2/10, 굴곡 1/19 |
+| 사진 단위 판정, 결함 사진 | 54장: NG 43 · REVIEW 4 · OK 7 | 47장: NG 21 · OK 26 |
+| 사진 단위 판정, 정상 사진 | 12장: NG 3 · OK 9 | 8장: NG 1 · OK 7 |
+
+- **서버의 QI 설치와 타일 방식이 AI팀 측정과 같은 결과를 낸다** — README 성적과 1~3곳 차이. 그 차이는 PD 모델(서버는 20261210185259)·타일 격자·NMS가 AI팀과 다를 수 있어서로 본다.
+- **타일이 맞다** — 통째 640은 거의 못 찾는다 (5/122).
+- 칩찍힘은 두 날짜를 합쳐 11/16이다 (0923 15곳 · 1001 1곳, 날짜별로는 세지 않았다).
+- 사진 단위 판정은 정답 상자 위치를 쓰지 않아, 라벨을 고치기 전과 같다. LD는 빼고 봤다 (이 사진은 HMD가 아니라 거치형).
+- 1001이 낮은 것은 그날 정답이 약한 종류(굴곡·미성형·크랙)여서다. README도 이 셋은 "예가 적다"고 적었다. 다만 train에 굴곡 1397 · 크랙 1555 상자가 있다 (미성형 144). 굴곡처럼 큰 결함은 640 타일에 다 들어가지 않을 수 있다 — 상자 크기는 아직 보지 않았다. 크랙 정답은 README가 "옛 기준"(크랙 다시 보기 전)이라고 적었다.
+
+```bash
+# val_fixed 를 만든 뒤 (위). 그림은 datasets/qi/out_fixed/ (이름 앞 맞음/놓침/오탐)
+mkdir -p datasets/qi/out_fixed && docker run --rm --gpus '"device=0"' \
+  -v $PWD/models:/app/models:ro \
+  -v $PWD/datasets/qi/val_fixed:/data/qi_val:ro \
+  -v $PWD/datasets/qi/out_fixed:/data/out \
+  -v $PWD/tools/qi_val.py:/app/qi_val.py:ro \
+  a4-api python qi_val.py 2>&1 | grep -v -e '^==*$' -e CUDA -e NVIDIA -e license -e Ultralytics -e '^$' \
+  | tee qi_val_$(TZ=Asia/Seoul date +%Y%m%d_%H%M).log
+#   HMD 크기 모의: -e LONG=1440 을 붙이고 out 폴더는 붙이지 않는다
+#   처음 한 번 "NMS time limit 2.050s exceeded" 경고가 난다 (첫 GPU 실행). 사진 한 장의 결과가 빠졌을 수 있다
+```
+
+**HMD 크기로 줄이면 (`LONG=1440`, 참고)** — 사진 단위, 전체: 결함 101장 NG 32 · REVIEW 8 · OK 61 (4K: NG 64 · REVIEW 4 · OK 33), 정상 20장 NG 0 (4K: 4). 결함이 약 2.7배 작게 보여 절반쯤 놓친다. 사진을 줄인 것일 뿐이고 HMD 카메라의 화각·거리와는 다르다.
+
+**검증한 범위**
+
+- 확인한 것: 서버의 QI가 AI팀 측정과 같은 성능을 낸다 (설치·타일 추론에 문제가 없다). 4K를 통째로 넣으면 안 된다. train과 떨어진 0923에서 지금 설정은 결함 71%를 찾고, 결함 사진의 80%를 NG로 낸다.
+- 확인하지 않은 것: HMD 영상에서의 성능. 이 val은 거치형 4K이고, 학습 사진 대부분에는 사람의 펜 표시가 있다 (README "한계"). 굴곡·크랙이 약한 이유. `QI_CONF` 0.4가 맞는지 — 이 val의 정상 사진은 20장뿐이라 오탐 비율을 정하기에 적다.
