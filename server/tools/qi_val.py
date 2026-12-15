@@ -134,3 +134,20 @@ for g, rs in groups.items():
     print(f"  {g}: " + "  ".join(f"{truth} {sum(cnt[truth, k] for k in ('NG', 'REVIEW', 'OK', 'NO_PRODUCT'))}장 "
                                  + str({k: cnt[truth, k] for k in ('NG', 'REVIEW', 'OK', 'NO_PRODUCT')})
                                  for truth in ("결함", "정상")))
+
+print("\n== 임곗값 훑기  결함 프레임 = 제품 안 결함 점수 ≥ QI_CONF × 0.9 (서버 규칙: NG·REVIEW 모두 결함 프레임)."
+      "\n   결함 = 결함 사진 중 결함 프레임으로 본 수, 정상 = 정상 사진 중 결함 프레임으로 본 수(오탐), 찾음·정밀도 = IoU≥0.1")
+for t in np.arange(0.2, 0.701, 0.05):
+    low = t * (1 - stream.REVIEW_MARGIN)
+    parts = []
+    for g, rs in groups.items():
+        c = collections.Counter()
+        for r in rs:
+            dets = kept(r, METHODS[0], low)
+            found, hit, _ = matched(r["gts"], dets, 0.1)
+            truth = "bad" if r["gts"] else "good"
+            c.update({truth: 1, truth + "_ng": int(bool(dets)), "gt": len(r["gts"]), "found": int(found.sum()),
+                      "dets": len(dets), "hit": int(hit.sum())})
+        parts.append(f"{g} 결함 {c['bad_ng']}/{c['bad']} 정상 {c['good_ng']}/{c['good']} "
+                     f"찾음 {c['found']}/{c['gt']} 정밀도 {c['hit'] / max(c['dets'], 1):.0%}")
+    print(f"  QI_CONF {t:.2f} (하한 {low:.3f}): " + "  ".join(parts))
