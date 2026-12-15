@@ -22,8 +22,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 MODEL_DIR = Path("models")  # 호스트 폴더를 읽기 전용으로 붙인다 (docker run -v $PWD/models:/app/models:ro)
 LD_MODEL = MODEL_DIR / "yolo_labelling_decision_model_20261210140747.pt"
-PD_MODEL = MODEL_DIR / "yolo_product_detection_model_20261110100300.pt"
-QI_MODEL = MODEL_DIR / "yolo_quality_inspection_model_20261117172542.pt"
+PD_MODEL = MODEL_DIR / "yolo_product_detection_model_20261210185259.pt"
+QI_MODEL = MODEL_DIR / "yolo_quality_inspection_model_20261204190027.pt"
 
 DEVICE = 0  # 컨테이너에 보이는 첫 GPU (docker run --gpus). GPU가 없으면 api.py 기동 시 예열에서 멈춘다 — CPU로 조용히 돌지 않게
 # LD(분류 모델, 2026-12-14 추가). Ultralytics 분류 전처리(Resize → CenterCrop)라 16:9 프레임은 가운데 정사각형만 본다
