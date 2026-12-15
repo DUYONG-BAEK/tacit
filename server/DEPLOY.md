@@ -159,7 +159,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | `api/detect.py` | `LD_CONF` | 0.5 (2026-12-14) | 검수장면 확률이 이 값 이상이면 PD로 넘긴다. 클래스가 2개라 0.5는 top1과 같다. 내리면 놓침(검수장면을 기타로 봄)이 줄고 오탐이 는다 |
 | | `LD_CLASS`, `LD_IMGSZ` | `0_검수장면`, 224 | LD 모델의 검수장면 클래스 이름, 학습 imgsz |
 | | `QI_CONF` | 0.25/0.9 ≈ 0.278 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다. **하한 T × 0.9 = 0.25 = Ultralytics predict 기본값**(모델 파일에 conf가 없다)에 맞췄다 → REVIEW 0.25~0.306, NG > 0.306. val로는 하한 0.18~0.36 사이의 차이가 작아 기준을 세우기 어려워 기본값을 쓴다 (`tools/train_val_split.md` §3) |
-| | `PD_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
+| | `PD_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | PD 상자로 인정하는 conf. 모델 파일에 conf가 없고 검증한 값이 없어 기본값을 쓴다. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격. 640은 학습 타일 크기(확인), 512가 학습 격자와 같은지는 미확인 (§3.2) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `LD_MODEL`, `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
@@ -655,7 +655,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.2777777777777778) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.25, qi_conf 0.2777777777777778) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -929,7 +929,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.2777777777777778) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.25, qi_conf 0.2777777777777778) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 echo; echo '══ ⑥ 스테이션 등록'

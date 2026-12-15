@@ -32,7 +32,9 @@ LD_IMGSZ = 224  # LD 학습 imgsz
 LD_CLASS = "0_검수장면"  # 검수장면 클래스 이름 (LD 모델의 names)
 LD_CONF = 0.5  # p(검수장면)이 이 값 이상이면 검수장면. 클래스가 2개라 0.5는 top1과 같다 — 놓침·오탐을 보고 조정한다
 PD_IMGSZ = 640  # PD 학습 imgsz — 프레임 전체를 줄여서 본다
-PD_CONF = 0.4  # PD 상자로 인정하는 신뢰도 (2026-12-03 0.25(Ultralytics predict 기본값) → 0.3, 2026-12-14 → 0.4)
+# PD 상자로 인정하는 신뢰도 = Ultralytics predict 기본 conf 0.25 — 모델 파일에 conf가 없고, 검증한 값이 없어 기본값을 쓴다
+# (2026-12-15 0.4 → 0.25, 2026-12-14 전 0.3, 2026-12-03 전 0.25)
+PD_CONF = 0.25
 # QI 결함 판정 기준 (임시, 가모델). 프레임 점수 = 그 프레임 결함의 최대 conf, 결함이 없으면 0.
 # 판정은 stream.py: 점수 > QI_CONF × 1.1이면 NG, < QI_CONF × 0.9이면 OK, 그 사이는 REVIEW.
 # QI 추론 하한(QI_CONF × 0.9 = api.QI_MIN_CONF)을 Ultralytics predict 기본 conf 0.25에 맞춘다 — 모델 파일에 conf가 없고,
