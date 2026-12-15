@@ -129,7 +129,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 - **제품 상자 안의 결함만** 남긴다: 결함 상자의 **중심**이 어느 PD 상자 안(경계 포함)에 있으면 남기고, 아니면(배경) 버린다 (`detect.filter_in_products`).
 - **score** = 남은 결함의 최대 conf. 결함이 없으면 0.
-- **decision**: 기준값 `T = detect.QI_CONF`(임시 0.25)에 대해 `score > T × 1.1` → `NG`, `score < T × 0.9` → `OK`, 그 사이 → `REVIEW`.
+- **decision**: 기준값 `T = detect.QI_CONF`(§3.5)에 대해 `score > T × 1.1` → `NG`, `score < T × 0.9` → `OK`, 그 사이 → `REVIEW`.
 - QI 추론 하한은 `T × 0.9`로 자동 계산한다. 그보다 낮은 결함은 판정을 OK에서 바꾸지 못하므로 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG·REVIEW면 `detections`가 1개 이상이다.
 - `defect_label` = 가장 확실한 결함 이름(`detections[0].label`), OK면 `null`.
 - 프레임 사이에서 상자를 합치지 않는다. 깜빡임(결함이 잡혔다 안 잡혔다)은 앱이 표시를 약 0.5초 유지해 처리한다 (`A4_WEBRTC_API.md` §3.4). 프레임을 모아 한 건으로 판정하는 것은 아래 §3.4의 면 검사가 한다.
@@ -158,7 +158,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 |---|---|---|---|
 | `api/detect.py` | `LD_CONF` | 0.5 (2026-12-14) | 검수장면 확률이 이 값 이상이면 PD로 넘긴다. 클래스가 2개라 0.5는 top1과 같다. 내리면 놓침(검수장면을 기타로 봄)이 줄고 오탐이 는다 |
 | | `LD_CLASS`, `LD_IMGSZ` | `0_검수장면`, 224 | LD 모델의 검수장면 클래스 이름, 학습 imgsz |
-| | `QI_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다 (0.4 → NG > 0.44, REVIEW 0.36~0.44, 하한 0.36). 확실한 것만 NG로 — 실측 후 다시 정한다 |
+| | `QI_CONF` | 0.25/0.9 ≈ 0.278 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T. REVIEW 구간과 QI 추론 하한이 따라 움직인다. **하한 T × 0.9 = 0.25 = Ultralytics predict 기본값**(모델 파일에 conf가 없다)에 맞췄다 → REVIEW 0.25~0.306, NG > 0.306. val로는 하한 0.18~0.36 사이의 차이가 작아 기준을 세우기 어려워 기본값을 쓴다 (`tools/train_val_split.md` §3) |
 | | `PD_CONF` | 0.4 (2026-12-14, 전 0.3 · 2026-12-03 전 0.25 = Ultralytics 기본값) | PD 상자로 인정하는 conf. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격. 640은 학습 타일 크기(확인), 512가 학습 격자와 같은지는 미확인 (§3.2) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
@@ -655,7 +655,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.2777777777777778) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 ```
@@ -929,7 +929,7 @@ timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; 
   || { docker logs --tail 30 a4-api; echo "[멈춤] API 가 3분 안에 뜨지 않았다 (GPU·모델·DB 확인)"; false; }
 docker logs a4-api 2>&1 | grep -E '"event": "(startup|db_ready)"' | tail -n 2 || true
 #   기대: startup (checkpoint "yolo_labelling_decision_model_…pt@…|yolo_product_detection_model_…pt@…|yolo_quality_inspection_model_…pt@…",
-#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.4) 다음 db_ready
+#         ld_classes 2개, pd_classes 3개, qi_classes 18개, ld_conf 0.5, pd_conf 0.4, qi_conf 0.2777777777777778) 다음 db_ready
 docker logs a4-api 2>&1 | grep -c '"event": "db_ready"' >/dev/null && echo "DB 접속 OK" \
   || { echo "[멈춤] db_ready 없음 — 비밀번호·DB 확인 (startup 만 반복되면 DB 접속 실패)"; false; }
 echo; echo '══ ⑥ 스테이션 등록'
