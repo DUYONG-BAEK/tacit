@@ -61,7 +61,7 @@ $PWD/
 ├── DEPLOY.md                이 문서            ┐
 ├── A4_WEBRTC_API.md         앱 연동 규격        │ 이미지에는 안 들어감
 ├── PLAN_realtime_inspect.md 프레임 단위 전환 계획 │
-├── A4_PLAN.md               보관 (이상탐지 기록) ┘
+├── PLAN_product_feedback.md 제품 단위 판정·피드백 ┘
 ├── api/                     불량 판정 API (이미지 a4-api, 빌드 컨텍스트 = api/)
 │   ├── Dockerfile
 │   ├── requirements.txt
@@ -83,16 +83,26 @@ $PWD/
 │   ├── gateway.py
 │   ├── requirements.txt
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
-├── tools/                   운영 도구 (이미지에 안 들어감)
+├── tools/                   운영·검증 도구 (이미지에 안 들어감)
 │   ├── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
 │   ├── qi_val.py            QI val을 서버 코드로 재기 (train_val_split.md §3). a4-api 이미지 안에서 돌린다
-│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직, QI 검증함)
-├── models/                  ← 사람이 둔다. LD·PD·QI .pt 세 개 (a4-api에 읽기 전용으로 붙인다)
-├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 몇 장 (.jpg)
-└── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
+│   ├── ld_validate.py       ┐
+│   ├── pd_validate.py       │ AI팀 검증 코드 (받은 그대로, 고치지 않는다)
+│   ├── qi_validate.py       ┘
+│   ├── ai_validate.md       AI팀 검증 코드 기준 — 서버 추론 맞추기
+│   ├── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직, QI 검증함)
+│   ├── make_val.py          ┐ 저장소에 없음 — 서버에만 있다
+│   └── val_lists/           ┘ val 목록 tsv (ld·pd)
+├── models/                  ← 사람이 둔다. LD·PD·QI .pt와 옆의 .json (a4-api에 읽기 전용으로 붙인다).
+│                              쓰는 것은 detect.py의 LD_MODEL·PD_MODEL·QI_MODEL — 그 밖은 옛 모델
+├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 (.jpg)
+├── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
+├── datasets/                ← 사람이 둔다 (검증용, git에 없음). AI팀 학습 데이터셋 ld·pd·qi, val만 모은 ld_val·pd_val (train_val_split.md)
+├── val_logs/                검증·모델 확인 출력(… | tee …log)과 측정 스크립트 (저장소에 없음)
+└── conf_check/              저장소에 없음 — 서버에만 있다
 ```
 
-- 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다 (§5.1). `api/`에 **10개**, `gateway/`에 **5개**가 있다. 최상위에는 `.py`·`Dockerfile`이 없어야 한다.
+- 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다 (§5.1). `api/`에 **14개**, `gateway/`에 **5개**가 있다. 최상위에는 `.py`·`Dockerfile`이 없어야 한다.
 
 **실행하면 생기는 폴더** (호스트 볼륨, 컨테이너를 지워도 남는다)
 
