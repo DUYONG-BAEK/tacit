@@ -44,7 +44,7 @@ PD_CONF = 0.25
 # QI 결함 판정 기준 (임시, 가모델). 프레임 점수 = 그 프레임 결함의 최대 conf, 결함이 없으면 0.
 # 판정은 stream.py: 점수 > QI_CONF × (1 + REVIEW_MARGIN)이면 NG, < QI_CONF × (1 - REVIEW_MARGIN)이면 OK, 그 사이는 REVIEW.
 # REVIEW_MARGIN이 0이라(2026-12-15) QI_CONF가 곧 QI 추론 하한(api.QI_MIN_CONF)이고, 남은 결함이 있으면 NG다.
-# 값은 Ultralytics predict 기본 conf 0.25 — 모델 파일에 conf가 없고, val로는 기준을 세울 만한 차이가 없었다 (tools/train_val_split.md §3).
+# 값은 Ultralytics predict 기본 conf 0.25 — 모델 파일에 conf가 없고, 근거가 있는 값이 없다.
 # 2026-12-15 0.4 → 0.25 (2026-12-14 전 0.3, 2026-12-03 전 0.25 — 그때는 REVIEW 구간 ×0.9~×1.1이 있었다)
 QI_CONF = 0.25
 # (2026-12-03 0.25 → 0.3)

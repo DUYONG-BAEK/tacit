@@ -1,6 +1,6 @@
-"""QI val(datasets/qi/val_fixed, 121장)을 서버 코드(detect.find_products · detect.inspect · stream.judge)로 잰다.
-a4-api 이미지 안에서 돈다 (실행·결과: tools/train_val_split.md §3).
-날짜(사진 이름 앞 8자리)별로 나눠 본다 — 0923은 train에 그날 사진이 없고, 1001은 있다.
+"""QI val(datasets/qi/val, 121장)을 서버 코드(detect.find_products · detect.inspect · stream.judge)로 잰다.
+a4-api 이미지 안에서 돈다 (실행·결과: tools/ai_validate.md §6.5).
+날짜(사진 이름 앞 8자리)별로 나눠 본다.
 "통째 640"은 비교용 — 사진 통째를 640으로 줄여 한 번에 (데이터셋 data.yaml 의 꼴).
 LONG=1440: 사진을 긴 변 1440으로 줄여서 (HMD 프레임 크기 모의).
 /data/out 이 붙어 있으면 사진마다 정답(초록)·서버 결함(빨강)·PD 제품(파랑)을 그려 저장한다 (이름 앞: 맞음/놓침/오탐)."""
@@ -99,7 +99,7 @@ print(f"QI {detect.QI_MODEL.name}, PD {detect.PD_MODEL.name} (PD_CONF {detect.PD
 print("\n== 상자 단위  찾음 = 정답 상자 중 서버 결함과 IoU 이상 겹친 수(종류 무관), 종류 = 같은 종류로 겹친 수,"
       "\n   정밀도 = 서버 결함 중 정답과 겹친 비율. 제품이 없는 사진은 결함 0 (서버와 같다)")
 for method in METHODS:
-    for conf in (0.1, 0.25, LOW):
+    for conf in sorted({0.1, 0.25, LOW}):  # LOW 가 0.25 이면 한 번만
         for thr in (0.1, 0.5):
             parts = []
             for g, rs in groups.items():
@@ -136,7 +136,7 @@ for g, rs in groups.items():
                                  + str({k: cnt[truth, k] for k in ('NG', 'REVIEW', 'OK', 'NO_PRODUCT')})
                                  for truth in ("결함", "정상")))
 
-print("\n== 임곗값 훑기  결함 프레임 = 제품 안 결함 점수 ≥ QI_CONF × 0.9 (서버 규칙: NG·REVIEW 모두 결함 프레임)."
+print(f"\n== 임곗값 훑기  결함 프레임 = 제품 안 결함 점수 ≥ QI_CONF × {1 - stream.REVIEW_MARGIN:g} (서버 규칙: NG·REVIEW 모두 결함 프레임)."
       "\n   결함 = 결함 사진 중 결함 프레임으로 본 수, 정상 = 정상 사진 중 결함 프레임으로 본 수(오탐), 찾음·정밀도 = IoU≥0.1")
 for t in np.arange(0.2, 0.701, 0.05):
     low = t * (1 - stream.REVIEW_MARGIN)

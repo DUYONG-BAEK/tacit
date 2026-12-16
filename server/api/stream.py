@@ -30,8 +30,8 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARG
 GPU·I/O 없는 순수 로직이다. 한 연결의 메서드는 모두 그 연결의 이벤트 루프에서 불린다.
 """
 
-# 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다. 2026-12-15 0.1 → 0: 0.1의 근거가 없어 REVIEW 구간을 없앴다
-# (tools/train_val_split.md §3). 0이면 하한 = threshold이고, 남은 결함은 모두 threshold 초과라 NG다 — REVIEW는 나오지 않는다
+# 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다. 2026-12-15 0.1 → 0: 0.1의 근거가 없어 REVIEW 구간을 없앴다.
+# 0이면 하한 = threshold이고, 남은 결함은 모두 threshold 초과라 NG다 — REVIEW는 나오지 않는다
 REVIEW_MARGIN = 0.0
 
 # 면 검사 (현장 시험으로 조정 — 숫자만 바꾸면 된다)

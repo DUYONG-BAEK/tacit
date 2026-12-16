@@ -68,7 +68,7 @@ $PWD/
 │   ├── api.py               FastAPI: /ws, /predict, /results/*. 로그·프레임·결과 저장
 │   ├── day_range.py         이력 조회 범위 — 날짜 + 시각(from_hour·to_hour) → 시작·끝 시각 (2026-12-08)
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
-│   ├── detect.py            LD·PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
+│   ├── detect.py            LD·PD·QI 호출 (PD 영역 타일 분할·NMS·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
 │   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
@@ -85,19 +85,18 @@ $PWD/
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
 ├── tools/                   운영·검증 도구 (이미지에 안 들어감)
 │   ├── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
-│   ├── qi_val.py            QI val을 서버 코드로 재기 (train_val_split.md §3). a4-api 이미지 안에서 돌린다
+│   ├── make_val.py          datasets/ld_val·pd_val 을 AI팀 val 목록(val_lists/)대로 다시 만들기. 서버에서 python3 로
+│   ├── qi_val.py            QI val을 서버 코드로 재기 (ai_validate.md §6.5). a4-api 이미지 안에서 돌린다
 │   ├── ld_validate.py       ┐
 │   ├── pd_validate.py       │ AI팀 검증 코드 (받은 그대로, 고치지 않는다)
 │   ├── qi_validate.py       ┘
-│   ├── ai_validate.md       AI팀 검증 코드 기준 — 서버 추론 맞추기
-│   ├── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직, QI 검증함)
-│   ├── make_val.py          ┐ 저장소에 없음 — 서버에만 있다
-│   └── val_lists/           ┘ val 목록 tsv (ld·pd)
+│   ├── ai_validate.md       AI팀 검증 코드 기준 · 서버에서 잰 기록
+│   └── val_lists/           AI팀 val 목록 (ld_val.tsv · pd_val.tsv)
 ├── models/                  ← 사람이 둔다. LD·PD·QI .pt와 옆의 .json (a4-api에 읽기 전용으로 붙인다).
 │                              쓰는 것은 detect.py의 LD_MODEL·PD_MODEL·QI_MODEL — 그 밖은 옛 모델
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 (.jpg)
 ├── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
-├── datasets/                ← 사람이 둔다 (검증용, git에 없음). AI팀 학습 데이터셋 ld·pd·qi, val만 모은 ld_val·pd_val (train_val_split.md)
+├── datasets/                ← 사람이 둔다 (검증용, git에 없음). AI팀 학습 데이터셋 ld·pd·qi, make_val.py가 만드는 ld_val·pd_val (ai_validate.md §6)
 ├── val_logs/                검증·모델 확인 출력(… | tee …log)과 측정 스크립트 (저장소에 없음)
 └── conf_check/              저장소에 없음 — 서버에만 있다
 ```
@@ -135,7 +134,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 - 타일의 상자를 프레임 좌표로 옮기고 **종류 무관 NMS(IoU 0.5, torchvision)** 로 겹친 타일의 중복을 정리한다.
 - 검증 코드와 다른 점: PD 상자(conf > `PD_CONF`)가 없으면 QI를 돌리지 않는다 (`NO_PRODUCT`, 2026-12-16 결정으로 유지).
 - 결함이 타일 경계에 걸치면 잘린 조각끼리 IoU가 낮아 상자가 2~4개 남을 수 있다. 판정(최대 conf)에는 영향이 없다.
-- QI는 640 타일로 학습했다 (학습 기록 imgsz 640, 데이터 `tile640`으로 확인). 원본은 4K다 — 학습 데이터셋의 val이 4K이고, 이 val을 서버의 타일 추론으로 재면 AI팀 성적과 같게 나온다 (그림 통째로는 거의 못 찾는다, 2026-12-15 `tools/train_val_split.md` §3). 1080p 프레임에서는 결함이 학습 때의 절반 크기로 보인다 — 가모델 단계에서는 그대로 두고, 운영 프레임으로 재학습할 때 맞춘다. AI팀 검증 코드와 비교한 프레임 비율·화질 차이, AI팀에 요청할 것은 `tools/ai_validate.md`.
+- QI는 640 타일로 학습했다 (학습 기록 imgsz 640, 데이터 `tile640`으로 확인). 원본은 4K다 — 학습 데이터셋의 val이 4K다. 그림 통째로 640에 넣으면 거의 안 보인다(데이터셋 README). 서버에서 이 val로 잰 결과는 `tools/ai_validate.md` §6.5. 1080p 프레임에서는 결함이 학습 때의 절반 크기로 보인다 — 가모델 단계에서는 그대로 두고, 운영 프레임으로 재학습할 때 맞춘다. AI팀 검증 코드와 비교한 프레임 비율·화질 차이, AI팀에 요청할 것은 `tools/ai_validate.md`.
 
 ### 3.3 판정 — 프레임 한 장 (`stream.judge`)
 
@@ -170,13 +169,13 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 |---|---|---|---|
 | `api/detect.py` | `LD_CONF` | 0.5 (2026-12-14) | 검수장면 확률이 이 값 이상이면 PD로 넘긴다. 클래스가 2개라 0.5는 top1과 같다. 내리면 놓침(검수장면을 기타로 봄)이 줄고 오탐이 는다 |
 | | `LD_CLASS`, `LD_IMGSZ` | `0_검수장면`, 224 | LD 모델의 검수장면 클래스 이름, 학습 imgsz |
-| | `QI_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T = QI 추론 하한 (`REVIEW_MARGIN` 0). 모델 파일에 conf가 없다. 0.25 초과 결함이 제품 안에 있으면 NG. val로는 하한 0.18~0.36 사이의 차이가 작아 기준을 세우기 어려워 기본값을 쓴다 (`tools/train_val_split.md` §3) |
+| | `QI_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T = QI 추론 하한 (`REVIEW_MARGIN` 0). 모델 파일에 conf가 없다. 0.25 초과 결함이 제품 안에 있으면 NG. 근거가 있는 값이 없어 기본값을 쓴다 |
 | | `PD_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | PD 상자로 인정하는 conf. 모델 파일에 conf가 없고 검증한 값이 없어 기본값을 쓴다. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격. 640은 학습 타일 크기(확인), 512가 학습 격자와 같은지는 미확인 (§3.2) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `LD_MODEL`, `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
 | | `DEVICE` | 0 | 컨테이너에 보이는 첫 GPU |
-| `api/stream.py` | `REVIEW_MARGIN` | 0 (2026-12-15, 전 0.1) | REVIEW 폭 (T 대비). 0.1의 근거가 없어 없앴다 — REVIEW는 나오지 않는다. 결함 프레임(NG·REVIEW) 수로 FAIL을 정하므로 면 검사 판정은 바뀌지 않는다 (`tools/train_val_split.md` §3) |
+| `api/stream.py` | `REVIEW_MARGIN` | 0 (2026-12-15, 전 0.1) | REVIEW 폭 (T 대비). 0.1의 근거가 없어 없앴다 — REVIEW는 나오지 않는다. 결함 프레임(NG·REVIEW) 수로 FAIL을 정하므로 면 검사 판정은 바뀌지 않는다 |
 | | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
 | | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
 | `api/api.py` | `SAVE_INTERVAL_S` | 1.0 | 결함 프레임(오버레이·`results`) 저장 간격 (연결마다) |
@@ -207,7 +206,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | `startup` | 기동 (모델 로드·예열 끝) | checkpoint(`ld파일@수정시각\|pd파일@수정시각\|qi파일@수정시각` — 2026-12-14 전은 pd\|qi 두 개), ld_classes, pd_classes, qi_classes, ld_conf, pd_conf, qi_conf |
 | `db_ready` | DB 접속·스키마 확인 끝 | — |
 | `db_error` | DB 호출 실패 (판정은 계속) | where(`station_exists`/`open_session`/`insert_result`/`insert_product`/`insert_frame`/`end_product`/`close_session`), error |
-| `predict` | `/predict` 요청마다 | req, client, filename, bytes, image_size, status(200/400/422), error(`unreadable_image`/`too_large`/`not_inspect_scene`/`product_not_found`), 200이면 products(개수), defects(제품 상자 안 결함 개수), score, decision, threshold, checkpoint, ms(decode/ld/pd/qi/encode — 돌린 단계까지) |
+| `predict` | `/predict` 요청마다 | req, client, filename, bytes, image_size, status(200/400/422), error(`unreadable_image`/`too_large`/`not_inspect_scene`/`product_not_found`), 200이면 products(개수), defects(결함 개수), score, decision, threshold, checkpoint, ms(decode/ld/pd/qi/encode — 돌린 단계까지) |
 | `ws_rejected` | `/ws` 스테이션 미등록 (4403)·잘못된 mode (4422) | station 또는 mode, reason(`unregistered`/`bad_mode`) |
 | `ws_open` | `/ws` 연결 | session, source(`gateway`/`direct`), client(게이트웨이 연결 ID), station, mode, peer |
 | `inspect_saved` | 결함 프레임을 저장한 뒤 (연결마다 1초에 최대 1건) | result_id, session, source, client, station, seq, decision, defect_label, score, detections, products(개수), frame_size, threshold, checkpoint, file(원본 경로, 실패면 null), ms(decode/ld/pd/qi) |
@@ -722,7 +721,7 @@ IMG=$(ls samples/*.jpg | head -1); echo "$IMG"
 curl -s -F "file=@$IMG" localhost:8000/predict | python3 -c "
 import sys, json; r = json.load(sys.stdin)
 print(len(r['products']), r['decision'], r['defect_label'], [(d['label'], round(d['conf'], 2)) for d in r['detections']], round(r['score'], 3), r['threshold'])"
-#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.3 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
+#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 결함 목록, 점수, 0.25 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
 #   KeyError가 나면 422다 — LD가 기타장면으로 봤거나(검수 장면이 아닙니다) PD가 제품을 못 찾은 것(제품을 찾지 못했습니다)이니 다른 사진으로 바꾼다
 for i in 1 2 3; do curl -s -o /dev/null -F "file=@$IMG" localhost:8000/predict; done
 grep '"event": "predict"' logs/a4-api/$D.jsonl | tail -n 3 | python3 -c "
