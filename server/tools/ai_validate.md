@@ -186,6 +186,7 @@ EOF
 
 - 재시작 전: 옛 컨테이너의 옵션(network `a4-net` · 포트 8000 · restart `unless-stopped` · GPU 0 · 마운트 5개 · `DATABASE_URL`)이 DEPLOY.md의 `docker run`과 같은지 `docker inspect`로 확인했다. `TZ`는 Dockerfile의 `ENV TZ=Asia/Seoul`에서 온다.
 - 배포 뒤: `BUILD OK`, 이미지 안 `detect.py` `0aec343f…` · `stream.py` `d6f9a7aa…`, `API ready`, `startup`(ld_conf 0.5 · pd_conf 0.25 · qi_conf 0.25) 다음 `db_ready`. `qi_region_conf`는 `startup` 로그에 없고 연결마다 DB에 남기는 `CONFIG`에만 있다.
+- 배포한 이미지만으로(`tools/qi_val.py`만 붙여) QI를 다시 쟀다. §6.5 재기 2와 모든 숫자가 같다 (conf 0.25 찾음 67/122 · 사진 단위 결함 101장 NG 72 · 정상 20장 NG 6).
 - 아래는 배포 전의 기록이다.
 
 - §6.3 LD 결과는 그대로 유효하다. 옛 `scene_prob`에는 줄이는 단계가 없지만, LD 데이터셋 그림은 이미 긴 변 448로 줄여 둔 것이다 (`ld_validate.py` 설명). 새 코드도 448보다 클 때만 줄이므로 입력이 같다. 데이터셋 그림 크기를 서버에서 직접 세지는 않았다 (명령은 §3).
