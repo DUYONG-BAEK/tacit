@@ -1,6 +1,6 @@
 """검증(val) 사진 폴더 datasets/ld_val · datasets/pd_val 을 AI팀 목록대로 새로 만든다.
 
-목록: tools/val_lists/ld_val.tsv · pd_val.tsv (AI팀 「2. 검증 이미지 목록.xlsx」를 옮긴 것, train_val_split.md §0)
+목록: tools/val_lists/ld_val.tsv · pd_val.tsv (AI팀 「2. 검증 이미지 목록.xlsx」를 옮긴 것. LD 8·9행이 같은 파일이라 한 번만 → 590장)
 원본: datasets/ld/ (LD zip 푼 것) · datasets/pd/ (PD zip 푼 것)
 만드는 것 (하드링크 — 디스크를 더 쓰지 않는다):
   datasets/ld_val/<0_검수장면|1_기타장면>/<사진>
