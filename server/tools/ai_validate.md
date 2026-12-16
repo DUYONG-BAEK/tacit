@@ -176,7 +176,7 @@ EOF
 - `tools/qi_val.py`는 새 `detect.find_products`(상자와 영역을 함께 돌려줌)·`inspect(…, region)`에 맞춰져 있어, 이 이미지로는 돈다고 볼 수 없다. 배포 전에 새 코드로 재려면 저장소의 파일을 꺼내 컨테이너에 덮어 붙인다. 서버의 `api/`와 서비스는 건드리지 않는다.
 
 ```bash
-# 이미지 안 코드 확인 — 저장소 HEAD 와 같으면 detect.py 15b079a1…, stream.py 5e9fc236… (2026-12-16 기준)
+# 이미지 안 코드 확인 — 저장소와 같으면 detect.py 0aec343f…, stream.py d6f9a7aa… (2026-12-16 기준)
 docker run --rm --entrypoint sh a4-api -c 'sha256sum detect.py stream.py'
 # 새 코드 꺼내기 → docker run 에 -v /tmp/detect.py:/app/detect.py:ro -v /tmp/stream.py:/app/stream.py:ro 를 붙인다
 git fetch origin claude/dazzling-cannon-rwl0aw && git show FETCH_HEAD:./api/detect.py > /tmp/detect.py && git show FETCH_HEAD:./api/stream.py > /tmp/stream.py
@@ -197,7 +197,64 @@ git fetch origin claude/dazzling-cannon-rwl0aw && git show FETCH_HEAD:./api/dete
 
 - 합계 상자 122 · 종류별 수가 README의 val("121장 · 상자 122 (이물찍힘 35, 미성형 19, 굴곡 19, 칩찍힘 16, 소재불량 12, 비닐찍힘 11, 크랙 10)")과 같다.
 - README의 성적 (val 정답 v3, 122곳 · 찾음 / 종류까지 / 정밀도): **83판s2** conf 0.1 74 / 50 / 48%, conf 0.25 64 / 45 / 64%. README의 추론은 PD 합집합 영역 → 640 타일 → NMS(`qi_validate.py`와 같은 순서). 그 성적을 낸 "같은 자리" 잣대와 PD 모델은 README에 없다 — 모름.
-- 재는 방법: `qi_validate.py`는 zip(`val/images`, `val/labels`)을 받는다. 고치지 않고 돌리려면 val 폴더를 같은 꼴의 zip으로 묶어 넣는다.
+- 재는 방법 두 가지 — 아직 돌리지 않았다.
+  1. **AI팀 기준**: `qi_validate.py`는 zip을 받는다. 서버에는 zip이 없어서, 코드를 고치지 않고 모듈로 불러 함수(`predict_tiles` · `read_gt` · `same`)를 쓰고 `val/` 폴더를 바로 읽는다. 세는 부분은 `main()`과 같다. README 83판s2 성적과 비교한다.
+  2. **서버 코드**: `tools/qi_val.py` (`detect.find_products` · `inspect` · `stream.judge`). 서버 이미지가 옛 코드라(§6.4) 저장소의 `detect.py` · `stream.py`를 꺼내 덮어 붙인다. 맞음 잣대가 1과 다르다 (IoU 0.1, 0.5도 출력).
+
+```bash
+# 1. AI팀 기준 (qi_validate.py 함수 그대로)
+cd /home/ohsung/odServer && docker run --rm -i --gpus '"device=0"' \
+  -v $PWD/models:/app/models:ro \
+  -v $PWD/datasets/qi/val:/data/val:ro \
+  -v $PWD/tools/qi_validate.py:/app/qi_validate.py:ro \
+  a4-api python - <<'EOF' 2>&1 | grep -v -e '^==*$' -e CUDA -e NVIDIA -e license -e '^$'
+import os
+import cv2
+import numpy as np
+from ultralytics import YOLO
+import qi_validate as q   # AI팀 코드 — 고치지 않고 함수만 쓴다
+
+qi = YOLO('/app/models/yolo_quality_inspection_model_20261204190027.pt')
+pd = YOLO('/app/models/yolo_product_detection_model_20261210185259.pt')
+confs = [0.1, 0.25]
+D = '/data/val'
+gts, preds = {}, {}
+for n in sorted(os.listdir(f'{D}/images')):
+    img = cv2.imdecode(np.fromfile(f'{D}/images/{n}', np.uint8), cv2.IMREAD_COLOR)   # main() 과 같은 읽기
+    H, W = img.shape[:2]
+    gts[n] = q.read_gt(open(f'{D}/labels/{os.path.splitext(n)[0]}.txt', encoding='utf-8').read(), W, H)
+    preds[n] = q.predict_tiles(qi, pd, img, min(confs))
+print(f'val 그림 {len(gts)}장')
+
+# 아래는 qi_validate.main() 의 셈 그대로
+n_gt = sum(map(len, gts.values()))
+for conf in confs:
+    hit = cls_ok = n_pred = ok_pred = 0
+    for n, gs in gts.items():
+        P = [p for p in preds[n] if p[1] >= conf]
+        for c, g in gs:
+            loc = [p for p in P if q.same(p[2:], g)]
+            hit += bool(loc); cls_ok += any(p[0] == c for p in loc)
+        n_pred += len(P)
+        ok_pred += sum(1 for p in P if any(q.same(p[2:], g) for _, g in gs))
+    print(f"conf {conf}: 정답 {n_gt}곳 — 찾음 {hit}({hit / max(1, n_gt):.1%}) · 종류까지 {cls_ok} | "
+          f"예측 {n_pred} · 정밀도 {ok_pred}/{n_pred}({ok_pred / max(1, n_pred):.1%})")
+print('README 83판s2 (val v3, 122곳): conf 0.1 찾음 74 · 종류까지 50 · 정밀도 48% / conf 0.25 64 · 45 · 64%')
+EOF
+
+# 2. 서버 코드 — 저장소의 detect.py · stream.py 를 /tmp 로 꺼내 붙인다 (서버의 api/ · 서비스는 건드리지 않는다)
+cd /home/ohsung/odServer && git fetch origin claude/dazzling-cannon-rwl0aw \
+  && git show FETCH_HEAD:./api/detect.py > /tmp/detect.py && git show FETCH_HEAD:./api/stream.py > /tmp/stream.py \
+  && git show FETCH_HEAD:./tools/qi_val.py > /tmp/qi_val.py && sha256sum /tmp/detect.py /tmp/stream.py
+docker run --rm --gpus '"device=0"' \
+  -v $PWD/models:/app/models:ro \
+  -v $PWD/datasets/qi/val:/data/qi_val:ro \
+  -v /tmp/qi_val.py:/app/qi_val.py:ro \
+  -v /tmp/detect.py:/app/detect.py:ro \
+  -v /tmp/stream.py:/app/stream.py:ro \
+  a4-api python qi_val.py 2>&1 | grep -v -e '^==*$' -e CUDA -e NVIDIA -e license -e Ultralytics -e '^$' \
+  | tee qi_val_$(TZ=Asia/Seoul date +%Y%m%d_%H%M).log
+```
 
 ```bash
 # 확인한 명령 (GPU 필요 없음)
