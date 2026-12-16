@@ -85,8 +85,9 @@ $PWD/
 │   └── webrtc_client.py     테스트 클라이언트 (영상을 WebRTC로)
 ├── tools/                   운영 도구 (이미지에 안 들어감)
 │   ├── check_models.py      모델 교체 전 확인 (§6.5). a4-api 이미지 안에서 돌린다
+│   ├── make_val.py          datasets/ld_val·pd_val 을 AI팀 val 목록(val_lists/)대로 다시 만들기 (train_val_split.md §0). 서버에서 python3 로
 │   ├── qi_val.py            QI val을 서버 코드로 재기 (train_val_split.md §3). a4-api 이미지 안에서 돌린다
-│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD 찾음·검증함, PD 아직, QI 검증함)
+│   └── train_val_split.md   학습 데이터셋의 train·val 찾기 (LD·PD는 AI팀 목록으로 — §0, QI 검증함)
 ├── models/                  ← 사람이 둔다. LD·PD·QI .pt 세 개 (a4-api에 읽기 전용으로 붙인다)
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 몇 장 (.jpg)
 └── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)

@@ -18,6 +18,25 @@ cd datasets && unzip -q ld.zip -d ld && unzip -q pd.zip -d pd; cd ..
 
 ---
 
+## 0. AI팀 val 목록으로 다시 만들기 (2026-12-16)
+
+AI팀이 val 목록을 줬다: `2. 검증 이미지 목록.xlsx` (시트 `LD_val_591` · `PD_val_52`). **이제 val은 이 목록으로 만든다** — 아래 §1·§2의 찾기는 목록을 받기 전의 기록이다. 옮긴 목록이 `tools/val_lists/ld_val.tsv` · `pd_val.tsv`다 (xlsx는 저장소에 두지 않는다).
+
+- LD: 591행이지만 8행과 9행이 같은 파일(`0_검수장면/00048_04760_HMD_면 검사 테스트2-Scene-041-t350741-004.jpg`)이라 **서로 다른 사진은 590장(검수장면 321 · 기타장면 269)**이다. 겹친 행은 한 번만 옮겼다. 목록이 이름순인데 9행 다음이 `00050_…`이라, 9행은 `00049_…`를 쓰려다 잘못 붙여 넣은 것으로 보인다 — AI팀에 확인한다. 목록의 영상 46개는 모두 §1 규칙(md5)으로도 val이다.
+- PD: 52장 = 영상 단위로 정해진 20장(3개 영상) + 옛 데이터셋 410장에서 무작위 32장 (xlsx 설명 시트). 무작위 몫이 있어 규칙으로는 다시 만들 수 없다.
+
+```bash
+# 서버 (프로젝트 폴더에서, git pull 뒤). 목록을 원본과 모두 대조해 하나라도 어긋나면 아무것도 지우지 않고 멈춘다.
+# 통과하면 datasets/ld_val · datasets/pd_val 을 통째로 지우고(옛 labels.cache 포함) 하드링크로 다시 만든다.
+python3 tools/make_val.py
+#   기대: LD 목록 590장 {'0': 321, '1': 269} · 규칙(md5) 591장 · 겹침 590 (규칙에만 1장 — 위의 00049 로 보이는 사진)
+#         만듦: datasets/ld_val 0_검수장면 321 · 1_기타장면 269 / datasets/pd_val 사진 52 · 라벨 52
+```
+
+만든 뒤 PD는 §2의 "후보 확인" 명령으로 재서 `train_metrics`와 같은지 본다. AI팀 `pd_validate.py`에는 `tools/val_lists/pd_val.tsv`를 목록으로 줄 수 있다.
+
+---
+
 ## 1. LD (`yolo_labelling_decision_model_20261210140747`) — 찾음 · 검증함
 
 **데이터셋** `datasets/ld/`: `0_검수장면/`(1654장), `1_기타장면/`(1556장), `manifest.tsv`, `notes.json`
@@ -129,7 +148,7 @@ EOF
 
 ---
 
-## 2. PD (`yolo_product_detection_model_20261210185259`) — 아직 못 찾음 (후보 1개 아님으로 확인)
+## 2. PD (`yolo_product_detection_model_20261210185259`) — AI팀 목록을 받음 (§0). 아래는 받기 전의 기록
 
 **데이터셋** `datasets/pd/`: `images/`(2662장, 한 폴더), `labels/`(2662개, YOLO 형식), `classes.txt`, `notes.json`, `sources.json`
 
