@@ -47,7 +47,7 @@ a4-api: 프레임마다 LD ─(검수장면)─▶ PD ─(제품 있음)─▶ Q
 | QI | `yolo_quality_inspection_model_20261204190027.pt` | 18: 칩찍힘 … 크랙 | 프레임을 640 타일로 잘라서 |
 
 - PD·QI는 YOLO11n(약 2.6M 파라미터), LD는 YOLO26n-cls(분류, 2026-12-14 추가)다. 모두 Ultralytics 8.4.117로 학습했다. 서버도 같은 버전을 쓴다 (`api/requirements.txt`).
-- LD의 입력(가운데 정사각형만)은 Ultralytics 분류 모델의 고정 전처리다 (Resize → CenterCrop, 모델 파일에 함께 저장됨). 학습 검증 점수(top1 0.93)도 같은 전처리로 잰 값이다.
+- LD의 입력(가운데 정사각형만)은 Ultralytics 분류 모델의 고정 전처리다 (Resize → CenterCrop, 모델 파일에 함께 저장됨). 학습 검증 점수(top1 0.93)도 같은 전처리로 잰 값이다. 그 앞에 프레임을 긴 변 448로 줄인다 — LD 데이터셋 그림이 긴 변 448로 줄여 둔 것이라서다 (`detect.LD_LONG_SIDE`, 2026-12-16. 줄인 방식은 AI팀 확인 전이라 INTER_AREA).
 - **가모델이다.** 판정·결함 종류가 자주 틀린다. 지금 목표는 기능이 끝까지 도는 것이다.
 
 ---

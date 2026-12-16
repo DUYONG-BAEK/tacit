@@ -3,7 +3,7 @@
     read_image(data)                         프레임 바이트 -> BGR 배열 (Ultralytics가 numpy 입력을 BGR로 받는다)
     read_frame(data)                         /ws 프레임 (게이트웨이의 I420 원본 또는 이미지 파일) -> (BGR, rx_at, 이미지 파일 여부)
     encode_jpeg(image, quality)              BGR -> JPEG 바이트 (제품 프레임 사진)
-    scene_prob(ld, image)                    LD가 본 검수장면 확률. LD_CONF 이상이면 그 프레임을 PD로 넘긴다 (api.process_frame)
+    scene_prob(ld, image)                    LD가 본 검수장면 확률 (긴 변 448로 줄여 추론). LD_CONF 이상이면 그 프레임을 PD로 넘긴다 (api.process_frame)
     find_products(pd, image)                 PD 상자 목록. 하나라도 있으면(클래스 무관) 그 프레임을 QI로 넘긴다 (api.process_frame)
     inspect(qi, image, conf)                 QI 결함 목록. 프레임을 640 타일로 덮어 추론 -> 프레임 좌표 -> 클래스별 NMS
     filter_in_products(detections, products) 상자 중심이 어느 제품 상자 안에 있는 결함만 남긴다 (stream.judge)
@@ -26,9 +26,13 @@ PD_MODEL = MODEL_DIR / "yolo_product_detection_model_20261210185259.pt"
 QI_MODEL = MODEL_DIR / "yolo_quality_inspection_model_20261204190027.pt"
 
 DEVICE = 0  # 컨테이너에 보이는 첫 GPU (docker run --gpus). GPU가 없으면 api.py 기동 시 예열에서 멈춘다 — CPU로 조용히 돌지 않게
-# LD(분류 모델, 2026-12-14 추가). Ultralytics 분류 전처리(Resize → CenterCrop)라 16:9 프레임은 가운데 정사각형만 본다
-# — 학습 검증 점수도 같은 전처리로 잰 값이다. 기타장면 프레임은 PD·QI를 돌리지 않는다 (searching not_inspect_scene).
+# LD(분류 모델, 2026-12-14 추가). Ultralytics 분류 전처리(짧은 변을 224로 Resize → CenterCrop 224)라 프레임 높이 전체의
+# 가운데 정사각형만 본다 (4:3 1440×1080이면 x 180~1260, 폭의 75%) — 학습 검증 점수도 같은 전처리로 잰 값이다.
+# 기타장면 프레임은 PD·QI를 돌리지 않는다 (searching not_inspect_scene).
 LD_IMGSZ = 224  # LD 학습 imgsz
+# LD 검증 코드(ld_validate.py)의 데이터셋 그림은 긴 변 448로 줄여 둔 것이다 — 같게 하려고 프레임을 먼저 긴 변 448로 줄인다
+# (2026-12-16). 줄인 방식(보간·JPEG 재저장 품질)은 AI팀에 확인 전이라 INTER_AREA로 둔다
+LD_LONG_SIDE = 448
 LD_CLASS = "0_검수장면"  # 검수장면 클래스 이름 (LD 모델의 names)
 LD_CONF = 0.5  # p(검수장면)이 이 값 이상이면 검수장면. 클래스가 2개라 0.5는 top1과 같다 — 놓침·오탐을 보고 조정한다
 PD_IMGSZ = 640  # PD 학습 imgsz — 프레임 전체를 줄여서 본다
@@ -91,6 +95,10 @@ def encode_jpeg(image: np.ndarray, quality: int) -> bytes:
 def scene_prob(model, image: np.ndarray) -> float:
     """LD가 본 검수장면(LD_CLASS) 확률. 모델에 LD_CLASS가 없으면 KeyError (api.py 예열에서 기동이 멈춘다)."""
     index = {name: i for i, name in model.names.items()}[LD_CLASS]
+    h, w = image.shape[:2]
+    if max(h, w) > LD_LONG_SIDE:  # 데이터셋과 같이 긴 변 LD_LONG_SIDE로 (줄이기만 한다)
+        s = LD_LONG_SIDE / max(h, w)
+        image = cv2.resize(image, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
     result = model.predict(image, imgsz=LD_IMGSZ, device=DEVICE, verbose=False)[0]
     return float(result.probs.data[index])
 
