@@ -99,7 +99,7 @@ print(f"QI {detect.QI_MODEL.name}, PD {detect.PD_MODEL.name} (PD_CONF {detect.PD
 print("\n== 상자 단위  찾음 = 정답 상자 중 서버 결함과 IoU 이상 겹친 수(종류 무관), 종류 = 같은 종류로 겹친 수,"
       "\n   정밀도 = 서버 결함 중 정답과 겹친 비율. 제품이 없는 사진은 결함 0 (서버와 같다)")
 for method in METHODS:
-    for conf in (0.1, 0.25, LOW):
+    for conf in sorted({0.1, 0.25, LOW}):  # LOW 가 0.25 이면 한 번만
         for thr in (0.1, 0.5):
             parts = []
             for g, rs in groups.items():
@@ -136,7 +136,7 @@ for g, rs in groups.items():
                                  + str({k: cnt[truth, k] for k in ('NG', 'REVIEW', 'OK', 'NO_PRODUCT')})
                                  for truth in ("결함", "정상")))
 
-print("\n== 임곗값 훑기  결함 프레임 = 제품 안 결함 점수 ≥ QI_CONF × 0.9 (서버 규칙: NG·REVIEW 모두 결함 프레임)."
+print(f"\n== 임곗값 훑기  결함 프레임 = 제품 안 결함 점수 ≥ QI_CONF × {1 - stream.REVIEW_MARGIN:g} (서버 규칙: NG·REVIEW 모두 결함 프레임)."
       "\n   결함 = 결함 사진 중 결함 프레임으로 본 수, 정상 = 정상 사진 중 결함 프레임으로 본 수(오탐), 찾음·정밀도 = IoU≥0.1")
 for t in np.arange(0.2, 0.701, 0.05):
     low = t * (1 - stream.REVIEW_MARGIN)

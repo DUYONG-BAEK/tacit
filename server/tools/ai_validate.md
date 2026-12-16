@@ -21,7 +21,8 @@ AI팀이 모델별 검증 코드를 줬다: `tools/ld_validate.py`, `tools/pd_va
 - 모델·데이터셋: 검증 코드가 가리키는 데이터셋 3개가 서버 모델 옆 `.json`의 `datasetSeafilePath`와 같다. 학습 imgsz(LD 224, PD·QI 640)와 Ultralytics 버전(8.4.117)도 서버와 같다.
 - 확인한 것 (작성 환경): QI — 검증 코드의 `predict_tiles`와 서버 `detect.find_products` + `detect.inspect`에 같은 가짜 PD·QI 모델을 넣어, 무작위 그림 300장(1440×1080 · 960×720 · 3840×2160 · 640보다 작은 그림)에서 결함 목록(종류·점수·좌표)이 모두 같았다. torch·torchvision은 대역으로 돌렸다. LD — 줄인 크기(1440×1080 → 448×336, 3840×2160 → 448×252, 448보다 작으면 그대로).
 - 확인한 것 (ohsungsa, 2026-12-16): LD·PD를 AI팀 val 목록으로 실제 모델로 쟀다 — 기록과 거의 같다. LD 590장 [[306, 15], [27, 242]] · 균형정확도 0.9264 (기록 591장 [[307, 15], [26, 243]] · 0.9284), 서버 추론과 검증 코드 방식(imgsz 224, argmax)이 590장 모두 같다. PD mAP50 0.9175 · mAP50-95 0.7521 (기록 0.9155 · 0.7514). 검증 코드 파일 자체를 돌린 것은 아니고 같은 추론을 a4-api 이미지에서 돌렸다. val 만들기·명령·결과는 §6.
-- 확인하지 않은 것: QI를 실제 모델로 돌린 결과 (기록 QI mAP50 0.968). QI 검증 코드는 mAP가 아니라 찾음·정밀도를 내므로 `.json`의 QI 숫자와 바로 비교할 수 없다.
+- 확인한 것 (ohsungsa, 2026-12-16): QI를 val 121장으로 실제 모델로 쟀다. 검증 코드 함수로 잰 결과가 데이터셋 README의 83판s2 성적과 거의 같다 (conf 0.1 찾음 74/122 — README 74, conf 0.25 66 — README 64). §6.5.
+- 모델 `.json`의 QI mAP50 0.968과는 비교하지 않았다. QI 검증 코드는 mAP가 아니라 찾음·정밀도를 낸다.
 
 ## 2. 검증 코드에 없는 것 · 모르는 것
 
@@ -173,16 +174,14 @@ EOF
 
 - §6.3 LD 결과는 그대로 유효하다. 옛 `scene_prob`에는 줄이는 단계가 없지만, LD 데이터셋 그림은 이미 긴 변 448로 줄여 둔 것이다 (`ld_validate.py` 설명). 새 코드도 448보다 클 때만 줄이므로 입력이 같다. 데이터셋 그림 크기를 서버에서 직접 세지는 않았다 (명령은 §3).
 - PD 추론은 두 커밋 사이에 바뀌지 않았다 (`PD_IMGSZ` 640).
-- `tools/qi_val.py`는 새 `detect.find_products`(상자와 영역을 함께 돌려줌)·`inspect(…, region)`에 맞춰져 있어, 이 이미지로는 돈다고 볼 수 없다. 배포 전에 새 코드로 재려면 저장소의 파일을 꺼내 컨테이너에 덮어 붙인다. 서버의 `api/`와 서비스는 건드리지 않는다.
+- `tools/qi_val.py`는 새 `detect.find_products`(상자와 영역을 함께 돌려줌)·`inspect(…, region)`에 맞춰져 있어, 이 이미지로는 돈다고 볼 수 없다. 배포 전에 새 코드로 재려면 저장소의 파일을 서버 `/tmp/qi_srv/`에 두고 컨테이너에 덮어 붙인다 (§6.5 재기 2). 서버의 `api/`와 서비스는 건드리지 않는다.
 
 ```bash
 # 이미지 안 코드 확인 — 저장소와 같으면 detect.py 0aec343f…, stream.py d6f9a7aa… (2026-12-16 기준)
 docker run --rm --entrypoint sh a4-api -c 'sha256sum detect.py stream.py'
-# 새 코드 꺼내기 → docker run 에 -v /tmp/detect.py:/app/detect.py:ro -v /tmp/stream.py:/app/stream.py:ro 를 붙인다
-git fetch origin claude/dazzling-cannon-rwl0aw && git show FETCH_HEAD:./api/detect.py > /tmp/detect.py && git show FETCH_HEAD:./api/stream.py > /tmp/stream.py
 ```
 
-### 6.5 QI — 데이터셋 확인 (2026-12-16), 아직 재지 않음
+### 6.5 QI — 데이터셋 확인 · 재기 (2026-12-16)
 
 `datasets/qi/`: `val/`(`images/` · `labels/`) · `README.txt` · `classes.txt` · `data.yaml` · `manifest.tsv` · `notes.json`. train 사진은 서버에 없다.
 
@@ -197,12 +196,37 @@ git fetch origin claude/dazzling-cannon-rwl0aw && git show FETCH_HEAD:./api/dete
 
 - 합계 상자 122 · 종류별 수가 README의 val("121장 · 상자 122 (이물찍힘 35, 미성형 19, 굴곡 19, 칩찍힘 16, 소재불량 12, 비닐찍힘 11, 크랙 10)")과 같다.
 - README의 성적 (val 정답 v3, 122곳 · 찾음 / 종류까지 / 정밀도): **83판s2** conf 0.1 74 / 50 / 48%, conf 0.25 64 / 45 / 64%. README의 추론은 PD 합집합 영역 → 640 타일 → NMS(`qi_validate.py`와 같은 순서). 그 성적을 낸 "같은 자리" 잣대와 PD 모델은 README에 없다 — 모름.
-- 재는 방법 두 가지 — 아직 돌리지 않았다.
-  1. **AI팀 기준**: `qi_validate.py`는 zip을 받는다. 서버에는 zip이 없어서, 코드를 고치지 않고 모듈로 불러 함수(`predict_tiles` · `read_gt` · `same`)를 쓰고 `val/` 폴더를 바로 읽는다. 세는 부분은 `main()`과 같다. README 83판s2 성적과 비교한다.
-  2. **서버 코드**: `tools/qi_val.py` (`detect.find_products` · `inspect` · `stream.judge`). 서버 이미지가 옛 코드라(§6.4) 저장소의 `detect.py` · `stream.py`를 꺼내 덮어 붙인다. 맞음 잣대가 1과 다르다 (IoU 0.1, 0.5도 출력).
 
 ```bash
-# 1. AI팀 기준 (qi_validate.py 함수 그대로)
+# 확인한 명령 (GPU 필요 없음)
+docker run --rm -i -v $PWD/datasets/qi/val:/data/val:ro a4-api python - <<'PY'
+import collections, os
+from PIL import Image
+imgs = sorted(os.listdir('/data/val/images'))
+labs = set(os.listdir('/data/val/labels'))
+print('사진', len(imgs), '라벨 파일', len(labs))
+print('라벨 없는 사진', [n for n in imgs if os.path.splitext(n)[0] + '.txt' not in labs][:5])
+c = collections.Counter()
+for n in imgs:
+    day = n[:8]
+    w, h = Image.open(f'/data/val/images/{n}').size
+    c[day, '사진', f'{w}x{h}'] += 1
+    lab = f'/data/val/labels/{os.path.splitext(n)[0]}.txt'
+    lines = [l.split() for l in open(lab, encoding='utf-8') if l.strip()] if os.path.exists(lab) else []
+    c[day, '빈 라벨 사진', ''] += not lines
+    for p in lines:
+        c[day, '상자 종류', p[0]] += 1
+        c[day, '0~1 밖 값이 있는 상자', ''] += any(not 0 <= float(v) <= 1 for v in p[1:5])
+for k, v in sorted(c.items()):
+    print(*k, v)
+PY
+```
+
+#### 재기 1 — AI팀 기준 (`qi_validate.py` 함수 그대로)
+
+`qi_validate.py`는 zip을 받는다. 서버에는 zip이 없어서, 코드를 고치지 않고 모듈로 불러 함수(`predict_tiles` · `read_gt` · `same`)를 쓰고 `val/` 폴더를 바로 읽는다. 세는 부분은 `main()`과 같다. "같은 자리" = IoU ≥ 0.2 또는 한쪽 상자가 다른 쪽에 50% 넘게 덮임.
+
+```bash
 cd /home/ohsung/odServer && docker run --rm -i --gpus '"device=0"' \
   -v $PWD/models:/app/models:ro \
   -v $PWD/datasets/qi/val:/data/val:ro \
@@ -241,42 +265,71 @@ for conf in confs:
           f"예측 {n_pred} · 정밀도 {ok_pred}/{n_pred}({ok_pred / max(1, n_pred):.1%})")
 print('README 83판s2 (val v3, 122곳): conf 0.1 찾음 74 · 종류까지 50 · 정밀도 48% / conf 0.25 64 · 45 · 64%')
 EOF
+```
 
-# 2. 서버 코드 — 저장소의 detect.py · stream.py 를 /tmp 로 꺼내 붙인다 (서버의 api/ · 서비스는 건드리지 않는다)
-cd /home/ohsung/odServer && git fetch origin claude/dazzling-cannon-rwl0aw \
-  && git show FETCH_HEAD:./api/detect.py > /tmp/detect.py && git show FETCH_HEAD:./api/stream.py > /tmp/stream.py \
-  && git show FETCH_HEAD:./tools/qi_val.py > /tmp/qi_val.py && sha256sum /tmp/detect.py /tmp/stream.py
+**2026-12-16 결과**
+
+| 정답 122곳 | 찾음 | 종류까지 | 예측 | 정밀도 |
+|---|---|---|---|---|
+| README 83판s2, conf 0.1 | 74 | 50 | — | 48% |
+| 서버, conf 0.1 | 74 | 51 | 199 | 51.8% (103) |
+| README 83판s2, conf 0.25 | 64 | 45 | — | 64% |
+| 서버, conf 0.25 | 66 | 47 | 120 | 60.0% (72) |
+
+- README 성적과 찾음 0~2곳, 종류까지 1~2곳 차이다. **서버에 둔 QI 모델과 검증 코드의 타일 추론이 AI팀 측정과 같은 수준을 낸다.** README가 어느 PD 모델과 잣대로 쟀는지는 모른다 (위).
+- `NMS time limit 2.050s exceeded` 경고가 한 번 났다. 이때 그 사진 한 장의 결과가 일부 빠질 수 있다 (Ultralytics). 어느 사진인지는 모른다.
+
+#### 재기 2 — 서버 코드 (`tools/qi_val.py`)
+
+`detect.find_products` · `detect.inspect` · `stream.judge`로 잰다. 서버 이미지가 옛 코드라(§6.4), 저장소의 `api/detect.py` · `api/stream.py` · `tools/qi_val.py`를 서버 `/tmp/qi_srv/`에 두고 컨테이너에 덮어 붙인다. 서버의 `api/`와 서비스는 건드리지 않는다. 파일은 git으로 받지 않는다. 2026-12-16에는 세 파일의 내용을 담은 셸 스크립트(`qi_measure.sh`, 저장소에 두지 않음)로 옮겼다.
+
+- 붙일 파일이 없는 채로 `docker run -v`를 하면 docker가 그 경로에 빈 폴더를 만들고, 컨테이너가 뜨지 않는다 ("not a directory"). 해시를 먼저 확인한다.
+- "찾음"의 잣대가 재기 1과 다르다: 정답 상자와 IoU ≥ 0.1로 겹치면 찾음이다 (0.5도 출력). 결함이 수십 px로 작아서다.
+
+```bash
+cd /home/ohsung/odServer
+sha256sum /tmp/qi_srv/detect.py /tmp/qi_srv/stream.py /tmp/qi_srv/qi_val.py   # 저장소의 세 파일과 같아야 한다
 docker run --rm --gpus '"device=0"' \
   -v $PWD/models:/app/models:ro \
   -v $PWD/datasets/qi/val:/data/qi_val:ro \
-  -v /tmp/qi_val.py:/app/qi_val.py:ro \
-  -v /tmp/detect.py:/app/detect.py:ro \
-  -v /tmp/stream.py:/app/stream.py:ro \
+  -v /tmp/qi_srv/qi_val.py:/app/qi_val.py:ro \
+  -v /tmp/qi_srv/detect.py:/app/detect.py:ro \
+  -v /tmp/qi_srv/stream.py:/app/stream.py:ro \
   a4-api python qi_val.py 2>&1 | grep -v -e '^==*$' -e CUDA -e NVIDIA -e license -e Ultralytics -e '^$' \
   | tee qi_val_$(TZ=Asia/Seoul date +%Y%m%d_%H%M).log
 ```
 
-```bash
-# 확인한 명령 (GPU 필요 없음)
-docker run --rm -i -v $PWD/datasets/qi/val:/data/val:ro a4-api python - <<'PY'
-import collections, os
-from PIL import Image
-imgs = sorted(os.listdir('/data/val/images'))
-labs = set(os.listdir('/data/val/labels'))
-print('사진', len(imgs), '라벨 파일', len(labs))
-print('라벨 없는 사진', [n for n in imgs if os.path.splitext(n)[0] + '.txt' not in labs][:5])
-c = collections.Counter()
-for n in imgs:
-    day = n[:8]
-    w, h = Image.open(f'/data/val/images/{n}').size
-    c[day, '사진', f'{w}x{h}'] += 1
-    lab = f'/data/val/labels/{os.path.splitext(n)[0]}.txt'
-    lines = [l.split() for l in open(lab, encoding='utf-8') if l.strip()] if os.path.exists(lab) else []
-    c[day, '빈 라벨 사진', ''] += not lines
-    for p in lines:
-        c[day, '상자 종류', p[0]] += 1
-        c[day, '0~1 밖 값이 있는 상자', ''] += any(not 0 <= float(v) <= 1 for v in p[1:5])
-for k, v in sorted(c.items()):
-    print(*k, v)
-PY
-```
+**2026-12-16 결과** — `detect.py` `0aec343f…` · `stream.py` `d6f9a7aa…` · `qi_val.py` `e6261f1e…`로 쟀다. 그 뒤 `qi_val.py`는 출력 두 곳만 고쳤다: conf 0.25 줄이 두 번 찍히던 것, 머리말의 "× 0.9" → "× 1". 숫자는 바뀌지 않는다.
+
+- PD가 제품을 못 찾은 사진: 0장. 모든 사진에서 QI를 돌렸다.
+
+| 상자 단위, IoU ≥ 0.1 | 전체 122곳 | 20260923 (73곳) | 20261001 (49곳) |
+|---|---|---|---|
+| 타일 (서버), conf 0.1 | 찾음 76 · 종류까지 51 · 정밀도 51% (199개) | 56 · 38 · 60% (126) | 20 · 13 · 34% (73) |
+| 타일 (서버), conf 0.25 | 67 · 46 · 61% (120) | 50 · 33 · 68% (81) | 17 · 13 · 46% (39) |
+| 통째 640 (비교용), conf 0.1 | 5 · 4 · 55% (11) | 5 · 4 · 60% (10) | 0 · 0 · 0% (1) |
+
+- IoU ≥ 0.5로 보면 conf 0.25에서 찾음 48 · 종류까지 33 · 정밀도 40%다.
+- 예측 수(conf 0.1에서 199, 0.25에서 120)가 재기 1과 같다. 상자를 하나씩 대조하지는 않았다.
+- 통째 640은 거의 못 찾는다. 타일로 돌려야 한다 (README와 같다).
+- 종류별 찾음 (conf 0.25, IoU ≥ 0.1): 비닐찍힘 10/11 · 칩찍힘 11/16 · 이물찍힘 25/35 · 미성형 10/19 · 소재불량 5/12 · 크랙 3/10 · 굴곡 3/19. README "한계"에 "굴곡 · 미성형 · 크랙은 예가 적다"고 적혀 있다.
+
+사진 단위 판정 (`stream.judge`, `QI_CONF` 0.25, REVIEW 없음, LD는 빼고 봄):
+
+| | 결함 사진 → NG / OK | 정상 사진 → NG / OK |
+|---|---|---|
+| 전체 | 101장: 72 / 29 | 20장: 6 / 14 |
+| 20260923 | 54장: 46 / 8 | 12장: 3 / 9 |
+| 20261001 | 47장: 26 / 21 | 8장: 3 / 5 |
+
+`QI_CONF` 훑기 (전체; 결함 = 결함 사진 101장 중 결함 프레임으로 본 수, 정상 = 정상 사진 20장 중 결함 프레임으로 본 수):
+
+| `QI_CONF` | 0.20 | 0.25 | 0.30 | 0.35 | 0.40 | 0.45 | 0.50 | 0.55 | 0.60 | 0.65 | 0.70 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 결함 /101 | 74 | 72 | 69 | 67 | 63 | 61 | 58 | 52 | 47 | 40 | 28 |
+| 정상 /20 | 6 | 6 | 5 | 5 | 4 | 4 | 4 | 3 | 3 | 3 | 1 |
+| 찾음 /122 | 70 | 67 | 67 | 64 | 59 | 58 | 55 | 48 | 45 | 40 | 27 |
+| 정밀도 | 59% | 61% | 65% | 65% | 66% | 67% | 71% | 71% | 77% | 80% | 81% |
+
+- 날짜별 값은 서버의 `qi_val_<시각>.log`에 있다.
+- 이 val은 낱장 사진이다. 서버의 "같은 면 8장 중 결함 2장이면 FAIL"은 재지 않았다. 정상 사진은 20장뿐이라 한 장이 5%다.
