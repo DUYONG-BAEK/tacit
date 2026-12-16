@@ -68,7 +68,7 @@ $PWD/
 │   ├── api.py               FastAPI: /ws, /predict, /results/*. 로그·프레임·결과 저장
 │   ├── day_range.py         이력 조회 범위 — 날짜 + 시각(from_hour·to_hour) → 시작·끝 시각 (2026-12-08)
 │   ├── db.py                PostgreSQL: 스키마, 결함 프레임 기록, 조회
-│   ├── detect.py            LD·PD·QI 호출 (타일 분할·NMS·제품 상자 필터·오버레이 그리기), 모델 경로·기준값
+│   ├── detect.py            LD·PD·QI 호출 (PD 영역 타일 분할·NMS·오버레이 그리기), 모델 경로·기준값
 │   ├── stream.py            프레임 판정(judge), searching 전송 여부, 면 검사(Inspections)
 │   ├── ws_stats.py          /ws 연결 통계 (ws_stats 5초 · ws_close 누적, 2026-12-02)
 │   ├── stream_client.py     테스트 클라이언트 (사진·영상을 /ws로)
@@ -197,7 +197,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | `startup` | 기동 (모델 로드·예열 끝) | checkpoint(`ld파일@수정시각\|pd파일@수정시각\|qi파일@수정시각` — 2026-12-14 전은 pd\|qi 두 개), ld_classes, pd_classes, qi_classes, ld_conf, pd_conf, qi_conf |
 | `db_ready` | DB 접속·스키마 확인 끝 | — |
 | `db_error` | DB 호출 실패 (판정은 계속) | where(`station_exists`/`open_session`/`insert_result`/`insert_product`/`insert_frame`/`end_product`/`close_session`), error |
-| `predict` | `/predict` 요청마다 | req, client, filename, bytes, image_size, status(200/400/422), error(`unreadable_image`/`too_large`/`not_inspect_scene`/`product_not_found`), 200이면 products(개수), defects(제품 상자 안 결함 개수), score, decision, threshold, checkpoint, ms(decode/ld/pd/qi/encode — 돌린 단계까지) |
+| `predict` | `/predict` 요청마다 | req, client, filename, bytes, image_size, status(200/400/422), error(`unreadable_image`/`too_large`/`not_inspect_scene`/`product_not_found`), 200이면 products(개수), defects(결함 개수), score, decision, threshold, checkpoint, ms(decode/ld/pd/qi/encode — 돌린 단계까지) |
 | `ws_rejected` | `/ws` 스테이션 미등록 (4403)·잘못된 mode (4422) | station 또는 mode, reason(`unregistered`/`bad_mode`) |
 | `ws_open` | `/ws` 연결 | session, source(`gateway`/`direct`), client(게이트웨이 연결 ID), station, mode, peer |
 | `inspect_saved` | 결함 프레임을 저장한 뒤 (연결마다 1초에 최대 1건) | result_id, session, source, client, station, seq, decision, defect_label, score, detections, products(개수), frame_size, threshold, checkpoint, file(원본 경로, 실패면 null), ms(decode/ld/pd/qi) |
@@ -712,7 +712,7 @@ IMG=$(ls samples/*.jpg | head -1); echo "$IMG"
 curl -s -F "file=@$IMG" localhost:8000/predict | python3 -c "
 import sys, json; r = json.load(sys.stdin)
 print(len(r['products']), r['decision'], r['defect_label'], [(d['label'], round(d['conf'], 2)) for d in r['detections']], round(r['score'], 3), r['threshold'])"
-#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 제품 상자 안의 결함 목록, 점수, 0.3 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
+#   기대: 제품 상자 개수 ≥ 1, decision, defect_label, 결함 목록, 점수, 0.25 (가모델이라 결함 결과 자체는 맞지 않을 수 있다)
 #   KeyError가 나면 422다 — LD가 기타장면으로 봤거나(검수 장면이 아닙니다) PD가 제품을 못 찾은 것(제품을 찾지 못했습니다)이니 다른 사진으로 바꾼다
 for i in 1 2 3; do curl -s -o /dev/null -F "file=@$IMG" localhost:8000/predict; done
 grep '"event": "predict"' logs/a4-api/$D.jsonl | tail -n 3 | python3 -c "
