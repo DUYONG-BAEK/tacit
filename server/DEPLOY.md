@@ -97,8 +97,7 @@ $PWD/
 ├── samples/                 ← 사람이 둔다 (테스트용). 제품 사진 (.jpg)
 ├── videos/                  ← 사람이 둔다 (테스트용). 제품을 찍은 영상 (.mp4/.mov)
 ├── datasets/                ← 사람이 둔다 (검증용, git에 없음). AI팀 학습 데이터셋 ld·pd·qi, make_val.py가 만드는 ld_val·pd_val (ai_validate.md §6)
-├── val_logs/                검증·모델 확인 출력(… | tee …log)과 측정 스크립트 (저장소에 없음)
-└── conf_check/              저장소에 없음 — 서버에만 있다
+└── val_logs/                검증·모델 확인 출력(… | tee …log)과 측정 스크립트 (저장소에 없음)
 ```
 
 - 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다 (§5.1). `api/`에 **14개**, `gateway/`에 **5개**가 있다. 최상위에는 `.py`·`Dockerfile`이 없어야 한다.
