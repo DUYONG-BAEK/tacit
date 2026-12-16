@@ -6,8 +6,9 @@
         제품 있음  judge() → inspect 메시지, Searching.inspected()
 
 판정 (threshold = detect.QI_CONF):
-    detections = QI 결함 중 상자 중심이 어느 제품(PD) 상자 안에 있는 것 (detect.filter_in_products)
-    score      = 남은 결함의 최대 conf, 없으면 0
+    detections = QI 결함 전부 (detect.inspect가 PD 영역만 덮어 추론한 것. 2026-12-16 전에는 상자 중심이 제품 상자 안인 것만 —
+                 QI 검증 코드에 없는 단계라 뺐다)
+    score      = 결함의 최대 conf, 없으면 0
     decision   = score > threshold × (1 + REVIEW_MARGIN) → NG, < threshold × (1 - REVIEW_MARGIN) → OK, 그 사이 → REVIEW
 QI 하한이 threshold × (1 - REVIEW_MARGIN)(api.QI_MIN_CONF)이므로 결함이 하나라도 남으면 REVIEW 이상이다 —
 OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARGIN이 0이면 REVIEW 없이 NG·OK뿐이다
@@ -29,8 +30,6 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARG
 GPU·I/O 없는 순수 로직이다. 한 연결의 메서드는 모두 그 연결의 이벤트 루프에서 불린다.
 """
 
-from detect import filter_in_products
-
 # 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다. 2026-12-15 0.1 → 0: 0.1의 근거가 없어 REVIEW 구간을 없앴다
 # (tools/train_val_split.md §3). 0이면 하한 = threshold이고, 남은 결함은 모두 threshold 초과라 NG다 — REVIEW는 나오지 않는다
 REVIEW_MARGIN = 0.0
@@ -43,7 +42,7 @@ FEEDBACK_MODES = ("manual", "auto")
 
 def judge(products: list[dict], detections: list[dict], threshold: float) -> dict:
     """한 프레임의 inspect 메시지 본문. seq·frame_size·result_id·overlay_url은 호출자가 붙인다."""
-    found = filter_in_products(detections, products)
+    found = detections
     score = max((d["conf"] for d in found), default=0.0)
     if score > threshold * (1 + REVIEW_MARGIN):
         decision = "NG"

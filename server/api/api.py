@@ -5,7 +5,7 @@
 
 POST /predict (multipart, field "file") -> 사진 한 장 확인·테스트용 (result_id·DB 기록 없음). /ws와 같은 판정을 낸다.
     {
-      "products": PD 상자 [{label, conf, box}], "detections": 제품 상자 안의 QI 결함 [{label, conf, box}],
+      "products": PD 상자 [{label, conf, box}], "detections": QI 결함 [{label, conf, box}],
       "score": 결함 최대 conf (없으면 0), "threshold": QI conf 기준,
       "decision": OK/NG/REVIEW, "defect_label": 가장 확실한 결함 (OK면 null),
       "overlay_jpg": base64 JPEG (결함 상자를 그린 사진)
@@ -124,7 +124,7 @@ CONFIG = {
     "ld_conf": detect.LD_CONF, "ld_imgsz": detect.LD_IMGSZ,
     "pd_conf": detect.PD_CONF, "pd_imgsz": detect.PD_IMGSZ,
     "qi_conf": detect.QI_CONF, "qi_min_conf": round(QI_MIN_CONF, 6), "review_margin": REVIEW_MARGIN,
-    "tile": detect.TILE, "step": detect.STEP, "nms_iou": detect.NMS_IOU,
+    "tile": detect.TILE, "step": detect.STEP, "nms_iou": detect.NMS_IOU, "qi_region_conf": detect.QI_REGION_CONF,
     "inspect_frames": stream.INSPECT_FRAMES, "defect_min_frames": stream.DEFECT_MIN_FRAMES,
     "save_interval_s": SAVE_INTERVAL_S, "frame_jpeg_quality": FRAME_JPEG_QUALITY,
 }
@@ -148,8 +148,7 @@ def log_event(event: str, **fields) -> None:
 # GPU가 없으면(--gpus 누락) 요청을 받기 전에 여기서 멈추게 한다 (detect.DEVICE).
 _blank = np.zeros((detect.TILE, detect.TILE, 3), np.uint8)
 detect.scene_prob(ld_model, _blank)  # LD 모델에 detect.LD_CLASS가 없으면 여기서 KeyError로 멈춘다
-detect.find_products(pd_model, _blank)
-detect.inspect(qi_model, _blank, detect.QI_CONF)
+detect.inspect(qi_model, _blank, detect.QI_CONF, detect.find_products(pd_model, _blank)[1])
 
 log_event("startup", checkpoint=MODEL_ID, ld_classes=list(ld_model.names.values()),
           pd_classes=list(pd_model.names.values()), qi_classes=list(qi_model.names.values()),
@@ -208,16 +207,16 @@ def predict_endpoint(request: Request, file: UploadFile = File(...)) -> dict:
         log_event("predict", **req, status=422, error="not_inspect_scene", ms={"decode": ms(t0, t1), "ld": ms(t1, tl)})
         raise HTTPException(status_code=422, detail="검수 장면이 아닙니다.")
     with pd_lock:
-        products = detect.find_products(pd_model, image)
+        products, region = detect.find_products(pd_model, image)
     t2 = time.monotonic()
     if not products:
         log_event("predict", **req, status=422, error="product_not_found",
                   ms={"decode": ms(t0, t1), "ld": ms(t1, tl), "pd": ms(tl, t2)})
         raise HTTPException(status_code=422, detail="제품을 찾지 못했습니다.")
     with qi_lock:
-        detections = detect.inspect(qi_model, image, QI_MIN_CONF)
+        detections = detect.inspect(qi_model, image, QI_MIN_CONF, region)
     t3 = time.monotonic()
-    verdict = judge(products, detections, detect.QI_CONF)  # 제품 상자 밖의 결함은 여기서 빠진다
+    verdict = judge(products, detections, detect.QI_CONF)
     response = {
         "products": products,
         "detections": verdict["detections"],
@@ -236,7 +235,7 @@ def predict_endpoint(request: Request, file: UploadFile = File(...)) -> dict:
 
 def process_frame(data: bytes) -> tuple[np.ndarray, int | None, bool, bool, list[dict], list[dict], dict]:
     """/ws 프레임 하나: 디코딩 → LD → (검수장면이면) PD → (제품이 있으면) QI. 스레드에서 돈다.
-    반환: (BGR 프레임, rx_at, 이미지 파일 여부, 검수장면 여부, PD 상자, QI 결함(제품 상자 필터 전),
+    반환: (BGR 프레임, rx_at, 이미지 파일 여부, 검수장면 여부, PD 상자, QI 결함,
     ms {"decode", "ld"[, "pd"[, "qi"]]}). 기타장면이면 PD 상자·QI 결함은 빈 목록이고 "pd"가 없다.
     "qi"는 QI를 돌렸을 때만 있다. 읽을 수 없는 프레임은 read_frame의 예외가 그대로 간다.
     """
@@ -250,12 +249,12 @@ def process_frame(data: bytes) -> tuple[np.ndarray, int | None, bool, bool, list
     products, detections = [], []
     if scene:
         with pd_lock:
-            products = detect.find_products(pd_model, image)
+            products, region = detect.find_products(pd_model, image)
         t3 = time.monotonic()
         timing["pd"] = ms(t2, t3)
         if products:
             with qi_lock:
-                detections = detect.inspect(qi_model, image, QI_MIN_CONF)
+                detections = detect.inspect(qi_model, image, QI_MIN_CONF, region)
             timing["qi"] = ms(t3, time.monotonic())
     return image, rx_at, is_file, scene, products, detections, timing
 

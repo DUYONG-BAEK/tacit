@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS results (
   status       text NOT NULL DEFAULT 'pending',   -- 프레임 단위: 항상 done (옛 행: pending | done | failed)
   decision     text,                              -- OK | NG | REVIEW (프레임 단위: NG | REVIEW)
   defect_label text,                              -- 가장 확실한 결함 (OK면 NULL)
-  score        double precision,                  -- 제품 상자 안 결함의 최대 QI conf
+  score        double precision,                  -- 결함의 최대 QI conf
   scores       jsonb,                             -- 프레임 단위: [score]
   threshold    double precision,                  -- QI conf 기준 (detect.QI_CONF)
   detections   jsonb,                             -- 결함 [{label, conf, box}]

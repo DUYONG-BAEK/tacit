@@ -120,15 +120,17 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 ### 3.2 QI 추론 (`detect.inspect`)
 
-- 프레임 전체를 640×640 타일(간격 512, 겹침 128)로 덮어 추론한다. 마지막 타일은 프레임 끝에 맞춘다. 1920×1080이면 4×2 = 8타일, 3840×2160이면 32타일. 640보다 짧은 변은 타일 하나로 덮는다.
-- 타일의 상자를 프레임 좌표로 옮기고 **클래스별 NMS(IoU 0.5)** 로 겹친 타일의 중복을 정리한다. 간격 512·IoU 0.5는 AI팀 `qi_test.py`를 따랐다고 적혀 있었으나, 원본이 저장소에 없어 학습 때와 같은지 미확인이다 (2026-12-14).
+- AI팀 QI 검증 코드(`qi_validate.py`)와 같게 추론한다 (2026-12-16. 전에는 늘 프레임 전체·클래스별 NMS).
+- PD 상자(conf > `QI_REGION_CONF` 0.25, 클래스 무관) 전부를 감싸는 영역을 640×640 타일(간격 512, 겹침 128)로 덮어 추론한다. 그런 상자가 없으면 프레임 전체. 끝 칸은 그림 안으로 당긴다. 1440×1080 전체면 3×2 = 6타일. 640보다 짧은 변은 타일 하나로 덮는다. `QI_REGION_CONF`는 `PD_CONF`(제품 판정)와 따로 둔다 — `PD_CONF`를 바꿔도 영역은 검증 코드와 같다.
+- 타일의 상자를 프레임 좌표로 옮기고 **종류 무관 NMS(IoU 0.5, torchvision)** 로 겹친 타일의 중복을 정리한다.
+- 검증 코드와 다른 점: PD 상자(conf > `PD_CONF`)가 없으면 QI를 돌리지 않는다 (`NO_PRODUCT`, 2026-12-16 결정으로 유지).
 - 결함이 타일 경계에 걸치면 잘린 조각끼리 IoU가 낮아 상자가 2~4개 남을 수 있다. 판정(최대 conf)에는 영향이 없다.
 - QI는 640 타일로 학습했다 (학습 기록 imgsz 640, 데이터 `tile640`으로 확인). 원본은 4K다 — 학습 데이터셋의 val이 4K이고, 이 val을 서버의 타일 추론으로 재면 AI팀 성적과 같게 나온다 (그림 통째로는 거의 못 찾는다, 2026-12-15 `tools/train_val_split.md` §3). 1080p 프레임에서는 결함이 학습 때의 절반 크기로 보인다 — 가모델 단계에서는 그대로 두고, 운영 프레임으로 재학습할 때 맞춘다.
 
 ### 3.3 판정 — 프레임 한 장 (`stream.judge`)
 
-- **제품 상자 안의 결함만** 남긴다: 결함 상자의 **중심**이 어느 PD 상자 안(경계 포함)에 있으면 남기고, 아니면(배경) 버린다 (`detect.filter_in_products`).
-- **score** = 남은 결함의 최대 conf. 결함이 없으면 0.
+- QI 결함을 모두 판정에 쓴다. 2026-12-16 전에는 결함 중심이 PD 상자 안인 것만 남겼다(`filter_in_products`) — QI 검증 코드에 없는 단계라 뺐다. 그래서 영역(PD 상자들을 감싸는 사각형) 안의 배경, 타일이 영역 밖으로 나간 부분의 결함도 들어간다.
+- **score** = 결함의 최대 conf. 결함이 없으면 0.
 - **decision**: 기준값 `T = detect.QI_CONF`(§3.5)에 대해 `score > T × (1 + REVIEW_MARGIN)` → `NG`, `score < T × (1 - REVIEW_MARGIN)` → `OK`, 그 사이 → `REVIEW`. **2026-12-15부터 `REVIEW_MARGIN`이 0**이라 결함이 남으면 `NG`, 없으면 `OK`다 — `REVIEW`는 나오지 않는다 (전에는 ×0.9~×1.1, 근거가 없어 없앴다).
 - QI 추론 하한은 `T × (1 - REVIEW_MARGIN)`(지금 `T` 그대로)로 자동 계산한다. 그보다 낮은 결함은 판정을 OK에서 바꾸지 못하므로 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG(·REVIEW)면 `detections`가 1개 이상이다.
 - `defect_label` = 가장 확실한 결함 이름(`detections[0].label`), OK면 `null`.
@@ -178,7 +180,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 ### 3.6 `/predict` — 사진 한 장 확인용
 
-- `POST /predict` (multipart `file`) → `products`(PD 상자), `detections`(제품 상자 안의 QI 결함), `score`, `threshold`, `decision`, `defect_label`, `overlay_jpg`(base64). 좌표는 사진 픽셀(EXIF 회전 반영). `/ws`의 `inspect`와 같은 판정이다.
+- `POST /predict` (multipart `file`) → `products`(PD 상자), `detections`(QI 결함), `score`, `threshold`, `decision`, `defect_label`, `overlay_jpg`(base64). 좌표는 사진 픽셀(EXIF 회전 반영). `/ws`의 `inspect`와 같은 판정이다.
 - 400: 이미지가 아님·잘린 파일·해상도 초과(Pillow 한도의 2배). 422: LD가 기타장면으로 봄(`"검수 장면이 아닙니다."`, 2026-12-14) · 제품을 찾지 못함(`"제품을 찾지 못했습니다."`).
 - 운영 입구가 아니다. `result_id`·DB 기록이 없다. 배포 확인, 모델·기준값 바꾼 뒤 사진 확인에 쓴다.
 
@@ -258,7 +260,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | 테이블 | 내용 |
 |---|---|
 | `stations` | 등록된 스테이션. SQL로 추가한다 (§5 ⑥) |
-| `sessions` | `/ws` 세션. `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `api.CONFIG`: `checkpoint`, `ld_conf`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등 15개(2026-12-14 `ld_conf`·`ld_imgsz` 추가). 2026-11-23 전 세션은 `segment_end_s`·`confirm_window`·`confirm_hits`·`face_min_frames`), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
+| `sessions` | `/ws` 세션. `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `api.CONFIG`: `checkpoint`, `ld_conf`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등 16개(2026-12-14 `ld_conf`·`ld_imgsz`, 2026-12-16 `qi_region_conf` 추가). 2026-11-23 전 세션은 `segment_end_s`·`confirm_window`·`confirm_hits`·`face_min_frames`), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
 | `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`(결함 프레임 seq 전부, 2026-12-03), `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
 | `frames` | **제품 프레임 하나**: (`session_id`, `seq`), `product_id`, `ts`, `decision`, `score`, `defect_label`, `products`(PD 상자), `detections`, `frame_size`, `file`(사진 경로), `result_id`. 스테이션 하나당 초당 약 12행 (앱이 보내는 만큼) |
 | `feedback_log` | 피드백 변경 한 줄: `product_id`, `before`, `after`, `source`(live/history), `device`, `changed_at` |
@@ -1090,7 +1092,7 @@ docker run --rm --gpus '"device=0"' \
 - `--ld`·`--pd`·`--qi`는 바꿀 종류만 준다(모두 생략 가능 — 지금 모델만 확인·비교). 각각 **한 번만** 쓰고 파일을 이어 적는다 — 두 번 쓰면 마지막 것만 남는다. 줄 끝 `\` 뒤에 공백이 있으면 명령이 거기서 끊긴다.
 - 샘플은 사진은 그대로, 동영상은 초당 `--video-fps`(기본 2)장을 JPEG(quality 95, 게이트웨이와 같음)로 넣는다. 폴더는 하위 폴더까지 읽는다.
 - **"일치"는 기준과 같은 판정의 비율이지 정답률이 아니다.** `samples/`에 정답(라벨)이 없다. 어느 쪽이 맞는지는 비교 이미지를 사람이 본다.
-- 출력의 `OK 0.00`은 제품 상자 안에 하한(`QI_CONF × (1 - REVIEW_MARGIN)`, 지금 `QI_CONF` 그대로) 이상의 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
+- 출력의 `OK 0.00`은 QI 결함 중 하한(`QI_CONF × (1 - REVIEW_MARGIN)`, 지금 `QI_CONF` 그대로) 이상의 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
 - 임곗값이 여러 개면 가장 낮은 값으로 한 번 추론하고 높은 값은 결과를 걸러 얻는다 (NMS가 점수 순이라 값마다 따로 추론한 것과 같다). 값 개수가 늘어도 시간은 거의 같다.
 - 비교 이미지: 왼쪽 기준, 오른쪽 조합. 빨강 = 판정에 든 결함(결과 오버레이와 같은 그리기), 파랑 = PD 제품 상자. 파일은 `model_diff/<조합>/<프레임>_<기준 판정>_to_<조합 판정>.jpg`. 폴더 이름에 한글·괄호가 있어 경로는 따옴표로 감싼다.
 - 운영 `a4-api`와 같은 GPU를 잠깐 함께 쓴다 (모델이 작다).

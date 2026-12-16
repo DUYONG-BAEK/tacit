@@ -30,7 +30,7 @@
    - 게이트웨이는 answer를 만들기 전에 A4 API `/ws`에 먼저 연결해 확인한다.
    - `422`: `station_id`가 없거나 빈 값, `feedback_mode`가 manual·auto가 아님(없으면 auto). `403`: 등록되지 않은 스테이션. `503`: 판정 서버(A4 API 또는 DB)에 연결할 수 없음.
 3. 데이터 채널 메시지는 `/ws`와 같다 (`searching` / `inspect`, `A4_WEBRTC_API.md` §3). 게이트웨이는 고치지 않고 그대로 넘긴다.
-   - `inspect`는 제품이 보이는 프레임마다 온다 (앱이 보내는 만큼 — 지금 초당 약 12개). `decision`(OK / NG / REVIEW)과 `detections`(제품 상자 안의 결함)로 표시한다.
+   - `inspect`는 제품이 보이는 프레임마다 온다 (앱이 보내는 만큼 — 지금 초당 약 12개). `decision`(OK / NG / REVIEW)과 `detections`(결함)로 표시한다.
    - 메시지에 이미지는 없다. 서버가 저장한 결함 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙고, 이미지는 `GET http://<서버>:8080<overlay_url>`로 받는다.
 4. 연결 하나가 `/ws` 세션 하나다. 연결을 유지한 채 제품을 바꿔 가며 비춘다.
 5. **장애 시 게이트웨이가 연결을 닫는다.** A4 API 쪽 연결이 끊기거나 중계 중 예외가 나면 WebRTC 연결이 닫힌다. 앱은 연결 상태(`disconnected` 기준 권장)로 감지하고 새 `POST /offer`로 재연결한다 (새 세션). 끊긴 동안의 프레임은 판정되지 않고, 끊기기 전에 받은 `result_id`의 이미지는 그대로 조회할 수 있다.

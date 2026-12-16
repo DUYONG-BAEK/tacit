@@ -48,8 +48,8 @@ def matched(gts, dets, thr):
 
 
 def kept(r, method, conf):
-    """서버처럼 conf 이상이고 PD 제품 상자 안의 결함만. 제품이 없으면 서버는 QI를 돌리지 않으므로 없음."""
-    return detect.filter_in_products([d for d in r["dets"][method] if d["conf"] >= conf], r["products"])
+    """conf 이상인 결함. 제품이 없으면 서버는 QI를 돌리지 않으므로 없음."""
+    return [d for d in r["dets"][method] if d["conf"] >= conf] if r["products"] else []
 
 
 def save(img, r, dets):
@@ -83,8 +83,9 @@ for n in sorted(os.listdir(f"{D}/images")):
             c, cx, cy, bw, bh = map(float, line.split()[:5])
             gts.append({"label": qi.names[int(c)],
                         "box": [(cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h]})
-    r = {"name": n, "day": n[:8], "size": (w, h), "gts": gts, "products": detect.find_products(pd, img),
-         "dets": {"타일 (서버)": detect.inspect(qi, img, 0.1), "통째 640": whole(qi, img, 0.1)}}
+    products, region = detect.find_products(pd, img)
+    r = {"name": n, "day": n[:8], "size": (w, h), "gts": gts, "products": products,
+         "dets": {"타일 (서버)": detect.inspect(qi, img, 0.1, region), "통째 640": whole(qi, img, 0.1)}}
     data.append(r)
     if os.path.isdir(OUT):
         save(img, r, kept(r, METHODS[0], LOW))
@@ -96,7 +97,7 @@ print(f"PD가 제품을 못 찾은 사진 {sum(not r['products'] for r in data)}
 print(f"QI {detect.QI_MODEL.name}, PD {detect.PD_MODEL.name} (PD_CONF {detect.PD_CONF})")
 
 print("\n== 상자 단위  찾음 = 정답 상자 중 서버 결함과 IoU 이상 겹친 수(종류 무관), 종류 = 같은 종류로 겹친 수,"
-      "\n   정밀도 = 서버 결함 중 정답과 겹친 비율. 제품 상자 밖 결함은 뺀다 (서버와 같다)")
+      "\n   정밀도 = 서버 결함 중 정답과 겹친 비율. 제품이 없는 사진은 결함 0 (서버와 같다)")
 for method in METHODS:
     for conf in (0.1, 0.25, LOW):
         for thr in (0.1, 0.5):

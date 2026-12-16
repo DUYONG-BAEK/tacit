@@ -4,9 +4,9 @@
     read_frame(data)                         /ws 프레임 (게이트웨이의 I420 원본 또는 이미지 파일) -> (BGR, rx_at, 이미지 파일 여부)
     encode_jpeg(image, quality)              BGR -> JPEG 바이트 (제품 프레임 사진)
     scene_prob(ld, image)                    LD가 본 검수장면 확률 (긴 변 448로 줄여 추론). LD_CONF 이상이면 그 프레임을 PD로 넘긴다 (api.process_frame)
-    find_products(pd, image)                 PD 상자 목록. 하나라도 있으면(클래스 무관) 그 프레임을 QI로 넘긴다 (api.process_frame)
-    inspect(qi, image, conf)                 QI 결함 목록. 프레임을 640 타일로 덮어 추론 -> 프레임 좌표 -> 클래스별 NMS
-    filter_in_products(detections, products) 상자 중심이 어느 제품 상자 안에 있는 결함만 남긴다 (stream.judge)
+    find_products(pd, image)                 (PD 상자 목록, QI 영역). 상자가 하나라도 있으면(클래스 무관) 그 프레임을 QI로 넘긴다
+                                             (api.process_frame)
+    inspect(qi, image, conf, region)         QI 결함 목록. QI 영역을 640 타일로 덮어 추론 -> 프레임 좌표 -> 종류 무관 NMS
     draw(image, detections)                  결함 상자를 상자 바깥쪽 테두리로 그린 PIL 이미지 (결과 오버레이)
 
 검출 결과는 [{"label": 클래스 이름, "conf": 신뢰도, "box": [x1, y1, x2, y2]}] (프레임 픽셀 좌표, conf 내림차순).
@@ -18,6 +18,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
+import torchvision
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 MODEL_DIR = Path("models")  # 호스트 폴더를 읽기 전용으로 붙인다 (docker run -v $PWD/models:/app/models:ro)
@@ -46,10 +48,17 @@ PD_CONF = 0.25
 # 2026-12-15 0.4 → 0.25 (2026-12-14 전 0.3, 2026-12-03 전 0.25 — 그때는 REVIEW 구간 ×0.9~×1.1이 있었다)
 QI_CONF = 0.25
 # (2026-12-03 0.25 → 0.3)
-# QI 타일 크기·간격 (겹침 128px). TILE 640은 QI 학습 기록(imgsz 640, 데이터 tile640)으로 확인했다.
-# STEP·NMS_IOU는 AI팀 qi_test.py를 따랐다고 적혀 있었으나, 원본이 저장소에 없어 학습 때와 같은지 미확인 (2026-12-14)
+# QI 추론은 AI팀 QI 검증 코드(qi_validate.py, 2026-12-16 받음)와 같게 한다:
+#   1. PD 상자(conf > QI_REGION_CONF) 전부의 합집합 = 생산품 영역. 없으면 프레임 전체 (find_products)
+#   2. 그 영역을 TILE 타일 · 간격 STEP으로 덮는다. 끝 칸은 그림 안으로 당긴다 (_tile_origins)
+#   3. 타일마다 imgsz TILE로 추론 (BATCH장씩)
+#   4. 프레임 좌표로 옮긴 뒤 종류 무관 NMS (IoU NMS_IOU)
+# 검증 코드와 다른 점: PD 상자가 없으면(conf > PD_CONF) QI를 돌리지 않는다 (api.process_frame — 2026-12-16 결정으로 유지)
 TILE, STEP = 640, 512
-NMS_IOU = 0.5  # 겹친 타일에서 같은 자리가 두 번 잡힌 것 정리 (클래스별 NMS)
+NMS_IOU = 0.5
+BATCH = 16
+# QI 영역을 정하는 PD 신뢰도 — 검증 코드의 PD_REGION_CONF. PD_CONF(제품 판정)와 따로 둔다: PD_CONF를 바꿔도 QI 영역은 그대로
+QI_REGION_CONF = 0.25
 
 FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"  # 한글 클래스 이름용 (Dockerfile의 fonts-nanum)
 
@@ -103,41 +112,39 @@ def scene_prob(model, image: np.ndarray) -> float:
     return float(result.probs.data[index])
 
 
-def find_products(model, image: np.ndarray) -> list[dict]:
-    """PD 상자 목록 (클래스 무관). 비어 있으면 제품이 없는 프레임이다."""
-    result = model.predict(image, imgsz=PD_IMGSZ, conf=PD_CONF, device=DEVICE, verbose=False)[0]
-    return _as_list(model.names, *_boxes(result, 0, 0))
-
-
-def inspect(model, image: np.ndarray, conf: float) -> list[dict]:
-    """프레임 전체를 TILE 타일(간격 STEP)로 덮어 QI 추론 -> 프레임 좌표로 옮김 -> 클래스별 NMS.
-    conf 미만의 결함은 받지 않는다.
+def find_products(model, image: np.ndarray) -> tuple[list[dict], tuple[float, float, float, float]]:
+    """(PD 상자 목록 (클래스 무관, conf > PD_CONF), QI 영역 (x1, y1, x2, y2)).
+    상자 목록이 비어 있으면 제품이 없는 프레임이다. QI 영역 = conf > QI_REGION_CONF인 PD 상자 전부의 합집합,
+    없으면 프레임 전체 (qi_validate.region). 두 기준 중 낮은 값으로 한 번 추론하고 거른다 — NMS는 점수 순으로 고르므로
+    낮게 추론한 뒤 거른 결과는 그 값으로 추론한 결과와 같다 (Ultralytics처럼 conf > 기준으로 거른다).
     """
     h, w = image.shape[:2]
-    offsets = [(x, y) for y in _starts(h) for x in _starts(w)]
-    crops = [image[y:y + TILE, x:x + TILE] for x, y in offsets]
-    results = model.predict(crops, imgsz=TILE, conf=conf, device=DEVICE, verbose=False)
-    parts = [_boxes(r, x, y) for (x, y), r in zip(offsets, results, strict=True)]
+    result = model.predict(image, imgsz=PD_IMGSZ, conf=min(PD_CONF, QI_REGION_CONF), device=DEVICE, verbose=False)[0]
+    boxes = _as_list(model.names, *_boxes(result, 0, 0))
+    near = [b["box"] for b in boxes if b["conf"] > QI_REGION_CONF]
+    region = ((min(b[0] for b in near), min(b[1] for b in near), max(b[2] for b in near), max(b[3] for b in near))
+              if near else (0, 0, w, h))
+    return [b for b in boxes if b["conf"] > PD_CONF], region
+
+
+def inspect(model, image: np.ndarray, conf: float, region: tuple[float, float, float, float]) -> list[dict]:
+    """QI 영역(find_products)을 TILE 타일(간격 STEP)로 덮어 QI 추론 -> 프레임 좌표로 옮김 -> 종류 무관 NMS.
+    conf 이하의 결함은 받지 않는다. qi_validate.predict_tiles와 같다.
+    """
+    h, w = image.shape[:2]
+    offsets = _tile_origins(*region, w, h)
+    parts = []
+    for i in range(0, len(offsets), BATCH):
+        chunk = offsets[i:i + BATCH]
+        results = model.predict([image[y:y + TILE, x:x + TILE] for x, y in chunk], imgsz=TILE, conf=conf,
+                                device=DEVICE, verbose=False)
+        parts += [_boxes(r, x, y) for (x, y), r in zip(chunk, results, strict=True)]
     xyxy, cls, scores = (np.concatenate(p) for p in zip(*parts))
     if len(xyxy) == 0:
         return []
-    rects = [[x1, y1, x2 - x1, y2 - y1] for x1, y1, x2, y2 in xyxy.tolist()]
-    keep = np.asarray(cv2.dnn.NMSBoxesBatched(rects, scores.tolist(), cls.tolist(), conf, NMS_IOU), int).ravel()
+    keep = torchvision.ops.nms(torch.tensor(xyxy, dtype=torch.float32), torch.tensor(scores, dtype=torch.float32),
+                               NMS_IOU).numpy()
     return _as_list(model.names, xyxy[keep], cls[keep], scores[keep])
-
-
-def filter_in_products(detections: list[dict], products: list[dict]) -> list[dict]:
-    """결함 상자의 중심이 어느 제품 상자 안(경계 포함)에 있는 결함만 남긴다. 순서(conf 내림차순)는 유지한다.
-    제품 밖(배경)의 오탐을 버리기 위해서다. 제품 상자가 결함 부위를 덜 덮으면 그 결함도 버려진다.
-    """
-    boxes = [p["box"] for p in products]
-    kept = []
-    for d in detections:
-        x1, y1, x2, y2 = d["box"]
-        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-        if any(px1 <= cx <= px2 and py1 <= cy <= py2 for px1, py1, px2, py2 in boxes):
-            kept.append(d)
-    return kept
 
 
 def draw(image: np.ndarray, detections: list[dict]) -> Image.Image:
@@ -169,16 +176,18 @@ def draw(image: np.ndarray, detections: list[dict]) -> Image.Image:
     return out
 
 
-def _starts(length: int) -> list[int]:
-    """0부터 STEP 간격, 마지막 타일은 그림 끝에 맞춤 (1920 -> 0,512,1024,1280 / 1080 -> 0,440).
-    TILE보다 짧은 변은 타일 하나로 덮는다 (모델이 letterbox로 채운다).
+def _tile_origins(x1: float, y1: float, x2: float, y2: float, w: int, h: int) -> list[tuple[int, int]]:
+    """영역(x1..x2, y1..y2)을 덮는 TILE 칸의 왼쪽 위 (x, y) — 그림 밖으로 나가지 않게 끝을 당긴다.
+    qi_validate.tile_origins 그대로 (1440×1080 전체 -> x 0,512,800 · y 0,440). TILE보다 짧은 변은 칸 하나이고
+    모델이 letterbox로 채운다.
     """
-    if length <= TILE:
-        return [0]
-    s = list(range(0, length - TILE + 1, STEP))
-    if s[-1] + TILE < length:
-        s.append(length - TILE)
-    return s
+    def axis(a, b, n):
+        a, b = max(0, int(a)), min(n, int(b))
+        if b - a <= TILE:
+            return [max(0, min(a, n - TILE))]
+        xs = list(range(a, b - TILE, STEP)) + [b - TILE]
+        return sorted({max(0, min(x, n - TILE)) for x in xs})
+    return [(ox, oy) for oy in axis(y1, y2, h) for ox in axis(x1, x2, w)]
 
 
 def _boxes(result, dx: int, dy: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
