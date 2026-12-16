@@ -182,8 +182,44 @@ docker run --rm --entrypoint sh a4-api -c 'sha256sum detect.py stream.py'
 git fetch origin claude/dazzling-cannon-rwl0aw && git show FETCH_HEAD:./api/detect.py > /tmp/detect.py && git show FETCH_HEAD:./api/stream.py > /tmp/stream.py
 ```
 
-### 6.5 QI — 아직 재지 않음
+### 6.5 QI — 데이터셋 확인 (2026-12-16), 아직 재지 않음
 
-- 서버의 `datasets/qi/`: `val/` · `README.txt` · `classes.txt` · `data.yaml` · `manifest.tsv` · `notes.json` (2026-12-16 `ls`).
-- QI val은 데이터셋이 train/val을 나눠 두어 따로 만들 필요가 없다 (`qi_validate.py` 설명: "val 을 그대로 쓴다").
+`datasets/qi/`: `val/`(`images/` · `labels/`) · `README.txt` · `classes.txt` · `data.yaml` · `manifest.tsv` · `notes.json`. train 사진은 서버에 없다.
+
+- 클래스 18개 (`classes.txt` = `data.yaml` = `notes.json`): 0 칩찍힘 … 9 비닐찍힘 · 12 이물찍힘 · 13 굴곡 · 15 소재불량 · 16 미성형 · 17 크랙. `notes.json`: `made` 2026-12-04T19:00:27, `round` 83판 — 서버 QI 모델 파일 이름(`…20261204190027`)과 시각이 같다. README: "r83s2 … 12-04 18:48 끝 — 이 묶음의 모델".
+- `manifest.tsv`: train 19042 · val 121.
+- `val/`: 사진 121 · 라벨 121 (라벨 없는 사진 0).
+
+| val | 사진 크기 | 사진 | 빈 라벨 | 상자 | 종류별 상자 | 0~1 밖 값 |
+|---|---|---|---|---|---|---|
+| 20260923 | 2160×3840 | 66 | 12 | 73 | 이물찍힘 35 · 칩찍힘 15 · 소재불량 12 · 비닐찍힘 11 | 0 |
+| 20261001 | 3840×2160 | 55 | 8 | 49 | 굴곡 19 · 미성형 19 · 크랙 10 · 칩찍힘 1 | 0 |
+
+- 합계 상자 122 · 종류별 수가 README의 val("121장 · 상자 122 (이물찍힘 35, 미성형 19, 굴곡 19, 칩찍힘 16, 소재불량 12, 비닐찍힘 11, 크랙 10)")과 같다.
+- README의 성적 (val 정답 v3, 122곳 · 찾음 / 종류까지 / 정밀도): **83판s2** conf 0.1 74 / 50 / 48%, conf 0.25 64 / 45 / 64%. README의 추론은 PD 합집합 영역 → 640 타일 → NMS(`qi_validate.py`와 같은 순서). 그 성적을 낸 "같은 자리" 잣대와 PD 모델은 README에 없다 — 모름.
 - 재는 방법: `qi_validate.py`는 zip(`val/images`, `val/labels`)을 받는다. 고치지 않고 돌리려면 val 폴더를 같은 꼴의 zip으로 묶어 넣는다.
+
+```bash
+# 확인한 명령 (GPU 필요 없음)
+docker run --rm -i -v $PWD/datasets/qi/val:/data/val:ro a4-api python - <<'PY'
+import collections, os
+from PIL import Image
+imgs = sorted(os.listdir('/data/val/images'))
+labs = set(os.listdir('/data/val/labels'))
+print('사진', len(imgs), '라벨 파일', len(labs))
+print('라벨 없는 사진', [n for n in imgs if os.path.splitext(n)[0] + '.txt' not in labs][:5])
+c = collections.Counter()
+for n in imgs:
+    day = n[:8]
+    w, h = Image.open(f'/data/val/images/{n}').size
+    c[day, '사진', f'{w}x{h}'] += 1
+    lab = f'/data/val/labels/{os.path.splitext(n)[0]}.txt'
+    lines = [l.split() for l in open(lab, encoding='utf-8') if l.strip()] if os.path.exists(lab) else []
+    c[day, '빈 라벨 사진', ''] += not lines
+    for p in lines:
+        c[day, '상자 종류', p[0]] += 1
+        c[day, '0~1 밖 값이 있는 상자', ''] += any(not 0 <= float(v) <= 1 for v in p[1:5])
+for k, v in sorted(c.items()):
+    print(*k, v)
+PY
+```
