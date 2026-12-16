@@ -21,9 +21,9 @@
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
   <tr><th style="width:18%">단계</th><th>규칙</th></tr>
-  <tr><td>검수장면 판정 (LD, 2026-12-14)</td><td>프레임마다 먼저 LD(분류). 검수장면 확률이 0.5 이상(<code>detect.LD_CONF</code>)이면 PD로. 아니면 PD·QI를 돌리지 않고 <code>searching</code>(<code>not_inspect_scene</code>) — 진행 중이던 면 검사는 제품 없음과 같이 끊긴다. 화면 가운데 정사각형만 본다(Ultralytics 분류 전처리)</td></tr>
+  <tr><td>검수장면 판정 (LD, 2026-12-14)</td><td>프레임마다 먼저 LD(분류). 검수장면 확률이 0.5 이상(<code>detect.LD_CONF</code>)이면 PD로. 아니면 PD·QI를 돌리지 않고 <code>searching</code>(<code>not_inspect_scene</code>) — 진행 중이던 면 검사는 제품 없음과 같이 끊긴다. 프레임을 긴 변 448로 줄인 뒤(LD 데이터셋 그림과 같게, 2026-12-16) 화면 가운데 정사각형만 본다(Ultralytics 분류 전처리 — 높이 전체, 4:3이면 폭의 75%)</td></tr>
   <tr><td>제품 탐지 (PD)</td><td>프레임마다 전체를 640으로 줄여 PD. 상자가 하나라도 있으면(엣지·상면·하면비닐 중, 신뢰도 0.25 초과 = Ultralytics 기본값 — <code>detect.PD_CONF</code>, 2026-12-15 전 0.4, 2026-12-14 전 0.3, 2026-12-03 전 0.25) 그 프레임을 QI로. 없으면 <code>searching</code>. 크기·위치 조건은 없다</td></tr>
-  <tr><td>불량 탐지 (QI)</td><td>같은 프레임 <strong>전체</strong>를 640 타일(간격 512)로 덮어 추론 → 결함 상자의 중심이 PD 상자 안인 것만 남긴다(배경 오탐 제거)</td></tr>
+  <tr><td>불량 탐지 (QI)</td><td>AI팀 QI 검증 코드와 같게(2026-12-16): PD 상자(신뢰도 0.25 초과, <code>detect.QI_REGION_CONF</code>) 전부를 감싸는 영역을 640 타일(간격 512)로 덮어 추론 → 종류 무관 NMS(IoU 0.5). 결함은 모두 판정에 쓴다 (전에는 프레임 전체를 덮고, 결함 중심이 PD 상자 안인 것만 남겼다)</td></tr>
   <tr><td>프레임 판정</td><td>점수 = 남은 결함의 최대 신뢰도. 기준값 T = 0.25(<code>detect.QI_CONF</code> = Ultralytics 기본값. 2026-12-15 전 0.4, 2026-12-14 전 0.3, 2026-12-03 전 0.25) → T 초과 NG, 없으면 OK. REVIEW(애매)는 2026-12-15에 없앴다 (전에는 T×0.9~T×1.1)</td></tr>
   <tr><td>면 검사 (2026-11-23)</td><td>한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨. 같은 면이 <strong>연속 8장</strong>(<code>INSPECT_FRAMES</code>, 2026-12-03 전 5장)이면 검사 1건 → <code>product_end</code>. 8장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임이면 처음 상태로 — 끊긴 검사는 미완료(<code>incomplete</code>·<code>disconnect</code>)로 기록만 하고 앱에는 보내지 않는다. 8장 뒤에도 같은 면이면 새 검사(같은 면 16장 = 2건). 제품 경계는 보지 않는다 — 현장에서는 제품이 화면에서 완전히 사라지지 않아 전의 "1초 무소식이면 제품 끝"이 오지 않았다</td></tr>
   <tr><td>판정</td><td>8장 중 결함(NG·REVIEW) 프레임이 <strong>2장 이상</strong>(<code>DEFECT_MIN_FRAMES</code>, 2026-12-03 전 5장 중 1장)이면 FAIL — NG가 있으면 <code>ai_decision</code> NG, 없으면 REVIEW. 아니면 PASS. 결함 종류·대표 프레임(<code>best_seq</code>) = 점수가 가장 높은 결함 프레임(PASS면 마지막 프레임). <code>defect_seqs</code> = 결함 프레임 seq 전부(seq 순, 2026-12-03) — 폰이 불합격 사진을 전부 보인다</td></tr>

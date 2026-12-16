@@ -51,7 +51,8 @@ IMGSZ = {"LD": (detect.LD_IMGSZ, "detect.LD_IMGSZ"), "PD": (detect.PD_IMGSZ, "de
          "QI": (detect.TILE, "detect.TILE·STEP (QI 타일 격자)")}
 RUN = {"LD": ("scene_prob", lambda model, frame: detect.scene_prob(model, frame)),
        "PD": ("find_products", lambda model, frame: detect.find_products(model, frame)),
-       "QI": ("inspect", lambda model, frame: detect.inspect(model, frame, QI_MIN_CONF))}
+       "QI": ("inspect", lambda model, frame: detect.inspect(model, frame, QI_MIN_CONF,
+                                                             (0, 0, frame.shape[1], frame.shape[0])))}  # 프레임 전체
 
 
 def stamp(path: Path) -> str:
@@ -203,7 +204,8 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
     임곗값마다 다시 추론하지 않는다: 가장 낮은 값으로 한 번 추론하고, 높은 값은 결과를 걸러 얻는다.
     NMS(Ultralytics 안·detect.inspect의 타일 NMS)는 점수 순으로 고르므로, 어떤 상자가 남을지는 그보다
     점수가 높은 상자만 정한다 — 낮게 추론한 뒤 거른 결과는 그 값으로 추론한 결과와 같다.
-    Ultralytics와 cv2 모두 conf > 기준으로 남기므로 거를 때도 >를 쓴다."""
+    Ultralytics는 conf > 기준으로 남기므로 거를 때도 >를 쓴다.
+    QI는 PD가 정한 영역(detect.find_products)만 덮으므로 PD 모델 × QI 모델마다 한 번씩 돌린다."""
     ld_confs, pd_confs, qi_confs = args.ld_conf, args.pd_conf, args.qi_conf
     detect.PD_CONF = min([*pd_confs, BASE_PD_CONF])  # find_products가 이 값을 읽는다
     qi_floor = min([*qi_confs, BASE_QI_CONF]) * (1 - REVIEW_MARGIN)
@@ -215,10 +217,10 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
         l, p, q, lc, pc, qc = combo
         if row[1][l] < lc:
             return "NOT_SCENE", 0.0, [], []
-        products = [x for x in row[2][p] if x["conf"] > pc]
+        products = [x for x in row[2][p][0] if x["conf"] > pc]
         if not products:
             return "NO_PRODUCT", 0.0, [], []
-        found = [x for x in row[3][q] if x["conf"] > qc * (1 - REVIEW_MARGIN)]  # api.QI_MIN_CONF와 같은 식
+        found = [x for x in row[3][p, q] if x["conf"] > qc * (1 - REVIEW_MARGIN)]  # api.QI_MIN_CONF와 같은 식
         verdict = judge(products, found, qc)
         return verdict["decision"], verdict["score"], products, verdict["detections"]
 
@@ -242,9 +244,10 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
             pd_out[key] = detect.find_products(model, image)
             times[key] += time.monotonic() - t
         for key, model in qis.items():
-            t = time.monotonic()
-            qi_out[key] = detect.inspect(model, image, qi_floor)
-            times[key] += time.monotonic() - t
+            for p in pds:
+                t = time.monotonic()
+                qi_out[p, key] = detect.inspect(model, image, qi_floor, pd_out[p][1])
+                times[key] += (time.monotonic() - t) / len(pds)
         row = (name, ld_out, pd_out, qi_out)
         # 비교 이미지용 바이트는 판정이 바뀐 프레임만 남긴다 (데이터셋이 크면 전부 들고 있을 수 없다)
         base_decision = decide(row, base)[0]
