@@ -33,6 +33,8 @@ python3 tools/make_val.py
 #         만듦: datasets/ld_val 0_검수장면 321 · 1_기타장면 269 / datasets/pd_val 사진 52 · 라벨 52
 ```
 
+**다시 만듦 (2026-12-16, ohsungsa)** — 옛 `ld_val`·`pd_val`을 지우고 이 목록으로 다시 만들었다: `ld_val` 0_검수장면 321 · 1_기타장면 269, `pd_val` 사진 52 · 라벨 52 (같은 목록·같은 확인을 셸 명령으로 돌렸다).
+
 만든 뒤 PD는 §2의 "후보 확인" 명령으로 재서 `train_metrics`와 같은지 본다. AI팀 `pd_validate.py`에는 `tools/val_lists/pd_val.tsv`를 목록으로 줄 수 있다.
 
 ---
