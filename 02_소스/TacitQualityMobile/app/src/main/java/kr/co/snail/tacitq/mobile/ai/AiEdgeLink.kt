@@ -74,7 +74,7 @@ class AiEdgeLink(
     private val feedbackMode: String = FeedbackMode.AUTO,
     /** HMD 조준 화면 진행 안내(제품을 비춰 주세요 · 검사 중) */
     onHint: (text: String, tone: String) -> Unit = { _, _ -> },
-    /** 실시간 결함 표시(HMD LIVE · M-07) — NG·REVIEW 프레임과 지우는 순간 */
+    /** 실시간 결함 표시(HMD LIVE · M-07) — NG 프레임과 지우는 순간 */
     onLive: (LiveMark) -> Unit = {},
     /** 면 검사 완료(서버 product_end) — 최근 검사 카드 · HMD 직전 결과 · 진동 */
     onProduct: (AiProduct) -> Unit = {},

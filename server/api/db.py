@@ -4,7 +4,7 @@ api.py가 기동 시(lifespan) init(), 종료 시 close()를 부른다. 함수�
 asyncio.to_thread로, 엔드포인트에서는 스레드풀(동기 def)에서 부른다.
 DATABASE_URL은 init()에서만 읽는다.
 
-results 한 행 = /ws에서 저장한 결함 프레임(NG·REVIEW) 하나 (연결마다 1초에 1장, 실시간 확대 보기용). 오버레이를 쓴 뒤 done으로 넣는다.
+results 한 행 = /ws에서 저장한 결함 프레임(NG) 하나 (연결마다 1초에 1장, 실시간 확대 보기용). 오버레이를 쓴 뒤 done으로 넣는다.
 products 한 행 = 면 검사 1건 (2026-11-23 전 행은 제품 하나, PLAN_product_feedback.md §5). 시작 때 넣고(insert_product),
 끝날 때 채운다(end_product). 끊긴 검사(incomplete·disconnect)는 decision이 NULL이다.
 frames 한 행 = 제품이 보인 프레임 하나 (사진 파일 경로 포함). feedback_log 한 행 = 피드백 변경 하나.
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS results (
   station_id   text REFERENCES stations,
   attempt      int NOT NULL,                      -- 프레임 단위: seq
   status       text NOT NULL DEFAULT 'pending',   -- 프레임 단위: 항상 done (옛 행: pending | done | failed)
-  decision     text,                              -- OK | NG | REVIEW (프레임 단위: NG | REVIEW)
+  decision     text,                              -- OK | NG (프레임 단위: NG. 2026-12-15 전 옛 행에는 REVIEW도 있다)
   defect_label text,                              -- 가장 확실한 결함 (OK면 NULL)
   score        double precision,                  -- 결함의 최대 QI conf
   scores       jsonb,                             -- 프레임 단위: [score]
@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS products (
   ended_at       timestamptz,                   -- NULL: 끝나지 않음 (서버가 기록 중 멈춤)
   end_reason     text,                          -- done | incomplete | disconnect (옛 행: gap | disconnect)
   decision       text,                          -- PASS | FAIL (끊긴 검사는 NULL)
-  ai_decision    text,                          -- OK | NG | REVIEW
+  ai_decision    text,                          -- OK | NG (2026-12-15 전 옛 행에는 REVIEW도 있다)
   defect_label   text,
   frames         int NOT NULL DEFAULT 0,
   defect_frames  int NOT NULL DEFAULT 0,
@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS frames (
   seq          int NOT NULL,
   product_id   text NOT NULL REFERENCES products,
   ts           timestamptz NOT NULL,
-  decision     text NOT NULL,                   -- OK | NG | REVIEW
+  decision     text NOT NULL,                   -- OK | NG (2026-12-15 전 옛 행에는 REVIEW도 있다)
   score        double precision NOT NULL,
   defect_label text,
   products     jsonb NOT NULL,                  -- PD 상자
@@ -327,13 +327,12 @@ def list_products(station: str | None, start, end, feedback: list[str] | None, d
 def summary(station: str | None, start, end, face: str | None = None) -> dict:
     """기간·스테이션(·면)의 제품 건수 요약. 범위는 list_products와 같다(started_at, end 미포함).
     total·pass·fail은 판정이 있는 제품만, incomplete는 판정이 없는 제품(끊긴 검사·진행 중),
-    feedback은 판정이 있는 제품의 작업자 확인 상태별 건수. review(2026-12-08)는 판정이 있는 제품 중 AI 판정이 애매(REVIEW)인 수."""
+    feedback은 판정이 있는 제품의 작업자 확인 상태별 건수."""
     where, args = _scope(station, start, end, face)
     counts = ["COUNT(*) FILTER (WHERE decision IS NOT NULL) AS total",
               "COUNT(*) FILTER (WHERE decision = 'PASS') AS pass",
               "COUNT(*) FILTER (WHERE decision = 'FAIL') AS fail",
-              "COUNT(*) FILTER (WHERE decision IS NULL) AS incomplete",
-              "COUNT(*) FILTER (WHERE decision IS NOT NULL AND ai_decision = 'REVIEW') AS review"]
+              "COUNT(*) FILTER (WHERE decision IS NULL) AS incomplete"]
     counts += [f"COUNT(*) FILTER (WHERE decision IS NOT NULL AND feedback = '{v}') AS fb_{v.lower()}"
                for v in FEEDBACK_STATES]
     sql = f"SELECT {', '.join(counts)} FROM products" + (" WHERE " + " AND ".join(where) if where else "")
@@ -342,7 +341,7 @@ def summary(station: str | None, start, end, face: str | None = None) -> dict:
     total = row["total"]
     return {"total": total, "pass": row["pass"], "fail": row["fail"],
             "fail_rate": round(row["fail"] / total, 4) if total else None,
-            "incomplete": row["incomplete"], "review": row["review"],
+            "incomplete": row["incomplete"],
             "feedback": {v: row[f"fb_{v.lower()}"] for v in FEEDBACK_STATES}}
 
 
@@ -356,7 +355,7 @@ BUCKETS = {
 
 def stats(station: str | None, start, end, face: str | None, bucket: str, tz: str) -> dict:
     """통계 탭(앱 M-08, 2026-12-08) — 범위는 summary와 같다(스테이션 · 기간 · 면). 판정이 있는 검사만 센다(끊긴 검사는 summary.incomplete).
-      summary  = summary()와 같다(+ review)
+      summary  = summary()와 같다
       faces    = 면별 [{face, total, pass, fail}] — face가 없는 옛 행은 face null
       defects  = 결함 종류별 [{label, count, faces: {면: 수}}], 많은 순 — 불합격 검사의 결함 종류(검사마다 하나)
       series   = 추이 [{t, total, fail}], t 순 — bucket(hour2·day·month)으로 자른 서버 시간대 시각. 검사가 없는 칸은 없다(앱이 채운다)

@@ -19,7 +19,7 @@ GPU·I/O 없는 순수 로직이다(시각은 밖에서 넣는다). 한 연결�
 """
 
 STATS_S = 5.0  # ws_stats 간격 — 앱 통신 로그·게이트웨이 video_stats의 5초 요약과 같다
-DECISIONS = ("OK", "REVIEW", "NG")
+DECISIONS = ("OK", "NG")
 STATES = ("searching", "inspect", "product_end")
 
 

@@ -23,8 +23,8 @@ android {
         applicationId = "kr.co.snail.tacitq.mobile"
         minSdk = 30
         targetSdk = 34
-        versionCode = 6             // 2026-12-08 M-08 통계 탭 · M-05 면·결함 종류 조건 · 5 M-05 "다시 조회" 위치·이름 · 4 앱 버전 표시 · M-05 날짜·시각 조회 · ID 복사 · M-07 검사 전 항목 · 3 안내 쪽지(HINT) 최신 1개 · 단조 시계 · 2026-12-02 2 쪽지 규격 2 (hmd/HmdProtocol.kt) · 영상 전송 선택
-        versionName = "0.4.0"
+        versionCode = 7             // 2026-12-21 REVIEW(애매) 삭제 — M-08 애매 판정 칸 · 불합격 (REVIEW) 배지 · 노랑 결함 표시 · 2026-12-08 6 M-08 통계 탭 · M-05 면·결함 종류 조건 · 5 M-05 "다시 조회" 위치·이름 · 4 앱 버전 표시 · M-05 날짜·시각 조회 · ID 복사 · M-07 검사 전 항목 · 3 안내 쪽지(HINT) 최신 1개 · 단조 시계 · 2026-12-02 2 쪽지 규격 2 (hmd/HmdProtocol.kt) · 영상 전송 선택
+        versionName = "0.4.1"
         ndk { abiFilters += "arm64-v8a" }
 
         // 프로파일 기본값 — 서버에서 내려받기 전 폴백으로 쓴다 (TB_PART_PROFILE)

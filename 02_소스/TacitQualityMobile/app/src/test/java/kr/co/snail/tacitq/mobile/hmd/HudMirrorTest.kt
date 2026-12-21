@@ -19,7 +19,6 @@ class HudMirrorTest {
         assertEquals("✕ 불량 · 칩찍힘", ng.big); assertEquals(HudMirror.Tone.BAD, ng.bigTone)
         assertEquals("● REC · ST-02", ng.topLeft)
         assertTrue(ng.marks)
-        assertEquals("? 애매 · 이물찍힘", HudMirror.view(aim, hint, LiveMark("REVIEW", "이물찍힘"), null).big)
         assertEquals("지움(d=null)이면 HINT", "검사 중", HudMirror.view(aim, hint, LiveMark.CLEAR, null).big)
     }
 

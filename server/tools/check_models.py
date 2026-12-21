@@ -36,16 +36,16 @@ from PIL import Image, ImageDraw, ImageFont
 from ultralytics import YOLO, settings
 
 import detect
-from stream import REVIEW_MARGIN, judge
+from stream import judge
 
 settings.update({"sync": False})  # api.py와 같이 사용 통계 전송을 끈다
 # api.QI_MIN_CONF와 같은 값 — api는 import하면 모델을 올리고 DB에 붙으므로 여기서 계산한다
-QI_MIN_CONF = detect.QI_CONF * (1 - REVIEW_MARGIN)
+QI_MIN_CONF = detect.QI_CONF
 BASE_PD_CONF, BASE_QI_CONF = detect.PD_CONF, detect.QI_CONF  # 비교 기준 (compare가 detect.PD_CONF를 바꾸기 전 값)
 BASE_LD_CONF = detect.LD_CONF
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv"}
-ORDER = ["NOT_SCENE", "NO_PRODUCT", "OK", "REVIEW", "NG"]  # NOT_SCENE: LD가 기타장면으로 봄
+ORDER = ["NOT_SCENE", "NO_PRODUCT", "OK", "NG"]  # NOT_SCENE: LD가 기타장면으로 봄
 TASK = {"LD": "classify", "PD": "detect", "QI": "detect"}
 IMGSZ = {"LD": (detect.LD_IMGSZ, "detect.LD_IMGSZ"), "PD": (detect.PD_IMGSZ, "detect.PD_IMGSZ"),
          "QI": (detect.TILE, "detect.TILE·STEP (QI 타일 격자)")}
@@ -208,7 +208,7 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
     QI는 PD가 정한 영역(detect.find_products)만 덮으므로 PD 모델 × QI 모델마다 한 번씩 돌린다."""
     ld_confs, pd_confs, qi_confs = args.ld_conf, args.pd_conf, args.qi_conf
     detect.PD_CONF = min([*pd_confs, BASE_PD_CONF])  # find_products가 이 값을 읽는다
-    qi_floor = min([*qi_confs, BASE_QI_CONF]) * (1 - REVIEW_MARGIN)
+    qi_floor = min([*qi_confs, BASE_QI_CONF])
     base = (base_ld, base_pd, base_qi, BASE_LD_CONF, BASE_PD_CONF, BASE_QI_CONF)
     combos = [c for c in itertools.product(lds, pds, qis, ld_confs, pd_confs, qi_confs) if c != base]
 
@@ -220,7 +220,7 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
         products = [x for x in row[2][p][0] if x["conf"] > pc]
         if not products:
             return "NO_PRODUCT", 0.0, [], []
-        found = [x for x in row[3][p, q] if x["conf"] > qc * (1 - REVIEW_MARGIN)]  # api.QI_MIN_CONF와 같은 식
+        found = [x for x in row[3][p, q] if x["conf"] > qc]  # api.QI_MIN_CONF와 같은 식
         verdict = judge(products, found, qc)
         return verdict["decision"], verdict["score"], products, verdict["detections"]
 
@@ -313,7 +313,7 @@ def main() -> None:
     parser.add_argument("--pd-conf", nargs="+", type=float, default=[BASE_PD_CONF],
                         help=f"비교할 PD_CONF 값들 (기본: 지금 코드 값 {BASE_PD_CONF})")
     parser.add_argument("--qi-conf", nargs="+", type=float, default=[BASE_QI_CONF],
-                        help=f"비교할 QI_CONF 값들 (기본: 지금 코드 값 {BASE_QI_CONF}). 하한은 값 × (1 - REVIEW_MARGIN)")
+                        help=f"비교할 QI_CONF 값들 (기본: 지금 코드 값 {BASE_QI_CONF}). QI 추론 하한도 이 값")
     args = parser.parse_args()
 
     print(f"ultralytics {ultralytics.__version__}  LD_IMGSZ {detect.LD_IMGSZ}  PD_IMGSZ {detect.PD_IMGSZ}  "

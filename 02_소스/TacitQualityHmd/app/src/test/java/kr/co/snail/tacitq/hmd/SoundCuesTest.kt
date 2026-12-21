@@ -46,7 +46,7 @@ class SoundCuesTest {
     @Test fun `검사 결과 - 불합격은 부저, 합격은 합격음, 모르는 값은 소리 없음`() {
         assertEquals(Cue.FAIL, SoundCues.onResult("FAIL"))
         assertEquals(Cue.PASS, SoundCues.onResult("PASS"))
-        assertNull(SoundCues.onResult("REVIEW"))
+        assertNull(SoundCues.onResult("UNKNOWN"))
     }
 
     @Test fun `검사 중 안내마다 삐빅 - 조준 화면의 INFO 만`() {

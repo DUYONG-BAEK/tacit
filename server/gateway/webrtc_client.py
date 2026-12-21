@@ -94,7 +94,7 @@ class Report:
     def summary(self) -> None:
         self.flush()
         d = self.decisions
-        print(f"요약: inspect {sum(d.values())} (OK {d['OK']} / REVIEW {d['REVIEW']} / NG {d['NG']}), "
+        print(f"요약: inspect {sum(d.values())} (OK {d['OK']} / NG {d['NG']}), "
               f"저장 {self.saved}, 제품 {sum(self.products.values())} (PASS {self.products['PASS']} / "
               f"FAIL {self.products['FAIL']})")
 

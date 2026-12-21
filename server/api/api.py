@@ -7,7 +7,7 @@ POST /predict (multipart, field "file") -> 사진 한 장 확인·테스트용 (
     {
       "products": PD 상자 [{label, conf, box}], "detections": QI 결함 [{label, conf, box}],
       "score": 결함 최대 conf (없으면 0), "threshold": QI conf 기준,
-      "decision": OK/NG/REVIEW, "defect_label": 가장 확실한 결함 (OK면 null),
+      "decision": OK/NG, "defect_label": 가장 확실한 결함 (OK면 null),
       "overlay_jpg": base64 JPEG (결함 상자를 그린 사진)
     }
 좌표는 사진 픽셀 좌표(EXIF 회전 반영)다.
@@ -24,7 +24,7 @@ WebSocket /ws — 앱이 프레임(JPEG 등 이미지 바이너리)을 계속 �
     inspect에는 product_id(면 검사 ID), face(검사 중인 면), count(그 검사의 몇 번째 장), rx_at도 붙는다
     (PLAN_product_feedback.md §3.2)
     {"state": "product_end", "product_id", "face", …}  면 검사가 완료될 때 한 번 (PLAN_product_feedback.md §3.3)
-판정 규칙과 면 검사는 stream.py. 결함 프레임(NG·REVIEW)은 연결마다 SAVE_INTERVAL_S에 한 장까지 오버레이·results 행을
+판정 규칙과 면 검사는 stream.py. 결함 프레임(NG)은 연결마다 SAVE_INTERVAL_S에 한 장까지 오버레이·results 행을
 남기고, 그 프레임의 inspect에만 result_id·overlay_url이 붙는다 (나머지는 null). 제품 프레임은 전부 사진(JPEG)과 frames 행을
 남긴다. inspect를 먼저 보내고 저장은 뒤에서(연결마다 한 줄로 차례대로) 한다.
 프레임은 게이트웨이의 I420 원본(detect.read_frame) 또는 이미지 파일. 읽을 수 없는 프레임은 메시지 없이 건너뛴다.
@@ -81,16 +81,15 @@ from day_range import day_range
 import detect
 import stream
 import ws_stats
-from stream import FEEDBACK_MODES, REVIEW_MARGIN, Inspections, Searching, initial_feedback, judge
+from stream import FEEDBACK_MODES, Inspections, Searching, initial_feedback, judge
 
 # Ultralytics는 기본값으로 사용 통계(추론 포함)를 외부로 보낸다 — 판정 서버에서는 끈다 (DEPLOY.md §7).
 settings.update({"sync": False})
 ld_model = YOLO(str(detect.LD_MODEL))
 pd_model = YOLO(str(detect.PD_MODEL))
 qi_model = YOLO(str(detect.QI_MODEL))
-# QI 추론 하한. 이보다 낮은 결함은 점수를 QI_CONF × (1 - REVIEW_MARGIN) 아래로 두어 OK 판정을 바꾸지
-# 않으므로 받지 않는다 — 기준값은 detect.QI_CONF 하나다.
-QI_MIN_CONF = detect.QI_CONF * (1 - REVIEW_MARGIN)
+# QI 추론 하한 = 판정 기준값. 이 값을 넘는 결함이 하나라도 남으면 NG다 — 기준값은 detect.QI_CONF 하나다.
+QI_MIN_CONF = detect.QI_CONF
 # Ultralytics 모델은 스레드 안전하지 않다 — 모델마다 한 번에 한 호출만. 락을 모델별로 둬서
 # 한 연결의 QI가 도는 동안 다른 연결·/predict의 LD·PD는 돌 수 있다.
 ld_lock = threading.Lock()
@@ -123,7 +122,7 @@ CONFIG = {
     "checkpoint": MODEL_ID,
     "ld_conf": detect.LD_CONF, "ld_imgsz": detect.LD_IMGSZ,
     "pd_conf": detect.PD_CONF, "pd_imgsz": detect.PD_IMGSZ,
-    "qi_conf": detect.QI_CONF, "qi_min_conf": round(QI_MIN_CONF, 6), "review_margin": REVIEW_MARGIN,
+    "qi_conf": detect.QI_CONF, "qi_min_conf": round(QI_MIN_CONF, 6),
     "tile": detect.TILE, "step": detect.STEP, "nms_iou": detect.NMS_IOU, "qi_region_conf": detect.QI_REGION_CONF,
     "inspect_frames": stream.INSPECT_FRAMES, "defect_min_frames": stream.DEFECT_MIN_FRAMES,
     "save_interval_s": SAVE_INTERVAL_S, "frame_jpeg_quality": FRAME_JPEG_QUALITY,
@@ -402,7 +401,7 @@ def summary_endpoint(station: str | None = None, from_: datetime.date | None = Q
                      to: datetime.date | None = None,
                      from_hour: int | None = Query(default=None, ge=0, le=23),
                      to_hour: int | None = Query(default=None, ge=1, le=24), face: str | None = None) -> dict:
-    """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 애매(REVIEW) 건수, 작업자 확인 상태별 건수.
+    """기간·스테이션 요약 — 전체·합격·불합격 건수, 불합격률, 끊긴 검사 건수, 작업자 확인 상태별 건수.
     범위는 /products와 같다(from·to 둘 다 포함 · from_hour·to_hour · face, 시작 시각 기준)."""
     start, end = _range(from_, to, from_hour, to_hour)
     return db.summary(station, start, end, face)

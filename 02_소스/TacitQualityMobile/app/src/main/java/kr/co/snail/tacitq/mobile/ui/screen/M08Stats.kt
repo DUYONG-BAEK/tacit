@@ -43,7 +43,7 @@ import java.util.Locale
 /**
  * M-08 검사 통계(2026-12-08) — AI 서버 `GET /stats`. 조건(기간·날짜·시각·스테이션·면)은 이력 탭과 같이 쓴다([HistoryCond]).
  * 모두 **면 검사 1건** 단위(제품 수가 아니다), 판정이 있는 검사만 센다.
- *  - 요약: 검사 건수 · 불합격률 · 애매 판정 · 판정 없음(끊김)
+ *  - 요약: 검사 건수 · 불합격률 · 판정 없음(끊김)
  *  - 면별: 상면 · 하면비닐 · 엣지의 건수와 불합격률
  *  - 결함 종류: 불합격 검사의 결함 종류(검사마다 하나), 많은 순 — 누르면 그 종류로 이력을 연다
  *  - 추이: 하루는 2시간, 7일·30일은 하루, 전체는 한 달 단위 합격·불합격 건수(막대를 누르면 값, 표로도 본다)
@@ -113,9 +113,6 @@ fun StatsScreen(vm: AppViewModel) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatTile("검사", "${s.total}건", "합격 ${s.pass} · 불합격 ${s.fail}", Modifier.weight(1f))
         StatTile("불합격률", pct(s.fail, s.total), "불합격 ${s.fail}건", Modifier.weight(1f))
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatTile("애매 판정", "${s.review}건", "AI 판정 REVIEW · ${pct(s.review, s.total)}", Modifier.weight(1f))
         StatTile("판정 없음", "${s.incomplete}건", "끊긴 검사 (위 건수에 없음)", Modifier.weight(1f))
     }
 

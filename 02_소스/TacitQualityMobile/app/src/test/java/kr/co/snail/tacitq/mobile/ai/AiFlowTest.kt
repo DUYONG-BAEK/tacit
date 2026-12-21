@@ -57,10 +57,10 @@ class AiFlowTest {
 
     @Test fun `합격 제품과 순번`() {
         productEnd("s1-p0001", "PASS", "OK", null)
-        productEnd("s1-p0002", "FAIL", "REVIEW", "이물찍힘")
+        productEnd("s1-p0002", "FAIL", "NG", "이물찍힘")
         assertEquals(listOf(Verdict.PASS, Verdict.FAIL), judges.map { it.verdict })
         assertEquals(listOf(1L, 2L), judges.map { it.seq })
-        assertEquals("REVIEW", judges[1].aiDecision)
+        assertEquals("NG", judges[1].aiDecision)
     }
 
     @Test fun `앱은 구간을 스스로 끝내지 않는다 - 끊겨도 판정 없음`() {
