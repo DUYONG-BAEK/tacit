@@ -13,6 +13,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1
+# Ultralytics 설정 파일 위치. 이미지에 /root/.config가 없어 기동마다 "not writable" 경고를 내고 /tmp로 옮겨 갔다.
+# 설정은 컨테이너마다 새로 만들어도 된다 — main.py가 기동 시 sync를 끈다 (DEPLOY.md §7)
+ENV YOLO_CONFIG_DIR=/tmp
 WORKDIR /app
 
 COPY detect/requirements.txt .

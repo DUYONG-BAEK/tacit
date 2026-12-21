@@ -1,7 +1,7 @@
 <div class="section-head">
   <h3>서버 LD 추가 · 모델 교체 · 임곗값 · 판정 NG·OK 두 가지로</h3>
   <span class="date-badge">2026-12-21</span>
-  <span class="status dev">실서버 배포 · 실기기 확인 남음</span>
+  <span class="status confirmed">실서버 배포 · 실기기 확인 완료</span>
 </div>
 
 <p>2026-12-14~16 서버 판정이 여러 번 바뀌었는데 작업일지에 없어 한 항목으로 모았다(자세한 근거는 <code>server/DEPLOY.md</code> §3 · <code>server/tools/ai_validate.md</code>).
@@ -38,7 +38,7 @@
 <ul class="checklist">
   <li class="done">서버 pytest — <code>test_stream</code>(판정 NG·OK 새 시험 포함) · <code>test_ws_stats</code> · <code>test_day_range</code> 33건, 시험용 PostgreSQL 16으로 <code>test_stats</code> · <code>test_summary</code> 8건 통과</li>
   <li class="done">모바일 89건 · HMD 45건 — 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다(<code>AiMessagesTest</code> · <code>AiFlowTest</code> · <code>HudMirrorTest</code> · <code>HudLogicTest</code> · <code>SoundCuesTest</code> 포함)</li>
-  <li>Android Studio 빌드 — 화면(<code>M08Stats.kt</code> · <code>M07LiveView.kt</code> · <code>ProductViews.kt</code>) · HMD <code>MarkerView.kt</code>는 작성 환경에 Android SDK가 없어 컴파일하지 못했다</li>
-  <li>실서버: a4-api · a4-gateway 다시 빌드(DEPLOY.md §5.1) 뒤 이미지 안 <code>detect.py</code> · <code>stream.py</code> 해시(<code>ai_validate.md</code> §6.4) · <code>curl localhost:8000/summary</code>에 그 필드가 없는지</li>
-  <li>실기기: M-08 요약 칸 · 이력 배지 · M-07 · HMD 결함 표시가 빨강인지</li>
+  <li class="done">Android Studio 빌드 — 작성 환경에는 Android SDK가 없어 화면(<code>M08Stats.kt</code> · <code>M07LiveView.kt</code> · <code>ProductViews.kt</code>) · HMD <code>MarkerView.kt</code>를 컴파일하지 못했다. 2026-12-21 실기기에 설치해 확인</li>
+  <li class="done">실서버: a4 컨테이너를 다시 빌드하지 않고, 같은 날 새 구성(<code>edge-detect</code> · <code>edge-dashboard</code>)으로 옮겨 배포했다(아래 "엣지 서버 재구성" 항목). 실기기 연결 통계의 판정은 {OK, NG}뿐</li>
+  <li class="done">실기기: M-08 요약 칸 · 이력 배지 · M-07 · HMD 결함 표시가 빨강인지 (2026-12-21)</li>
 </ul>
