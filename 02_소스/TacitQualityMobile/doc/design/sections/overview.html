@@ -11,7 +11,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:16%">기기</th><th>하는 일</th><th style="width:26%">하지 않는 일</th></tr>
   <tr><td><strong>HMD</strong></td><td>카메라 영상 송출(MJPEG 4:3 1440×1080, 품질 80, 초당 10장) · 폰이 BLE로 보낸 화면 표시(진행 안내 · 판정 글자 · 결함 원 · 직전 검사 결과) · 알림음(불합격 · 합격 · 검사 중 삐빅 · 시작 · 멈춤) · 폰이 3초 동안 아무 쪽지도 보내지 않으면 스스로 "수동 판정" 화면</td><td>판정 · 기록</td></tr>
-  <tr><td><strong>모바일</strong></td><td>HMD 영상을 받는 대로 AI 서버로 중계(WebRTC) · 서버 메시지를 HMD(BLE)와 폰 화면에 표시 · 작업자 피드백을 서버로 전달 · 서버 이력·사진·디스크 조회 · 통신 로그</td><td><strong>계산·판정</strong> — 서버 값을 그대로 쓴다. PD·QI 임곗값도 서버가 정한다</td></tr>
+  <tr><td><strong>모바일</strong></td><td>HMD 영상(JPEG)을 받는 대로 AI 서버로 중계(WebSocket) · 서버 메시지를 HMD(BLE)와 폰 화면에 표시 · 작업자 피드백을 서버로 전달 · 서버 이력·사진·디스크 조회 · 통신 로그</td><td><strong>계산·판정</strong> — 서버 값을 그대로 쓴다. PD·QI 임곗값도 서버가 정한다</td></tr>
   <tr><td><strong>AI 서버(엣지)</strong></td><td>LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지) 프레임 판정 · 면 검사(같은 면 8장 = 1건, 결함 2장 이상이면 불합격)·판정 · 사진·DB 기록 · 이력·피드백·디스크 API</td><td>영상 표시 · 학습(모델은 서버 밖에서 학습해 .pt만 가져온다)</td></tr>
 </table>
 
@@ -40,4 +40,4 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 
 <div class="note-box"><strong>문서 구성 (v2.0, 2026-11-09):</strong> 1~4장이 지금 시스템, 부록 A~G는 2026-10 E1 단계(모의 엣지) 설계 기록이다.
 옛 번호 → 새 번호: 1·2장 → 부록 A·B, 3~7장 → 부록 C~G, 8장 → 4장, 9장 → 3장. 작업일지·옛 발표 자료의 "설계서 §9"는 지금의 3장이다.
-<br><strong>근거 문서:</strong> 앱 연동 규격 <code>server/A4_WEBRTC_API.md</code> · 서버 구성·배포 <code>server/DEPLOY.md</code> · 결정 기록 <code>server/PLAN_product_feedback.md</code>(2026-11-06)·<code>PLAN_realtime_inspect.md</code>(2026-11-03)</div>
+<br><strong>근거 문서:</strong> 앱 연동 규격 <code>server/API.md</code> · 서버 구성·배포 <code>server/DEPLOY.md</code> · 결정 기록 <code>server/PLAN_product_feedback.md</code>(2026-11-06)·<code>PLAN_realtime_inspect.md</code>(2026-11-03)</div>

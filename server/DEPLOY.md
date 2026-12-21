@@ -7,7 +7,6 @@ LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지) 세 YOLO 모
 | 코드·설정값이 바뀌었다 (평소 업데이트) | **§5.1** |
 | 새 서버에 처음 설치 | §5.2 ①~⑥ |
 | 데이터까지 전부 지우고 다시 설치 | §5.3 |
-| 옛 `a4-*` 컨테이너로 돌던 서버를 이 구성으로 옮기기 (한 번만) | §5.4 |
 | 모델 파일 교체 | §6.1 (바꾸기 전 확인은 §6.5) |
 | 프록시 설정 바꾸기 | §6.4 |
 
@@ -62,7 +61,7 @@ dashboard: db·저장 파일을 읽어 이력·사진·요약·통계·디스크
 
 ## 2. 파일과 폴더
 
-모든 경로는 **프로젝트 폴더(이하 `$PWD`, gpudev는 `/home/admin/odServer`)** 기준이고, 명령은 전부 이 폴더에서 실행한다. 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다.
+모든 경로는 **프로젝트 폴더(이하 `$PWD`, 실서버 ohsungsa는 `/home/ohsung/odServer`)** 기준이고, 명령은 전부 이 폴더에서 실행한다. 프로젝트 폴더는 저장소의 `server/` 폴더다 — `git pull`로 코드를 받는다.
 
 ```
 $PWD/
@@ -468,12 +467,12 @@ SQL
 
 ## 5. 배포
 
-평소에는 **§5.1**만 쓴다 — 코드를 받아 이미지를 다시 빌드하고, 바뀐 컨테이너만 새로 만든다. 새 서버는 §5.2, 데이터까지 지우고 처음부터는 §5.3. 옛 `a4-*` 컨테이너가 돌던 서버는 먼저 §5.4를 한 번 한다.
+평소에는 **§5.1**만 쓴다 — 코드를 받아 이미지를 다시 빌드하고, 바뀐 컨테이너만 새로 만든다. 새 서버는 §5.2, 데이터까지 지우고 처음부터는 §5.3.
 
 **전제**
 
 - 호스트: CUDA 13을 지원하는 NVIDIA 드라이버, NVIDIA Container Toolkit, Docker Compose v2 (`docker compose version` — `docker-compose`가 아니라 `docker compose`). 없으면 OS 패키지 `docker-compose-plugin`을 설치한다.
-- 빌드에 pip(PyPI)와 apt 접근이 필요하다 (detect는 `mirror.kakao.com`을 쓴다 — gpudev DNS가 archive.ubuntu.com을 접속 안 되는 주소로 알려 주기 때문, `detect/Dockerfile`). `postgres:17`, `nginx:1.27-alpine`, `pytorch/pytorch:2.10.0-cuda13.0-cudnn9-devel`, `python:3.12-slim` 이미지를 받을 수 있어야 한다.
+- 빌드에 pip(PyPI)와 apt 접근이 필요하다 (detect는 `mirror.kakao.com`을 쓴다 — 옛 개발 서버 gpudev의 DNS가 archive.ubuntu.com을 접속 안 되는 주소로 알려 주기 때문, `detect/Dockerfile`). `postgres:17`, `nginx:1.27-alpine`, `pytorch/pytorch:2.10.0-cuda13.0-cudnn9-devel`, `python:3.12-slim` 이미지를 받을 수 있어야 한다.
 - 명령은 전부 프로젝트 폴더에서 실행한다 (`docker compose`가 그 폴더의 `compose.yaml`·`.env`를 읽는다).
 
 ### 5.1 코드·설정값이 바뀌었을 때 (업데이트)
@@ -485,7 +484,7 @@ SQL
 
 ```bash
 # 1. 코드 받기 — 서비스는 계속 돈다
-cd /home/admin/odServer   # 프로젝트 폴더 = 저장소의 server/ 폴더
+cd /home/ohsung/odServer   # 프로젝트 폴더 = 저장소의 server/ 폴더
 git pull
 git diff --stat ORIG_HEAD HEAD -- .   # 이번에 바뀐 파일
 ```
@@ -539,8 +538,8 @@ docker image prune -f   # 태그가 떨어진 옛 이미지 정리
 
 ```bash
 # 처음이면 저장소를 받는다 — 그 server/ 폴더가 프로젝트 폴더다. 경로는 서버에 맞게 바꾼다
-#   git clone <저장소 주소> /home/admin/tacit && ln -s /home/admin/tacit/server /home/admin/odServer
-cd /home/admin/odServer
+#   git clone <저장소 주소> /home/ohsung/tacit && ln -s /home/ohsung/tacit/server /home/ohsung/odServer
+cd /home/ohsung/odServer
 git pull
 read -rsp "새 DB 비밀번호 (영문·숫자): " P < /dev/tty; echo
 [[ "$P" =~ ^[A-Za-z0-9]+$ ]] && printf 'DB_PASSWORD=%s\n' "$P" > .env && chmod 600 .env && unset P && echo ".env OK" \
@@ -744,7 +743,7 @@ rm -f trunc.jpg bomb.png black.jpg
 - 끝에 `REDEPLOY OK`가 나오면 §5.2 ⑥으로 확인한다.
 
 ```bash
-cd /home/admin/odServer && bash -euo pipefail <<'REDEPLOY'
+cd /home/ohsung/odServer && bash -euo pipefail <<'REDEPLOY'
 stop() { echo "[멈춤] $*"; exit 1; }
 git pull
 grep -qE '^DB_PASSWORD=[A-Za-z0-9]+$' .env || stop ".env 에 DB_PASSWORD(영문·숫자)가 없다 — §5.2 ①"
@@ -774,52 +773,7 @@ echo "REDEPLOY OK"
 REDEPLOY
 ```
 
-### 5.4 옛 `a4-*` 컨테이너에서 옮기기 (한 번만)
-
-`a4-api`·`a4-gateway`·`a4-db`(네트워크 `a4-net`)로 돌던 서버를 이 구성으로 옮긴다. **데이터(DB·사진·로그)는 그대로 가져간다.** DB는 이름만 바꾼다: 사용자·DB `a4` → `inspection`, 비밀번호는 옛 값 그대로. 판정이 몇 분 끊긴다. 이 서버에서 한 번 하면 다시 할 일이 없다.
-
-```bash
-cd /home/admin/odServer
-git pull
-# 1. 옛 DB 비밀번호를 .env 로 옮긴다 (a4-db 를 지우기 전에)
-P=$(docker inspect a4-db --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')
-[ -n "$P" ] && printf 'DB_PASSWORD=%s\n' "$P" > .env && chmod 600 .env && unset P && echo ".env OK" || echo "[멈춤] 비밀번호를 못 읽었다"
-# 2. 새 이미지 빌드 (옛 서비스는 계속 돈다) — §5.2 ② 와 같다
-docker compose build
-```
-
-```bash
-# 3. 옛 컨테이너·네트워크·이미지 지우기 — 여기서부터 판정이 끊긴다. 데이터 폴더는 건드리지 않는다
-docker rm -f a4-gateway a4-api a4-api-1 a4-db 2>/dev/null || true
-docker network rm a4-net 2>/dev/null || true
-docker image rm a4-api a4-gateway 2>/dev/null || true
-# 4. DB 이름 바꾸기 — 임시 컨테이너로. 자기 자신은 이름을 못 바꾸므로 임시 관리자 계정을 잠깐 만든다
-docker run -d --name db-rename -v $PWD/db:/var/lib/postgresql/data postgres:17
-until docker exec db-rename pg_isready -q; do sleep 1; done
-docker exec db-rename psql -U a4 -d postgres -c "CREATE ROLE rename_tmp SUPERUSER LOGIN"
-docker exec db-rename psql -U rename_tmp -d postgres -c "ALTER ROLE a4 RENAME TO inspection" -c "ALTER DATABASE a4 RENAME TO inspection"
-docker exec db-rename psql -U inspection -d postgres -c "DROP ROLE rename_tmp"
-docker exec db-rename psql -U inspection -d inspection -tAc "SELECT current_user, current_database(), (SELECT count(*) FROM products)"
-#   기대: inspection|inspection|<옛 검사 수>
-docker rm -f db-rename
-# 5. 로그 폴더 이름 바꾸기 (게이트웨이 로그는 더 쓰지 않는다 — 필요 없으면 지운다)
-mv logs/a4-api logs/detect
-```
-
-```bash
-# 6. 새 구성 띄우기 — §5.2 ③·⑤ 로 확인한다 (스테이션은 옛 DB에 있으므로 ④ 는 건너뛴다)
-docker compose up -d
-timeout 180 sh -c 'until curl -sf -o /dev/null localhost:8000/docs; do sleep 2; done' && echo "detect ready"
-docker exec db psql -U inspection -d inspection -tAc "SELECT string_agg(station_id, ' ' ORDER BY station_id) FROM stations"
-#   기대: ST-01 ST-02 (옛 값 그대로)
-```
-
-- 비밀번호는 바뀌지 않는다 (PostgreSQL 17은 SCRAM 방식이라 사용자 이름을 바꿔도 비밀번호가 남는다). `startup`만 반복되고 `db_ready`가 없으면 `.env`의 값이 옛 비밀번호와 다른 것이다.
-- **방화벽**: 게이트웨이가 쓰던 TCP 8080과 UDP 51000-51100 규칙은 더 필요 없다 — §7의 "되돌리기"로 지운다. 공유기 포트포워딩도 TCP 8000 하나로 바꾼다.
-- **앱**: AI 서버 주소의 포트를 8000으로 바꾼다 (`http://<서버 IP>:8000`). 8080으로 저장된 폰은 연결이 `주소 확인`으로 실패한다.
-- 옮긴 뒤 이 절은 다시 쓰지 않는다.
-
-### 5.5 시험 (코드를 고친 뒤)
+### 5.4 시험 (코드를 고친 뒤)
 
 GPU·이미지 없이 개발 PC에서 돌린다 (Python 3.12, `pip install pytest 'psycopg[binary,pool]'` — 시험은 모델·torch를 쓰지 않는다).
 
@@ -975,6 +929,7 @@ firewall-cmd --list-rich-rules
 ```
 
 - `:8000`은 Docker 포트 매핑(`compose.yaml`의 `ports`)이라 Docker가 방화벽 규칙을 직접 넣는다. firewalld 설정과 별개로 열려 있을 수 있으니, 앱과 같은 망의 기기에서 `http://<서버 IP>:8000/health`가 `ok`를 주는지로 확인한다.
+- ohsungsa (2026-12-21): firewalld `public` zone에 사람이 넣은 포트 규칙이 없다 — 옛 게이트웨이용 TCP 8080과 UDP 32768-60999(50000-50100 제외) 규칙을 지웠다. 8000은 Docker 규칙으로 열려 있다.
 - API에 인증이 없으므로, 앱이 있는 대역으로 제한하는 편이 안전하다. 어느 쪽으로 둘지는 운영에서 정한다.
 
 ```bash
@@ -1039,4 +994,4 @@ curl -s --max-time 5 http://<서버 IP>:8000/health
 - **DB 비밀번호는 DB를 처음 만들 때만 정해진다.** `db/`가 이미 있으면 `.env`를 바꿔도 DB 비밀번호는 바뀌지 않는다 — detect·dashboard만 새 값으로 붙으려다 실패한다. 바꾸려면 `docker exec db psql -U inspection -d inspection -c "ALTER ROLE inspection PASSWORD '<새 값>'"` 뒤에 `.env`를 고치고 `docker compose up -d`.
 - **자동 삭제 없음.** 사진·오버레이·로그가 계속 쌓인다 (§4.2).
 - QI는 4K에서 자른 640 타일로 학습했는데 앱은 1440×1080을 보낸다 — 결함이 학습 때보다 작게 보인다 (§3.2). 운영 프레임으로 재학습할 때 맞춘다.
-- 실서버에서 확인할 것: 이 구성(proxy·detect·dashboard·db)으로 §5.4·§5.2 ⑤·⑥, 실기기 앱 연결 뒤 §4.4.
+- 실서버 ohsungsa는 2026-12-21 옛 `a4-*` 컨테이너에서 이 구성으로 옮겼다(DB·사진·로그 그대로, DB 사용자·이름 `a4` → `inspection`). 실기기 앱(ST-02) 연결로 확인했다. §5.2 ⑥(시험 클라이언트)과 §4.4(실기기 시험 뒤 DB 확인)는 이 구성에서 아직 돌린 기록이 없다. 옮긴 절차는 git 이력(`9d1236d`의 DEPLOY.md §5.4)에 있다.

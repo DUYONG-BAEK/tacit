@@ -139,7 +139,7 @@
 
 <main class="main">
   <div class="main-title">TacitQualityMobile 설계서 — HMD · 모바일 · AI 서버</div>
-  <div class="main-sub">작성일: 2026-10-02 | 버전: v2.0 (2026-11-09 — 현재 시스템 기준으로 재편: 1~4장 현재, 부록 A~G E1 기록)</div>
+  <div class="main-sub">작성일: 2026-10-02 | 버전: v2.0 (2026-11-09 — 현재 시스템 기준으로 재편: 1~4장 현재, 부록 A~G E1 기록) · v2.1 (2026-12-21 — 엣지 서버 재구성: WebRTC 게이트웨이 삭제, 2·3장)</div>
 
 <!-- ── 섹션 슬롯 (build.py가 내용을 삽입) ── -->
 <section id="overview">
@@ -156,7 +156,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:16%">기기</th><th>하는 일</th><th style="width:26%">하지 않는 일</th></tr>
   <tr><td><strong>HMD</strong></td><td>카메라 영상 송출(MJPEG 4:3 1440×1080, 품질 80, 초당 10장) · 폰이 BLE로 보낸 화면 표시(진행 안내 · 판정 글자 · 결함 원 · 직전 검사 결과) · 알림음(불합격 · 합격 · 검사 중 삐빅 · 시작 · 멈춤) · 폰이 3초 동안 아무 쪽지도 보내지 않으면 스스로 "수동 판정" 화면</td><td>판정 · 기록</td></tr>
-  <tr><td><strong>모바일</strong></td><td>HMD 영상을 받는 대로 AI 서버로 중계(WebRTC) · 서버 메시지를 HMD(BLE)와 폰 화면에 표시 · 작업자 피드백을 서버로 전달 · 서버 이력·사진·디스크 조회 · 통신 로그</td><td><strong>계산·판정</strong> — 서버 값을 그대로 쓴다. PD·QI 임곗값도 서버가 정한다</td></tr>
+  <tr><td><strong>모바일</strong></td><td>HMD 영상(JPEG)을 받는 대로 AI 서버로 중계(WebSocket) · 서버 메시지를 HMD(BLE)와 폰 화면에 표시 · 작업자 피드백을 서버로 전달 · 서버 이력·사진·디스크 조회 · 통신 로그</td><td><strong>계산·판정</strong> — 서버 값을 그대로 쓴다. PD·QI 임곗값도 서버가 정한다</td></tr>
   <tr><td><strong>AI 서버(엣지)</strong></td><td>LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지) 프레임 판정 · 면 검사(같은 면 8장 = 1건, 결함 2장 이상이면 불합격)·판정 · 사진·DB 기록 · 이력·피드백·디스크 API</td><td>영상 표시 · 학습(모델은 서버 밖에서 학습해 .pt만 가져온다)</td></tr>
 </table>
 
@@ -185,13 +185,13 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 
 <div class="note-box"><strong>문서 구성 (v2.0, 2026-11-09):</strong> 1~4장이 지금 시스템, 부록 A~G는 2026-10 E1 단계(모의 엣지) 설계 기록이다.
 옛 번호 → 새 번호: 1·2장 → 부록 A·B, 3~7장 → 부록 C~G, 8장 → 4장, 9장 → 3장. 작업일지·옛 발표 자료의 "설계서 §9"는 지금의 3장이다.
-<br><strong>근거 문서:</strong> 앱 연동 규격 <code>server/A4_WEBRTC_API.md</code> · 서버 구성·배포 <code>server/DEPLOY.md</code> · 결정 기록 <code>server/PLAN_product_feedback.md</code>(2026-11-06)·<code>PLAN_realtime_inspect.md</code>(2026-11-03)</div>
+<br><strong>근거 문서:</strong> 앱 연동 규격 <code>server/API.md</code> · 서버 구성·배포 <code>server/DEPLOY.md</code> · 결정 기록 <code>server/PLAN_product_feedback.md</code>(2026-11-06)·<code>PLAN_realtime_inspect.md</code>(2026-11-03)</div>
 </section>
 
 <section id="architecture">
 <div class="section-head">
   <h3>2. 구성 · 데이터 경로</h3>
-  <span class="status confirmed">현재 기준 (2026-11-09)</span>
+  <span class="status confirmed">현재 기준 (2026-12-21 엣지 서버 재구성)</span>
 </div>
 
 <h4>데이터 경로</h4>
@@ -203,16 +203,17 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
       │  │  BLE 쪽지  폰 → HMD: SHOW · PING(1초) · HINT · LIVE · FACES · RESULT  /  HMD → 폰: ACK · HELLO(영상 주소 · 카메라 상태)
       ▼  │  MJPEG 영상  HMD → 폰: 초당 10장 (폰 핫스팟)
 [폰 · TacitQualityMobile]
-  HmdVideoSource → AiEdgeLink (받는 대로 송출, WebRTC VP8 4~12Mbps)
+  HmdVideoSource → AiDirectLink (받는 대로 송출, HMD JPEG 그대로 — 한 장 약 90KB, 약 7~10Mbps)
   AiFlow (서버 메시지 → 화면, 판정하지 않음) → GattBleLink(HMD) · M-07 영상 화면
   M-05 이력·요약 · M-08 통계 · M-06 디스크 · 결과 카드 피드백 (HTTP)
       │  ▲
-      │  │  데이터 채널  서버 → 폰: searching · inspect · product_end  /  HTTP: /results* · /products* · /storage
-      ▼  │  WebRTC 영상  폰 → 서버 (사내 Wi-Fi, POST /offer: station_id · feedback_mode)
-[AI 서버 · gpudev]
-  a4-gateway :8080  WebRTC 수신 · 중계 · HTTP 프록시 (분석 안 함)
-      └─ 원본 I420 (+ rx_at) → a4-api :8000 /ws   LD → PD → QI → 프레임 판정 → 면 검사 · 판정 (GPU)
-                                └─ a4-db (PostgreSQL 17) · product_frames/ 사진 · results/ 오버레이 · logs/
+      │  │  WebSocket 텍스트  서버 → 폰: searching · inspect · product_end  /  HTTP: /results* · /products* · /summary · /stats · /storage
+      ▼  │  WebSocket 바이너리  폰 → 서버: JPEG 프레임 (사내 Wi-Fi, ws://서버:8000/ws?station=…&amp;mode=…)
+[AI 서버(엣지) · ohsungsa — docker compose 프로젝트 edge]
+  proxy :8000 (nginx, 유일한 입구)  경로별로 넘긴다 · /health 는 직접 답한다
+      ├─ /ws · /predict → detect   LD → PD → QI → 프레임 판정 → 면 검사 · 판정 (GPU 0) · 사진 · DB 기록
+      └─ /results* · /products* · /summary · /stats · /classes · /storage → dashboard   조회 · 피드백 기록
+                                └─ db (PostgreSQL 17) · product_frames/ 사진 · results/ 오버레이 · logs/detect · logs/dashboard
 </pre>
 
 <h4>통신 구간</h4>
@@ -221,10 +222,10 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td>HMD → 폰 영상</td><td>MJPEG over HTTP <code>http://&lt;HMD-IP&gt;:8080</code></td><td>4:3 1440×1080(목표, 카메라가 고름) · JPEG 품질 80 · 초당 10장 (2026-12-03 — 이전 1440×1080 · 8장(2026-12-02), 960×720 · 10장(2026-11-16), 1440×1080 · 10장(2026-11-10), 그 전 1920×1440 · 95→90 · 12장, 같은 Wi-Fi에서 폰 → 서버 패킷 손실 27%라 영상량을 줄임). HMD IP는 BLE HELLO로 폰이 자동으로 받는다. 끊기면 폰이 5초마다 다시 붙는다</td></tr>
   <tr><td>폰 → HMD 화면</td><td>BLE GATT (HMD = 서버, 폰 = 클라이언트)</td><td>SERVICE <code>9e7a1000-…</code>, DOWN <code>9e7a1001-…</code>(폰 → HMD 쓰기), UP <code>9e7a1002-…</code>(ACK notify · HELLO read).
       쪽지: <code>SHOW</code>(화면, 순번·ACK) · <code>PING</code>(1초) · <code>HINT</code>(진행 안내, 최신 1개만) · <code>LIVE</code>(실시간 결함, 응답 없는 쓰기·최신 1개만) · <code>RESULT</code>(직전 검사 결과)</td></tr>
-  <tr><td>폰 → 서버 영상</td><td>WebRTC (<code>POST /offer</code>, ICE 서버 없음)</td><td>HMD JPEG를 받는 대로 I420으로 넣는다(쉬는 간격 없음, 상한 = HMD 초당 10장). VP8 4~12Mbps, <code>maintain-resolution</code>. 연결 때 <code>station_id</code>(ST-02)·<code>feedback_mode</code>(manual·auto)</td></tr>
-  <tr><td>서버 → 폰 결과</td><td>WebRTC 데이터 채널 (JSON)</td><td><code>searching</code>(바뀔 때만) · <code>inspect</code>(제품 프레임마다) · <code>product_end</code>(제품마다 한 번). 3장</td></tr>
-  <tr><td>폰 ↔ 서버 조회</td><td>HTTP <code>:8080</code> (게이트웨이가 API로 프록시)</td><td>결함 오버레이 · 제품 이력·상세·프레임 사진 · 피드백 <code>PUT</code> · 디스크 사용량</td></tr>
-  <tr><td>게이트웨이 → API</td><td>WebSocket <code>/ws</code></td><td>디코딩한 원본 프레임(I420 + 수신 시각 <code>rx_at</code>). 다시 압축하지 않는다. 시험용으로 앱이 JPEG를 <code>/ws</code>에 직접 보내는 경로(<code>:8000</code>)도 같은 메시지</td></tr>
+  <tr><td>폰 → 서버 영상</td><td>WebSocket 바이너리 <code>ws://&lt;서버&gt;:8000/ws</code></td><td>HMD JPEG를 다시 압축하지 않고 받는 대로 보낸다(상한 = HMD 초당 10장, 앞 장이 나가는 중이면 새 장을 버림). 연결 주소에 <code>station</code>(ST-02)·<code>mode</code>(manual·auto). 2026-12-21 전에는 WebRTC(VP8 → 게이트웨이 :8080)가 기본이었다</td></tr>
+  <tr><td>서버 → 폰 결과</td><td>같은 WebSocket의 텍스트 (JSON)</td><td><code>searching</code>(바뀔 때만) · <code>inspect</code>(제품 프레임마다) · <code>product_end</code>(제품마다 한 번). 3장</td></tr>
+  <tr><td>폰 ↔ 서버 조회</td><td>HTTP <code>:8000</code> (프록시가 dashboard로)</td><td>결함 오버레이 · 제품 이력·상세·프레임 사진 · 피드백 <code>PUT</code> · 요약 · 통계 · 면·결함 이름 · 디스크 사용량</td></tr>
+  <tr><td>프록시 → 서버</td><td>compose 내부 네트워크</td><td>경로로 detect · dashboard를 고른다(<code>server/proxy/nginx.conf</code>). 앱은 어느 서버가 답하는지 모른다 — 주소 하나만 쓴다</td></tr>
 </table>
 
 <h4>구성 요소</h4>
@@ -235,20 +236,21 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
   <tr><td><code>hud/HudController</code> · <code>ShowGate</code> · <code>LiveHold</code> · <code>MarkerView</code></td><td>쪽지 → 화면. 순번 검사·ACK, 큰 글자 우선순위 RESULT &gt; LIVE &gt; HINT, 결함 원 0.5초 유지, 3초 무소식 → 수동 판정 화면(H-09)</td></tr>
   <tr><td><code>hud/Screens</code></td><td>화면 틀 — 대기(IDLE) · 조준(H-01) · 수동 판정(H-09) 등</td></tr>
   <tr><td rowspan="6">폰</td><td><code>service/InspectionService</code></td><td>포그라운드 서비스(화면 꺼져도 교대 내내). WakeLock·WifiLock. 영상·BLE·서버 연결을 묶는다</td></tr>
-  <tr><td><code>relay/HmdVideoSource</code> · <code>ai/AiEdgeLink</code></td><td>HMD MJPEG 수신 → WebRTC 송출 · 재연결 · 통계</td></tr>
+  <tr><td><code>relay/HmdVideoSource</code> · <code>ai/AiDirectLink</code></td><td>HMD MJPEG 수신 → JPEG WebSocket 송출 · 재연결 · 통계. 주소·오류 문구는 <code>ai/AiServer</code></td></tr>
   <tr><td><code>ai/AiFlow</code> · <code>AiMessages</code></td><td>서버 메시지 해석 → LIVE · FACES · HINT · 제품 결과 넘기기 (판정하지 않음)</td></tr>
   <tr><td><code>hmd/GattBleLink</code> · <code>ShowWire</code> · <code>HudMirror</code></td><td>BLE 클라이언트 · 쪽지 규격 · M-07에 HMD 화면 따라 그리기</td></tr>
   <tr><td><code>ui/screen/*</code></td><td>M-01 검사 · M-07 영상 · M-05 이력 · M-08 통계 · M-06 관리 · 통신 로그 (M-02~M-04는 예시)</td></tr>
   <tr><td><code>core/StateMachine</code></td><td>상태 기계(교대·장애 띠·HMD 화면 지시·건수). 폰 기록(Room 기록·전송 큐)은 2026-12-04 삭제 — 기록과 이력은 서버</td></tr>
-  <tr><td rowspan="3">AI 서버</td><td><code>a4-gateway</code> (<code>server/gateway</code>)</td><td>WebRTC 수신·중계·HTTP 프록시. 분석하지 않는다. <code>--network host</code> :8080</td></tr>
-  <tr><td><code>a4-api</code> (<code>server/api</code>)</td><td>LD·PD·QI 추론(GPU 1장), 프레임·제품 판정(<code>stream.py</code>), 사진·DB 기록, 조회 API. :8000</td></tr>
-  <tr><td><code>a4-db</code></td><td>PostgreSQL 17 — 세션(설정값·통계) · 제품 · 프레임 · 결함 프레임 · 피드백 기록</td></tr>
+  <tr><td rowspan="4">AI 서버</td><td><code>proxy</code> (<code>server/proxy</code>)</td><td>nginx. 밖에 여는 유일한 포트 :8000. 경로별로 detect · dashboard에 넘긴다</td></tr>
+  <tr><td><code>detect</code> (<code>server/detect</code>)</td><td>LD·PD·QI 추론(GPU 1장), 프레임·면 검사 판정(<code>stream.py</code>), <code>/ws</code> · <code>/predict</code>, 사진·DB 기록</td></tr>
+  <tr><td><code>dashboard</code> (<code>server/dashboard</code>)</td><td>조회 API(이력 · 사진 · 요약 · 통계 · 디스크) · 피드백 기록. 모델을 읽지 않는다</td></tr>
+  <tr><td><code>db</code></td><td>PostgreSQL 17(사용자 · DB <code>inspection</code>) — 세션(설정값·통계) · 제품 · 프레임 · 결함 프레임 · 피드백 기록</td></tr>
 </table>
 
 <h4>네트워크</h4>
 <ul class="checklist">
-  <li>HMD는 <strong>폰 핫스팟</strong>, 폰과 서버는 <strong>사내 Wi-Fi</strong>(<code>192.168.1.0/24</code>, 개발 서버 <code>192.168.1.11</code>). 폰은 두 망에 동시에 붙는다</li>
-  <li>STUN/TURN이 없어 LTE 등 다른 망에서는 WebRTC가 안 된다. USB <code>adb reverse</code>로도 안 된다(TCP만 전달)</li>
+  <li>HMD는 <strong>폰 핫스팟</strong>, 폰과 서버는 <strong>사내 Wi-Fi</strong>(<code>192.168.1.0/24</code>). 폰은 두 망에 동시에 붙는다</li>
+  <li>서버가 밖에 여는 포트는 TCP 8000 하나(프록시). 다른 망(LTE 등)에서는 공유기 포트포워딩으로 붙는다(<code>server/DEPLOY.md</code> §7)</li>
   <li>평문 HTTP·WS — 안드로이드 cleartext 예외 설정 필요</li>
 </ul>
 
@@ -256,7 +258,7 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <table class="col-table">
   <tr><th style="width:16%">위치</th><th>내용</th></tr>
   <tr><td>서버 DB</td><td><code>sessions</code>(연결 · 모드 · <code>config</code> 판정 설정값 · <code>stats</code> 연결 통계) · <code>products</code>(제품 판정 · 면 · 피드백) · <code>frames</code>(제품 프레임마다 판정 · PD 상자 · 결함 · 사진 경로) · <code>results</code>(결함 프레임, 1초 1장) · <code>feedback_log</code>(피드백 변경)</td></tr>
-  <tr><td>서버 파일</td><td><code>product_frames/</code> 제품 프레임 전부(JPEG 90, 자동 삭제 없음) · <code>results/</code> 결함 오버레이 · <code>logs/</code> 이벤트 로그(jsonl)</td></tr>
+  <tr><td>서버 파일</td><td><code>product_frames/</code> 제품 프레임 전부(JPEG 90, 자동 삭제 없음) · <code>results/</code> 결함 오버레이 · <code>logs/detect</code> · <code>logs/dashboard</code> 이벤트 로그(jsonl)</td></tr>
   <tr><td>폰</td><td>검사 기록 없음(2026-12-04 Room 삭제 — 앱이 시작할 때 옛 <code>tacitq.db</code>를 지운다) · 통신 로그(창에는 탭마다 최근 1000줄 · <code>files/logs/comm-yyyyMMdd.log</code> 최근 7일 · 복사 · 파일 공유)</td></tr>
   <tr><td>HMD</td><td>기록 없음</td></tr>
 </table>
@@ -265,23 +267,21 @@ HMD 화면과 폰 화면에 바로 표시하고, 제품 하나가 끝날 때마�
 <section id="ai-edge">
 <div class="section-head">
   <h3>3. AI 서버 연동 — 판정 · 메시지 · 화면</h3>
-  <span class="status confirmed">2026-11-06 규격 · 2026-11-09 개발 서버 배포·실측 · 2026-12-02 영상 전송 선택·쪽지 규격 2</span>
+  <span class="status confirmed">2026-11-06 규격 · 2026-11-09 개발 서버 배포·실측 · 2026-12-02 쪽지 규격 2 · 2026-12-21 JPEG WebSocket 하나로</span>
 </div>
 
 <p><strong>원칙:</strong> 계산과 판정은 모두 AI 서버가 한다. 폰은 영상을 넘기고, 서버가 보낸 값을 HMD·폰 화면에 그대로 보이고, 작업자 피드백을 서버로 전한다.
-규격은 <code>server/A4_WEBRTC_API.md</code>(앱 연동), 판정 규칙·설정값은 <code>server/DEPLOY.md</code> §3.</p>
+규격은 <code>server/API.md</code>(앱 연동), 판정 규칙·설정값은 <code>server/DEPLOY.md</code> §3.</p>
 
-<h4>영상 전송 — M-01 "영상 전송" (2026-12-02)</h4>
+<h4>영상 전송 — JPEG WebSocket (2026-12-21)</h4>
 <table class="col-table">
-  <tr><th style="width:16%">선택</th><th style="width:30%">경로</th><th>내용</th></tr>
-  <tr><td><strong>압축</strong> (기본)</td><td>폰 → WebRTC(VP8) → 게이트웨이 <code>:8080</code> → 판정 서버</td><td>HMD JPEG를 풀어 VP8로 다시 압축(<code>AiEdgeLink</code>). 폰 → 서버 전송량이 작다(한 장 약 25~40KB). UDP라 망이 혼잡하면 장이 빠진다</td></tr>
-  <tr><td><strong>압축 안 함</strong></td><td>폰 → WebSocket(JPEG) → 판정 서버 <code>:8000/ws</code></td><td>HMD JPEG를 그대로 보낸다(<code>AiDirectLink</code>). 폰의 JPEG 풀기·VP8 압축이 없어 폰 부담이 적고 서버가 HMD 화질을 그대로 본다. 전송량이 크다(1440×1080 품질 80 한 장 약 90KB). TCP라 빠지지 않는 대신 막히면 늦어진다 — 앞 장이 나가는 중이면 새 장을 버린다. 연결 성공 = 첫 <code>searching</code>, 5초 ping으로 끊김을 안다</td></tr>
+  <tr><th style="width:16%">항목</th><th>내용</th></tr>
+  <tr><td>경로</td><td>폰 → WebSocket(JPEG) → 프록시 <code>:8000/ws</code> → 판정 서버(detect). HMD JPEG를 다시 압축하지 않고 보낸다(<code>AiDirectLink</code>) — 서버가 HMD 화질을 그대로 본다. 한 장 약 90KB(1440×1080 품질 80). TCP라 빠지지 않는 대신 막히면 늦어진다 — 앞 장이 나가는 중이면 새 장을 버린다. 연결 성공 = 첫 <code>searching</code>, 5초 ping으로 끊김을 안다</td></tr>
+  <tr><td>주소</td><td>사용자는 <code>http://&lt;서버&gt;:8000</code> 하나만 넣는다. 판정(<code>/ws</code>)과 조회(<code>/products</code> 등)는 프록시가 서버 안에서 나눈다. 시작 전 확인은 <code>GET /storage</code> 200(남은 디스크 표시)</td></tr>
+  <tr><td>설정 오류</td><td><code>/ws</code> 핸드셰이크가 403·404면 "주소 확인 — 엣지 서버 주소(포트 8000)", close 4403(스테이션 미등록)·4422(모드 값)는 설정 오류로 알리고 다시 시도하지 않는다. 처음부터 응답이 없으면 "응답 없음 — 주소·포트(8000)·Wi-Fi"를 한 번 알린다(<code>AiServer</code>)</td></tr>
+  <tr><td>기록</td><td>판정 서버가 연결마다 <code>ws_stats</code>(5초)·<code>ws_message</code>·<code>ws_close</code>(끊긴 이유)를 남긴다(<code>server/DEPLOY.md</code> §4.1). 폰 통신 로그 5초 요약은 HMD 받음 · 서버로 보냄 · 서버 메시지 수 · 지연 · JPEG 평균 KB · Mbps · 전송 중이라 버린 장</td></tr>
 </table>
-<ul class="checklist">
-  <li>두 경로의 서버 메시지·조회 결과는 같다. 서버 진단 기록도 같다 — 판정 서버가 모든 연결에 <code>ws_stats</code>(5초)·<code>ws_message</code>·<code>ws_close</code>(끊긴 이유)를 남기고, 게이트웨이는 WebRTC에만 있는 것(패킷·손실·jitter)만 남긴다(<code>server/DEPLOY.md</code> §4.1)</li>
-  <li><strong>주소의 포트는 사용자가 맞춘다.</strong> 시작 전 확인이 <code>GET /openapi.json</code>의 서버 이름으로 게이트웨이(:8080)·판정 서버(:8000)를 가려, 고른 전송과 맞지 않으면 "포트 확인: …" 문구로 시작을 막고 알림 창을 띄운다. 검사 중에도 <code>/offer</code> 404·405(압축인데 :8000), <code>/ws</code> 403·404(압축 안 함인데 :8080), close 4403·4422는 설정 오류로 알리고 다시 시도하지 않는다. 처음부터 응답이 없으면 "응답 없음 — 주소·포트·Wi-Fi" 를 한 번 알린다</li>
-  <li>통신 로그 5초 요약은 두 경로가 같은 항목(HMD 받음 · 서버로 보냄 · 서버 메시지 수 · 지연)이고, 압축은 폰 변환·WebRTC 통계, 압축 안 함은 JPEG 평균 KB·Mbps·전송 중이라 버린 장을 덧붙인다</li>
-</ul>
+<p>2026-12-02~12-20에는 M-01 "영상 전송"에서 압축(WebRTC VP8 → 게이트웨이 <code>:8080</code>, 기본)과 압축 안 함(지금 경로)을 골랐다. 2026-12-21 엣지 서버 재구성 때 게이트웨이와 WebRTC 전송(<code>AiEdgeLink</code>·<code>VideoTransport</code>)을 지웠다.</p>
 
 <h4>판정 규칙 (서버)</h4>
 <table class="col-table">
@@ -373,14 +373,22 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <tr><td>서버 도착</td><td><strong>초당 10.0장 — 빠짐 없음</strong></td></tr>
 </table>
 
+<h4>실측 (실서버 ohsungsa, 2026-12-21, JPEG WebSocket · 1440×1080 · 자동 모드 61.6초)</h4>
+<table class="col-table">
+  <tr><th style="width:22%">항목</th><th>값</th></tr>
+  <tr><td>서버 1장 처리</td><td>decode 7ms + LD 6ms + PD 5ms + QI 9ms = <strong>약 27ms</strong>. 받은 뒤 결과를 보내기까지 평균 26ms · 최대 115ms</td></tr>
+  <tr><td>서버 도착</td><td>초당 약 10장 · 한 장 약 90~120KB · 약 7~10Mbps. 530장 중 처리 529 · 깨진 프레임 0 · 전송 실패 0</td></tr>
+  <tr><td>면 검사</td><td>12건 — 완료 3(FAIL 2 · PASS 1) · 미완료 9(그중 6건은 1장). LD가 검수장면·기타장면을 오가면 면 검사가 끊긴다</td></tr>
+</table>
+
 <h4>코드 위치</h4>
 <table class="col-table">
   <tr><th style="width:18%">위치</th><th>파일</th></tr>
-  <tr><td>모바일 ai/</td><td><code>AiMessages</code>(규격 해석) · <code>AiFlow</code>(LIVE · 면 · 안내 · 제품 결과 넘기기) · <code>AiEdgeLink</code>(압축 — WebRTC · 송출) · <code>AiDirectLink</code>(압축 안 함 — JPEG WebSocket) · <code>AiLink</code> · <code>VideoTransport</code>(전송 선택 · 포트 확인 문구) · <code>LinkLog</code>(통신 로그 5초 요약) · <code>LatencyMeter</code>(구간 지연) · <code>Reconnect</code> · <code>AiResultsApi</code>(조회·피드백) · <code>Feedback</code> · <code>DefectCrop</code>·<code>DefectLoader</code></td></tr>
+  <tr><td>모바일 ai/</td><td><code>AiMessages</code>(규격 해석) · <code>AiFlow</code>(LIVE · 면 · 안내 · 제품 결과 넘기기) · <code>AiDirectLink</code>(JPEG WebSocket · 송출) · <code>AiLink</code> · <code>AiServer</code>(주소 · 설정 오류 문구) · <code>LinkLog</code>(통신 로그 5초 요약) · <code>LatencyMeter</code>(구간 지연) · <code>Reconnect</code> · <code>AiResultsApi</code>(조회·피드백) · <code>Feedback</code> · <code>DefectCrop</code>·<code>DefectLoader</code></td></tr>
   <tr><td>모바일 hmd/</td><td><code>ShowWire</code>(SHOW · PING · HINT · LIVE · RESULT · ACK) · <code>HmdHello</code> · <code>HmdProtocol</code>(쪽지 규격 번호) · <code>GattBleLink</code>(BLE · HELLO) · <code>HmdRenderer</code>(순번 · ACK) · <code>HudMirror</code>(M-07 따라 그리기 — HMD <code>Screens</code>·<code>LiveHold</code>와 같은 규칙)</td></tr>
   <tr><td>모바일 화면</td><td><code>M01ShiftPrep</code> · <code>M07LiveView</code> · <code>M05InspectionHistory</code> · <code>ProductViews</code> · <code>DefectViewer</code> · <code>M06AdminDashboard</code> · <code>CommLogView</code></td></tr>
   <tr><td>HMD</td><td><code>protocol/Wire</code> · <code>hud/HudController</code> · <code>hud/LiveHold</code>(0.5초 유지 · 직전 결과 칸 · 큰 글자) · <code>hud/MarkerView</code> · <code>hud/SoundCues</code>(알림음 — 언제 어떤 소리) · <code>hud/AlertSounds</code>(재생 · <code>res/raw</code>) · <code>MainActivity</code>(카메라 4:3 · 카메라 상태)</td></tr>
-  <tr><td>서버</td><td><code>api/stream.py</code>(프레임 판정 · 면 검사) · <code>api/detect.py</code>(LD · PD · QI · 기준값) · <code>api/api.py</code>(<code>/ws</code> · 조회 · 저장 · <code>CONFIG</code>) · <code>api/ws_stats.py</code>(연결 통계) · <code>api/db.py</code> · <code>gateway/gateway.py</code></td></tr>
+  <tr><td>서버</td><td><code>detect/stream.py</code>(프레임 판정 · 면 검사) · <code>detect/detect.py</code>(LD · PD · QI · 기준값) · <code>detect/main.py</code>(<code>/ws</code> · <code>/predict</code> · 저장 · <code>CONFIG</code>) · <code>detect/ws_stats.py</code>(연결 통계) · <code>dashboard/main.py</code>(조회 · 피드백) · <code>common/db.py</code> · <code>proxy/nginx.conf</code></td></tr>
 </table>
 
 <h4>시험</h4>
@@ -388,7 +396,8 @@ ACK 말고는 응답이 없는 쪽지라 HMD 화면과 M-07 따라 그리기를 
   <li class="done">단위(JVM, 2026-11-06): 모바일 52건 · HMD 17건</li>
   <li class="done">서버(작성 환경): 제품 단위·피드백 API 42건 + 게이트웨이 종단(2026-11-06), 면 5장 · <code>sessions.config</code>·<code>stats</code>(실제 PostgreSQL 16, 2026-11-09)</li>
   <li class="done">개발 서버 배포 · 앱 연결 로그로 처리 속도·도착 속도·<code>product_end</code>·면 기록 확인 (2026-11-09)</li>
-  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.25) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
+  <li class="done">실서버 ohsungsa 새 구성(proxy · detect · dashboard · db) 배포 · 실기기 앱 연결 — 처리 속도 · 면 검사 · 조회 확인 (2026-12-21)</li>
+  <li>면 검사 미완료 비율(PD가 같은 면을 8장 연속 잡는지, PD_CONF 0.25 · LD 끊김) · 폰 화면 결과 카드·피드백·이력 종단 · HMD 결함 원 위치 · 해상도별 검출률 · 구간별 지연</li>
 </ul>
 
 <div class="warn-box"><strong>주의:</strong> 판정 모델은 가모델이다(결함 위치·종류가 자주 틀림). 지금 목표는 <strong>연동과 시나리오 흐름 확인</strong>이다.
