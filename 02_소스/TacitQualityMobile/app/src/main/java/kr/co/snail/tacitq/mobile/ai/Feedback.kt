@@ -1,7 +1,7 @@
 package kr.co.snail.tacitq.mobile.ai
 
 /**
- * 작업자 피드백 — 서버 `products.feedback` 값(PLAN_product_feedback.md D6).
+ * 작업자 피드백 — 서버 `products.feedback` 값(`server/API.md` §4.4).
  * 사람이 누르는 값은 [INPUTS] 셋(맞음 · 틀림 · 확인필요)뿐이다. 미입력·피드백 없음은 서버가 정하는 초기값이다.
  */
 enum class Feedback(val code: String, val label: String) {

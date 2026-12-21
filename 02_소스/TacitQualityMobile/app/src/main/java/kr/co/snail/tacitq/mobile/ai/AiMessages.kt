@@ -14,7 +14,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * AI 서버 → 폰 메시지 — 「제품 불량 판정 — 모바일 앱 연동 API」 2026-11-03 규격 §3 + 2026-11-06 제품 단위 판정
- * + 2026-11-23 면 검사 (`server/PLAN_product_feedback.md` §3·§4). `state` 필드로 구분, 모르는 필드는 무시. 설계서 §3.
+ * + 2026-11-23 면 검사 (`server/API.md` §3). `state` 필드로 구분, 모르는 필드는 무시. 설계서 §3.
  * 2026-11-23부터 "제품"(product_id · product_end · /products) 한 건은 면 검사 1건(같은 면 연속 N장)이다.
  */
 sealed interface AiMsg {

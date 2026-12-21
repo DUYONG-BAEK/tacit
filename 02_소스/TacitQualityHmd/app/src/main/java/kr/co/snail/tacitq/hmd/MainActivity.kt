@@ -469,7 +469,7 @@ class MainActivity : AppCompatActivity() {
         private const val VIDEO_H = 1080
         private const val VIDEO_FPS = 30
         private const val VIDEO_BITRATE = 8_000_000
-        // 2026-11-06: JPEG 품질 80 → 95, 송출 초당 12장 (server/PLAN_product_feedback.md §7.4, 출발값)
+        // 2026-11-06: JPEG 품질 80 → 95, 송출 초당 12장 (출발값)
         // 2026-11-10: 품질 95 → 90 — 실측 송출이 초당 약 7장(목표 12)이라 압축 시간·크기를 줄인다
         // 2026-11-10: 1440×1080 · 품질 80 · 초당 10장 — 영상량을 줄인다([mjpegSize]). 서버가 보는 화질은 폰 VP8 이 정하므로
         //   품질 80 은 서버 쪽 화질에 거의 영향이 없다. WebRTC 규격은 장수를 정하지 않는다

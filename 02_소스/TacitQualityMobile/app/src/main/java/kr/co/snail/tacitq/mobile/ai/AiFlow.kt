@@ -26,7 +26,7 @@ data class SegmentSummary(
 )
 
 /**
- * AI 서버 메시지 → 실시간 표시 · 검사 중 안내 · 면 검사 결과. 설계서 §3, `server/PLAN_product_feedback.md`.
+ * AI 서버 메시지 → 실시간 표시 · 검사 중 안내 · 면 검사 결과. 설계서 §3, `server/API.md` §3.
  * 안드로이드를 모른다(단위 시험 대상).
  *
  * 면 검사·판정은 **서버가 한다**(2026-11-23: 같은 면 연속 N장 = 1건, product_end). 앱은 받은 것을 그대로 보이고 넘긴다.

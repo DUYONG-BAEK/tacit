@@ -5,7 +5,7 @@ asyncio.to_thread로, 엔드포인트에서는 스레드풀(동기 def)에서 �
 DATABASE_URL은 init()에서만 읽는다.
 
 results 한 행 = /ws에서 저장한 결함 프레임(NG) 하나 (연결마다 1초에 1장, 실시간 확대 보기용). 오버레이를 쓴 뒤 done으로 넣는다.
-products 한 행 = 면 검사 1건 (2026-11-23 전 행은 제품 하나, PLAN_product_feedback.md §5). 시작 때 넣고(insert_product),
+products 한 행 = 면 검사 1건 (2026-11-23 전 행은 제품 하나, DEPLOY.md §4.3). 시작 때 넣고(insert_product),
 끝날 때 채운다(end_product). 끊긴 검사(incomplete·disconnect)는 decision이 NULL이다.
 frames 한 행 = 제품이 보인 프레임 하나 (사진 파일 경로 포함). feedback_log 한 행 = 피드백 변경 하나.
 한 연결의 products·frames·results 쓰기는 detect/main.py가 연결마다 한 줄로 차례대로 부른다 (외래 키 순서).
@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 # stations·sessions·alerts·results·decisions는 옛 정의 그대로 두고(sessions에 feedback_mode·config·stats만 추가),
-# products·frames·feedback_log를 더한다 (PLAN_product_feedback.md §5). results에서 컬럼의 뜻:
+# products·frames·feedback_log를 더한다 (DEPLOY.md §4.3). results에서 컬럼의 뜻:
 #   attempt     -> 그 연결에서 프레임의 seq
 #   status      -> 항상 done (pending·failed는 옛 행에만 있다)
 #   scores      -> [score] (한 장)
@@ -233,7 +233,7 @@ def _iso(value) -> str | None:
     return value.isoformat(timespec="milliseconds") if value else None
 
 
-# ── 제품 (PLAN_product_feedback.md §4·§5) ──
+# ── 제품 (API.md §4.4~§4.7, DEPLOY.md §4.3) ──
 
 FEEDBACK_VALUES = ("CORRECT", "WRONG", "UNSURE")  # 사람이 넣는 값. NOT_ENTERED·NONE은 서버만 정한다
 FEEDBACK_STATES = (*FEEDBACK_VALUES, "NOT_ENTERED", "NONE")  # 목록 필터·요약에 쓰는 값 전부
