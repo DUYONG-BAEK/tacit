@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
  * AI 서버 HTTP — `GET /results/{id}` · `GET /results/{id}/overlay`,
  * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /summary` · `GET /storage`,
  * 통계 `GET /stats` · 면·결함 이름 `GET /classes` (2026-12-08)
- * (`server/PLAN_product_feedback.md` §4).
+ * (`server/API.md` §4).
  * 블로킹 호출이므로 IO 디스패처에서 부른다.
  *
  * 호출 전체 제한 [CALL_TIMEOUT_S].
