@@ -45,6 +45,7 @@ SECTIONS = [
     ("screens-1208", "앱 버전 표시 · 이력 날짜·시각 조회 · ID 복사 · 영상 메뉴 검사 전 항목", "s-confirmed"),
     ("stats-1208", "통계 탭 · 이력 면 · 결함 종류 조건", "s-confirmed"),
     ("volume-1214", "HMD 버튼 = 알림음 볼륨", "s-dev"),
+    ("server-1221", "서버 LD 추가 · 모델 교체 · 임곗값 · 판정 NG·OK 두 가지로", "s-dev"),
 ]
 
 BASE_DIR  = os.path.dirname(os.path.abspath(__file__))

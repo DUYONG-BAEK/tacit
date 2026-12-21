@@ -29,8 +29,8 @@
 2. offer를 만들어 `POST /offer` `{"sdp": ..., "type": "offer", "station_id": "ST-01", "feedback_mode": "manual"}` → answer `{"sdp": ..., "type": "answer"}`를 적용한다. ICE 후보는 answer에 모두 포함된다 (trickle 불필요).
    - 게이트웨이는 answer를 만들기 전에 A4 API `/ws`에 먼저 연결해 확인한다.
    - `422`: `station_id`가 없거나 빈 값, `feedback_mode`가 manual·auto가 아님(없으면 auto). `403`: 등록되지 않은 스테이션. `503`: 판정 서버(A4 API 또는 DB)에 연결할 수 없음.
-3. 데이터 채널 메시지는 `/ws`와 같다 (`searching` / `inspect`, `A4_WEBRTC_API.md` §3). 게이트웨이는 고치지 않고 그대로 넘긴다.
-   - `inspect`는 제품이 보이는 프레임마다 온다 (앱이 보내는 만큼 — 지금 초당 약 12개). `decision`(OK / NG / REVIEW)과 `detections`(결함)로 표시한다.
+3. 데이터 채널 메시지는 `/ws`와 같다 (`searching` / `inspect` / `product_end`, `A4_WEBRTC_API.md` §3). 게이트웨이는 고치지 않고 그대로 넘긴다.
+   - `inspect`는 제품이 보이는 프레임마다 온다 (앱이 보내는 만큼 — 지금 초당 약 10개, HMD 송출이 상한). `decision`(OK / NG)과 `detections`(결함)로 표시한다.
    - 메시지에 이미지는 없다. 서버가 저장한 결함 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙고, 이미지는 `GET http://<서버>:8080<overlay_url>`로 받는다.
 4. 연결 하나가 `/ws` 세션 하나다. 연결을 유지한 채 제품을 바꿔 가며 비춘다.
 5. **장애 시 게이트웨이가 연결을 닫는다.** A4 API 쪽 연결이 끊기거나 중계 중 예외가 나면 WebRTC 연결이 닫힌다. 앱은 연결 상태(`disconnected` 기준 권장)로 감지하고 새 `POST /offer`로 재연결한다 (새 세션). 끊긴 동안의 프레임은 판정되지 않고, 끊기기 전에 받은 `result_id`의 이미지는 그대로 조회할 수 있다.
@@ -113,7 +113,7 @@ firewall-cmd --reload
 
 - 연결(`POST /offer`)마다 6자리 연결 ID(peer)를 만들어 모든 줄에 붙인다. 같은 ID가 A4 API 로그의 `client`로 남으므로, 두 로그를 이 ID로 맞춰 본다.
 - `docker logs -f a4-gateway`에는 기존 형식으로 찍힌다: `[peer <ID>] offer from <IP>`, `[peer <ID>] connected`, `[peer <ID>] track ended`, `[peer <ID>] relay summary {...}`. A4 API 쪽 끊김이나 중계 중 예외는 `[forward <ID>] ...`로 남고, 이어서 WebRTC 연결이 닫힌다. 데이터 채널이 아직 열리지 않아 앱에 못 보낸 메시지는 `[a4 <ID>] {...} (데이터 채널 닫힘 — 앱에 못 보냄)`으로 남는다.
-- **메시지 흐름은 A4 API가 남긴다 (2026-12-02).** 전에는 게이트웨이가 `searching`과 NG·REVIEW `inspect`를 `a4_message`로 한 줄씩 남겼다. 직접 연결(`:8000`)과 같은 기록을 남기도록 A4 API가 모든 연결에 `ws_message`로 남기고(DEPLOY.md §4.1), 게이트웨이는 자기만 아는 것 — 앱에 못 보낸 메시지(`a4_undelivered`)와 WebRTC 수신 통계(`video_stats`) — 만 남긴다. OK `inspect`는 두 곳 모두 한 줄씩 남기지 않는다(초당 10여 개). 개수는 `relay_summary`·A4 API `ws_stats`·`ws_close`의 `decisions`에 있다.
+- **메시지 흐름은 A4 API가 남긴다 (2026-12-02).** 전에는 게이트웨이가 `searching`과 NG `inspect`를 `a4_message`로 한 줄씩 남겼다. 직접 연결(`:8000`)과 같은 기록을 남기도록 A4 API가 모든 연결에 `ws_message`로 남기고(DEPLOY.md §4.1), 게이트웨이는 자기만 아는 것 — 앱에 못 보낸 메시지(`a4_undelivered`)와 WebRTC 수신 통계(`video_stats`) — 만 남긴다. OK `inspect`는 두 곳 모두 한 줄씩 남기지 않는다(초당 10여 개). 개수는 `relay_summary`·A4 API `ws_stats`·`ws_close`의 `decisions`에 있다.
 - 같은 내용이 `$PWD/logs/a4-gateway/<날짜>.jsonl`에 한 줄씩(JSON) 남는다. 날짜 단위로 새 파일에 쓰고, **지우지 않는다.** 날짜와 시각은 컨테이너 시간대를 따르며, Dockerfile에 `TZ=Asia/Seoul`(한국 시간)과 `tzdata` 설치를 명시해 두었다.
 
 | event | 필드 |
@@ -122,7 +122,7 @@ firewall-cmd --reload
 | `offer_rejected` | peer, station, code (`/ws` close 코드: 4403 미등록, 4503 DB 장애) 또는 error (연결 실패·시간 초과). HTTP 403/503을 돌려준 경우 |
 | `peer_state` | peer, state (connected / failed / closed …) |
 | `a4_undelivered` | peer, message — 데이터 채널이 닫혀 앱에 못 보낸 메시지 (2026-12-02 전 `a4_message`는 A4 API `ws_message`로 옮김) |
-| `relay_summary` | peer, inspect (받은 `inspect` 수), OK, REVIEW, NG (decision별 수), undelivered (데이터 채널이 닫혀 앱에 못 보낸 메시지 수, 모든 종류). 영상 트랙이 끝나거나 중계가 끊길 때 한 줄 |
+| `relay_summary` | peer, inspect (받은 `inspect` 수), OK, NG (decision별 수), undelivered (데이터 채널이 닫혀 앱에 못 보낸 메시지 수, 모든 종류). 영상 트랙이 끝나거나 중계가 끊길 때 한 줄 |
 | `video_stats` | peer, final (false: 5초마다, true: 연결이 끝날 때 누적 한 줄), frames (aiortc가 조립·디코딩해 내준 프레임), forwarded (`/ws`로 넘긴 프레임), packets (받은 RTP 패킷, 재전송 포함), lost (순번이 비어 못 받은 패킷), app_packets (앱이 RTCP SR로 알린 보낸 패킷 — SR 간격만큼 늦다), jitter_ms. 5초 줄에는 같은 값의 증가분 `d_*`도 붙는다 |
 | `track_ended` | peer |
 | `forward_error` | peer, error (A4 API 쪽 끊김 포함 — 이후 WebRTC 연결을 닫는다) |
@@ -157,7 +157,7 @@ until curl -sf -o /dev/null localhost:8000/docs; do sleep 1; done; echo "API rea
 ```
 
 - 영상을 **실시간 속도로** 재생하며 보낸다 (파일 길이만큼 걸림). 끝난 뒤 `--linger`(기본 2초) 동안 마지막 프레임의 판정을 기다린 뒤 클라이언트가 닫는다.
-- 기대 출력: `연결 상태 connecting` → `connected` → `{'state': 'searching', 'reason': 'no_product'}` → `inspect OK ×N` / `inspect seq <n> NG|REVIEW [결함:conf …] products <n>  result_id <id>` … → `영상 끝 — 2.0초 대기` → `연결 상태 closed` → `요약: inspect N (OK a / REVIEW b / NG c), 저장 m`. 이어진 OK `inspect`는 `inspect OK ×N` 한 줄로 묶는다. 오버레이는 `$PWD/webrtc_out/NNN_<decision>_<result_id>.jpg` (서버는 `inspect`를 보낸 뒤 저장하므로, 404면 0.5초 뒤 한 번 더 받는다).
+- 기대 출력: `연결 상태 connecting` → `connected` → `{'state': 'searching', 'reason': 'no_product'}` → `inspect OK ×N` / `inspect seq <n> NG [결함:conf …] products <n>  result_id <id>` … → `영상 끝 — 2.0초 대기` → `연결 상태 closed` → `요약: inspect N (OK a / NG c), 저장 m`. 이어진 OK `inspect`는 `inspect OK ×N` 한 줄로 묶는다. 오버레이는 `$PWD/webrtc_out/NNN_<decision>_<result_id>.jpg` (서버는 `inspect`를 보낸 뒤 저장하므로, 404면 0.5초 뒤 한 번 더 받는다).
 - 연결 상태 변화를 경과 시간과 함께 출력한다. 게이트웨이가 연결을 닫으면(A4 API 장애 등) `연결 상태 closed`와 `게이트웨이가 연결을 닫음 — 종료`를 출력하고 영상 끝을 기다리지 않고 끝난다. 실서버(2026-10-07, 제품 단위 때)에서 영상 전송 중 `docker restart a4-api` → 클라이언트가 4.75초에 종료했다.
 - `/offer`가 실패하면 상태 코드와 본문을 출력하고 종료 코드 1로 끝난다 (`/offer 실패: 403 {"detail":"등록되지 않은 스테이션입니다."}`, `/offer 실패: 503 {"detail":"판정 서버에 연결할 수 없습니다."}`).
 - PD가 제품을 찾지 못하는 프레임에는 `{"state": "searching", "reason": "no_product"}`를 (바뀔 때만) 보낸다. `inspect`가 한 번도 나오지 않으면 영상에서 PD가 제품을 못 찾는 것이다.

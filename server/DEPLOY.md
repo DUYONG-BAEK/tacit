@@ -139,8 +139,8 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 
 - QI 결함을 모두 판정에 쓴다. 2026-12-16 전에는 결함 중심이 PD 상자 안인 것만 남겼다(`filter_in_products`) — QI 검증 코드에 없는 단계라 뺐다. 그래서 영역(PD 상자들을 감싸는 사각형) 안의 배경, 타일이 영역 밖으로 나간 부분의 결함도 들어간다.
 - **score** = 결함의 최대 conf. 결함이 없으면 0.
-- **decision**: 기준값 `T = detect.QI_CONF`(§3.5)에 대해 `score > T × (1 + REVIEW_MARGIN)` → `NG`, `score < T × (1 - REVIEW_MARGIN)` → `OK`, 그 사이 → `REVIEW`. **2026-12-15부터 `REVIEW_MARGIN`이 0**이라 결함이 남으면 `NG`, 없으면 `OK`다 — `REVIEW`는 나오지 않는다 (전에는 ×0.9~×1.1, 근거가 없어 없앴다).
-- QI 추론 하한은 `T × (1 - REVIEW_MARGIN)`(지금 `T` 그대로)로 자동 계산한다. 그보다 낮은 결함은 판정을 OK에서 바꾸지 못하므로 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG(·REVIEW)면 `detections`가 1개 이상이다.
+- **decision**: 결함이 하나라도 남으면 `NG`, 없으면 `OK` — 두 가지뿐이다.
+- QI 추론 하한 = 기준값 `T = detect.QI_CONF`(§3.5). `T` 이하의 결함은 받지 않는다. 그래서 **OK ⇔ `detections == []`** 이고, NG면 `detections`가 1개 이상이다.
 - `defect_label` = 가장 확실한 결함 이름(`detections[0].label`), OK면 `null`.
 - 프레임 사이에서 상자를 합치지 않는다. 깜빡임(결함이 잡혔다 안 잡혔다)은 앱이 표시를 약 0.5초 유지해 처리한다 (`A4_WEBRTC_API.md` §3.4). 프레임을 모아 한 건으로 판정하는 것은 아래 §3.4의 면 검사가 한다.
 
@@ -151,13 +151,13 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 프레임마다: 디코딩 → LD → 기타장면: searching(not_inspect_scene)  (바뀔 때만)
                        → 검수장면: PD → 제품 없음: searching(no_product)  (바뀔 때만)
                                      → 제품 있음: QI → judge → inspect     (프레임마다)
-                                       NG·REVIEW이고 마지막 저장 후 SAVE_INTERVAL_S(1초) 지남 → 저장
+                                       NG이고 마지막 저장 후 SAVE_INTERVAL_S(1초) 지남 → 저장
 ```
 
 - **면 검사** (`stream.Inspections`, 2026-11-23 — 그 전의 "1초 무소식이면 제품 끝"(`stream.Products`)을 대신한다): 프레임의 면 = PD 상자 중 **가장 큰 상자**의 라벨(엣지·상면·하면비닐). 면이 잡히면 검사를 시작하고, **같은 면이 연속 `INSPECT_FRAMES`(8, 2026-12-03 전 5)장**이면 판정해 `product_end`(`end_reason` `done`)를 보낸다. 5장 전에 다른 면이 잡히면 하던 검사는 미완료(`incomplete`)로 두고 그 면으로 새로 시작, 면이 없는 프레임(LD 기타장면 포함)이 오면 미완료. 5장으로 끝난 뒤에도 같은 면이 오면 새 검사를 시작한다 (같은 면 10장 = 2건). 미완료·연결 끊김(`disconnect`)은 `products` 행에 기록만 하고 (`decision` NULL) 앱에는 보내지 않는다. 시간 규칙이 없어 타이머도 없다. 제품 경계는 알지 못한다 (추적기 없음).
-- **판정**: 8장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상이면 `FAIL` — 그중 NG가 있으면 `ai_decision` NG, 없으면 REVIEW. 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `defect_seqs`는 결함 프레임 seq 전부(seq 순, 2026-12-03 — 앱이 사진을 가로로 늘어놓는다). `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
+- **판정**: 8장 중 결함(NG) 프레임이 `DEFECT_MIN_FRAMES`(지금 2, 2026-12-03 전 1)장 이상이면 `FAIL`(`ai_decision` NG), 아니면 `PASS`(OK). `defect_label`은 점수가 가장 높은 결함 프레임의 것, `best_seq`(대표 프레임)는 FAIL이면 그 프레임, PASS면 마지막 프레임. `defect_seqs`는 결함 프레임 seq 전부(seq 순, 2026-12-03 — 앱이 사진을 가로로 늘어놓는다). `inspect`에는 `product_id`(검사 ID)·`face`·`count`(그 검사의 몇 번째 장)가 붙는다.
 - **피드백 모드**: `/ws?mode=manual|auto`(게이트웨이는 `/offer`의 `feedback_mode`를 넘긴다). 제품의 피드백 초기값이 수동이면 `NOT_ENTERED`(미입력), 자동이면 `NONE`(피드백 없음). 사람은 `PUT /products/{id}/feedback`으로 `CORRECT`·`WRONG`·`UNSURE`를 넣고 바꾼다 (누구나, 변경 기록 `feedback_log`).
-- **저장**: 제품 프레임은 **전부** 사진(§4.2)과 `frames` 행을 남긴다. 결함 프레임(NG·REVIEW)은 그와 별도로 **연결마다 1초에 최대 1장** 오버레이와 `results` 행을 남기고, 그 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙는다 (나머지는 `null`).
+- **저장**: 제품 프레임은 **전부** 사진(§4.2)과 `frames` 행을 남긴다. 결함 프레임(NG)은 그와 별도로 **연결마다 1초에 최대 1장** 오버레이와 `results` 행을 남기고, 그 프레임의 `inspect`에만 `result_id`·`overlay_url`이 붙는다 (나머지는 `null`).
 - 순서: `inspect`를 **먼저 보내고** 사진·오버레이·DB 행은 뒤에서 쓴다. 기록은 연결마다 한 줄로 차례대로 한다 (`products` → `results` → `frames` 외래 키 순서). 그래서 `inspect`를 받자마자 오버레이를 요청하면 `404`일 수 있다 (앱은 0.5초 뒤 한 번 더).
 - 연결이 끊겨도 남은 기록은 끝낸다 (최대 60초 기다림, 넘으면 `write_timeout`).
 - 수집·조기 종료·놓침·치움, `hold`/`captured`/`result`, 중앙값, 연속 판정 알림(`alert`), 사람의 최종 판정은 **없어졌다** (2026-11-03, `PLAN_realtime_inspect.md` D1·D4).
@@ -168,15 +168,14 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 |---|---|---|---|
 | `api/detect.py` | `LD_CONF` | 0.5 (2026-12-14) | 검수장면 확률이 이 값 이상이면 PD로 넘긴다. 클래스가 2개라 0.5는 top1과 같다. 내리면 놓침(검수장면을 기타로 봄)이 줄고 오탐이 는다 |
 | | `LD_CLASS`, `LD_IMGSZ` | `0_검수장면`, 224 | LD 모델의 검수장면 클래스 이름, 학습 imgsz |
-| | `QI_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T = QI 추론 하한 (`REVIEW_MARGIN` 0). 모델 파일에 conf가 없다. 0.25 초과 결함이 제품 안에 있으면 NG. 근거가 있는 값이 없어 기본값을 쓴다 |
+| | `QI_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | 판정 기준값 T = QI 추론 하한. 모델 파일에 conf가 없다. 0.25 초과 결함이 제품 안에 있으면 NG. 근거가 있는 값이 없어 기본값을 쓴다 |
 | | `PD_CONF` | 0.25 = Ultralytics predict 기본값 (2026-12-15, 전 0.4 · 2026-12-14 전 0.3 · 2026-12-03 전 0.25) | PD 상자로 인정하는 conf. 모델 파일에 conf가 없고 검증한 값이 없어 기본값을 쓴다. 올리면 제품을 놓치는 프레임이 늘어 면 검사가 미완료로 끊기기 쉽다 (`incomplete` 수로 본다) |
 | | `TILE`, `STEP` | 640, 512 | QI 타일 크기·간격. 640은 학습 타일 크기(확인), 512가 학습 격자와 같은지는 미확인 (§3.2) |
 | | `NMS_IOU` | 0.5 | 타일 중복 정리 |
 | | `LD_MODEL`, `PD_MODEL`, `QI_MODEL` | 파일명 | `models/` 안의 모델 파일 |
 | | `DEVICE` | 0 | 컨테이너에 보이는 첫 GPU |
-| `api/stream.py` | `REVIEW_MARGIN` | 0 (2026-12-15, 전 0.1) | REVIEW 폭 (T 대비). 0.1의 근거가 없어 없앴다 — REVIEW는 나오지 않는다. 결함 프레임(NG·REVIEW) 수로 FAIL을 정하므로 면 검사 판정은 바뀌지 않는다 |
-| | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
-| | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
+| `api/stream.py` | `INSPECT_FRAMES` | 8 | 면 검사 1건 = 같은 면 연속 이 장수 (2026-11-23 5, 2026-12-03 8) |
+| | `DEFECT_MIN_FRAMES` | 2 | 이 중 결함(NG) 프레임이 이 장수 이상이면 FAIL (2026-11-23 1, 2026-12-03 2) |
 | `api/api.py` | `SAVE_INTERVAL_S` | 1.0 | 결함 프레임(오버레이·`results`) 저장 간격 (연결마다) |
 | | `FRAME_JPEG_QUALITY` | 90 | 제품 프레임 사진 JPEG 품질 (I420 원본을 받았을 때. JPEG를 받으면 그대로 저장) |
 | | `STORAGE_SCAN_S` | 300 | `/storage` 용량 계산 간격 |
@@ -215,8 +214,8 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | `feedback` | `PUT /products/{id}/feedback` 성공 | product_id, value, source(`live`/`history`), device |
 | `storage_scan`, `storage_scan_error` | `/storage` 용량 계산 (`STORAGE_SCAN_S`마다) | ms, data_bytes / error |
 | `write_error`, `write_timeout` | 연결의 기록 줄에서 예외 · 끊긴 뒤 60초 안에 남은 기록을 못 끝냄 | error / pending |
-| `ws_stats` | 연결 중 5초마다 (2026-12-02, 게이트웨이·직접 연결 모두) | session, source, client, station, mode, window_s, frames, kb_avg, mbps, gap_max_ms, broken, processed, not_scene, lagged, product_frames, decisions(OK/REVIEW/NG), ms_avg(decode/ld/pd/qi), rx_to_send_ms(avg/max), sent(searching/inspect/product_end), send_failed, total_frames, total_processed — 아래 표 |
-| `ws_message` | 앱(또는 게이트웨이)에 보낸 메시지 중 OK `inspect`가 아닌 것 (2026-12-02 — 전에는 게이트웨이 `a4_message`) | session, source, client, station, mode, message(보낸 메시지 그대로 — `searching`, NG·REVIEW `inspect`, `product_end`) |
+| `ws_stats` | 연결 중 5초마다 (2026-12-02, 게이트웨이·직접 연결 모두) | session, source, client, station, mode, window_s, frames, kb_avg, mbps, gap_max_ms, broken, processed, not_scene, lagged, product_frames, decisions(OK/NG), ms_avg(decode/ld/pd/qi), rx_to_send_ms(avg/max), sent(searching/inspect/product_end), send_failed, total_frames, total_processed — 아래 표 |
+| `ws_message` | 앱(또는 게이트웨이)에 보낸 메시지 중 OK `inspect`가 아닌 것 (2026-12-02 — 전에는 게이트웨이 `a4_message`) | session, source, client, station, mode, message(보낸 메시지 그대로 — `searching`, NG `inspect`, `product_end`) |
 | `ws_close` | 연결 종료 | session, source, client, station, mode, duration_s, frames, processed, not_scene, skipped_frames, product_frames, defect_frames, ms_avg(decode/ld/pd/qi), bytes, gap_max_ms, decisions, rx_to_send_ms, sent, send_failed, saved, products, done, incomplete, error, close — duration_s부터 close까지는 DB `sessions.stats`에도 같은 값 (2026-11-09, 2026-12-02 bytes부터 close까지·sent 등 추가) |
 
 **`ws_close` 숫자** (연결 하나):
@@ -228,14 +227,14 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 | `not_scene` | 그중 LD가 기타장면으로 봐 PD·QI를 돌리지 않은 수 (2026-12-14). PD를 돌린 수 = `processed − not_scene` |
 | `skipped_frames` | **깨진 프레임**(이미지 아님·잘림·해상도 초과)으로 건너뛴 수. 처리가 밀려 건너뛴 수가 아니다 |
 | `product_frames` | 제품이 보여 QI를 돌린 수 = 보낸 `inspect` 수 |
-| `defect_frames` | 그중 NG·REVIEW 수 |
+| `defect_frames` | 그중 NG 수 |
 | `saved` | 결함 프레임(오버레이) 저장을 **시작한** 수 = `result_id`를 붙여 보낸 수. 저장 실패는 `result_save_error` 등으로 따로 남는다 |
 | `products` | 이 연결에서 시작한 면 검사 수 = `done` + `incomplete` |
 | `done`, `incomplete` | 완료한 검사 수(같은 면 5장, 앱에 결과를 보냄) · 끊긴 검사 수(5장 전에 다른 면·면 없음(LD 기타장면 포함)·연결 끊김). **미완료가 많으면** PD가 같은 면을 5장 연속 못 잡는 것 — 규칙 완화를 검토한다 (2026-11-23) |
 | `ms_avg` | 프레임 한 장 평균 ms. decode·ld는 `processed`로, pd는 PD를 돌린 수(`processed − not_scene`)로, qi는 `product_frames`로 나눈다 (PD는 검수장면, QI는 제품 프레임에서만 돈다). qi는 타일 하나가 아니라 **프레임 한 장**(1080p 8타일, 4K 32타일) 기준이다 |
 | `bytes` | 받은 바이트. 직접 연결은 JPEG, 게이트웨이 경로는 I420 원본(1440×1080 한 장 약 2.3MB) 크기라 두 경로의 값 크기가 다르다 |
 | `gap_max_ms` | 프레임 도착 간격의 최대값. 네트워크가 막히면 커진다 (직접 연결은 TCP라 손실 대신 멈칫으로 나타난다) |
-| `decisions` | 보낸 `inspect`의 판정별 수 {OK, REVIEW, NG} — 합 = `product_frames`, REVIEW + NG = `defect_frames` |
+| `decisions` | 보낸 `inspect`의 판정별 수 {OK, NG} — 합 = `product_frames`, NG = `defect_frames` |
 | `rx_to_send_ms` | {avg, max} 프레임을 받은 때부터 그 프레임의 메시지를 보낸 때까지 — A4 API 안의 지연(처리가 밀린 대기 + 디코딩·LD·PD·QI) |
 | `sent`, `send_failed` | 보낸 메시지 수 {searching, inspect, product_end} (연결 직후의 첫 `searching`은 빼고) · 보내기 실패 수 |
 | `close` | 끊긴 이유 — `{"by": "client", "code", "reason"}` 앱·게이트웨이가 닫음(1000 정상 종료, 1001 떠남, 1005·1006 닫는 코드 없이 끊김 — 네트워크 끊김·강제 종료) · `{"by": "send_failed", "error"}` 메시지를 보내다 실패 · `{"by": "server", "error"}` 처리 중 예외(`error`와 같다) |
@@ -245,7 +244,7 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 - **처리가 밀려 건너뛴 수** = `frames − processed − skipped_frames`. 실제 처리 속도(fps)는 `processed / duration_s`다. 단 `duration_s`에는 영상이 오지 않은 시간도 들어가므로, 비추는 동안의 속도는 `frames` 행·`inspect_saved`의 `seq` 간격으로 본다 (2026-11-05 로그 분석).
 - 연결 사이에 합칠 때는 평균의 평균을 내지 않는다 — `ms_avg × 횟수`로 합계를 되살려 더한 뒤 나눈다.
 - `/predict`의 `ms.ld`·`ms.pd`·`ms.qi`는 모델 락 대기를 포함한다. `/ws`의 `ms`도 같다 (다른 연결·`/predict`와 모델을 나눠 쓴다).
-- `/ws`는 OK `inspect`를 한 줄씩 남기지 않는다(초당 10여 개 — 개수는 `ws_stats`·`ws_close`의 `decisions`). 메시지 흐름은 `ws_message`(`searching`, NG·REVIEW `inspect`, `product_end`)에서 본다. 게이트웨이 경로와 직접 연결이 같은 기록을 남긴다 (2026-12-02 — 전에는 게이트웨이 `a4_message`에만 있었다).
+- `/ws`는 OK `inspect`를 한 줄씩 남기지 않는다(초당 10여 개 — 개수는 `ws_stats`·`ws_close`의 `decisions`). 메시지 흐름은 `ws_message`(`searching`, NG `inspect`, `product_end`)에서 본다. 게이트웨이 경로와 직접 연결이 같은 기록을 남긴다 (2026-12-02 — 전에는 게이트웨이 `a4_message`에만 있었다).
 - 게이트웨이 이벤트는 `gateway/README.md` — WebRTC에만 있는 것(`video_stats`: 패킷·손실·jitter·디코딩, `peer_state`, 앱에 못 보낸 메시지 `a4_undelivered`, `relay_summary`)만 남긴다. 두 로그는 `ws_close.client` = 게이트웨이 `peer`로 맞추고, `relay_summary.inspect` = `ws_close.product_frames`여야 한다.
 - 없어진 이벤트 (2026-11-03): `product_reset`, `ws_frame`, `ws_result`, `result_timeout`, `result_late`, `decision`.
 
@@ -269,10 +268,10 @@ stream_out/, webrtc_out/          테스트 클라이언트 출력 (지워도 �
 |---|---|
 | `stations` | 등록된 스테이션. SQL로 추가한다 (§5 ⑥) |
 | `sessions` | `/ws` 세션. `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `api.CONFIG`: `checkpoint`, `ld_conf`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등 16개(2026-12-14 `ld_conf`·`ld_imgsz`, 2026-12-16 `qi_region_conf` 추가). 2026-11-23 전 세션은 `segment_end_s`·`confirm_window`·`confirm_hits`·`face_min_frames`), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
-| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG/REVIEW), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`(결함 프레임 seq 전부, 2026-12-03), `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
+| `products` | **면 검사 1건** (2026-11-23 전 행은 제품 하나): 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`(결함 프레임 seq 전부, 2026-12-03), `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`, 옛 행 `gap`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `faces`·`faces_seen`·`complete`는 옛 행에만 있다. `ended_at`이 NULL이면 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 (`incomplete=1`이면 모두) |
 | `frames` | **제품 프레임 하나**: (`session_id`, `seq`), `product_id`, `ts`, `decision`, `score`, `defect_label`, `products`(PD 상자), `detections`, `frame_size`, `file`(사진 경로), `result_id`. 스테이션 하나당 초당 약 12행 (앱이 보내는 만큼) |
 | `feedback_log` | 피드백 변경 한 줄: `product_id`, `before`, `after`, `source`(live/history), `device`, `changed_at` |
-| `results` | **저장한 결함 프레임 하나** (1초에 1장): `status`(항상 `done`), `decision`(NG·REVIEW), `defect_label`, `score`, `scores`(`[score]`), `threshold`, `detections`, `frame_size`, `checkpoint`, `frames_dir`(사진 경로 — `frames.file`과 같다), `overlay_path`, `attempt`(그 연결의 `seq`), `captured_at` = `result_at` |
+| `results` | **저장한 결함 프레임 하나** (1초에 1장): `status`(항상 `done`), `decision`(NG), `defect_label`, `score`, `scores`(`[score]`), `threshold`, `detections`, `frame_size`, `checkpoint`, `frames_dir`(사진 경로 — `frames.file`과 같다), `overlay_path`, `attempt`(그 연결의 `seq`), `captured_at` = `result_at` |
 | `decisions`, `alerts` | 제품 단위 때의 사람의 최종 판정·연속 판정 알림. **옛 데이터 보존용** — 새 코드는 쓰지 않는다 |
 
 - 행은 파일(원본·오버레이)을 쓴 뒤에 `done`으로 한 번에 넣는다. 그래서 조회에 행이 보이면 이미지도 있다.
@@ -292,7 +291,7 @@ docker exec a4-db psql -U a4 -d a4 -c "
 SELECT result_id, captured_at, decision, defect_label, round(score::numeric, 3) AS score, frames_dir
 FROM results WHERE station_id = 'ST-02' ORDER BY captured_at DESC LIMIT 20;"
 
-# 결함 종류별 개수 (NG·REVIEW)
+# 결함 종류별 개수 (NG)
 docker exec a4-db psql -U a4 -d a4 -c "
 SELECT defect_label, decision, count(*) FROM results
 WHERE status = 'done' AND decision <> 'OK' GROUP BY defect_label, decision ORDER BY count(*) DESC;"
@@ -390,11 +389,11 @@ s AS (SELECT * FROM sessions WHERE station_id = 'ST-02' AND stats IS NOT NULL)
 SELECT '01 끝나지 않은 제품 (ended_at 비어 있음)' AS 검사, count(*) AS 문제 FROM p WHERE ended_at IS NULL
 UNION ALL SELECT '02 제품 프레임 수 ≠ frames 행 수', count(*) FROM p LEFT JOIN f USING (product_id)
   WHERE p.ended_at IS NOT NULL AND p.frames <> coalesce(f.n, 0)
-UNION ALL SELECT '03 결함 프레임 수 ≠ frames 의 NG·REVIEW 행 수', count(*) FROM p LEFT JOIN f USING (product_id)
+UNION ALL SELECT '03 결함 프레임 수 ≠ frames 의 결함(OK 아님) 행 수', count(*) FROM p LEFT JOIN f USING (product_id)
   WHERE p.ended_at IS NOT NULL AND p.defect_frames <> coalesce(f.nd, 0)
 UNION ALL SELECT '04 사진 경로 없는 프레임 (사진 저장 실패)', coalesce(sum(f.nofile), 0) FROM f JOIN p USING (product_id)
 UNION ALL SELECT '05 OK 프레임에 result_id', coalesce(sum(f.ok_with_result), 0) FROM f JOIN p USING (product_id)
-UNION ALL SELECT '06 판정 규칙 위반 (FAIL↔ai OK, PASS↔ai NG·REVIEW)', count(*) FROM p
+UNION ALL SELECT '06 판정 규칙 위반 (FAIL↔ai OK, PASS↔ai 결함)', count(*) FROM p
   WHERE (decision = 'FAIL' AND ai_decision = 'OK') OR (decision = 'PASS' AND ai_decision <> 'OK')
 UNION ALL SELECT '07 결함 근거 없음 (FAIL 인데 결함 프레임이 설정 기준 미만)', count(*) FROM p JOIN sessions ss USING (session_id)
   WHERE p.decision = 'FAIL' AND p.defect_frames < coalesce((ss.config->>'defect_min_frames')::int, 2)
@@ -423,7 +422,7 @@ UNION ALL SELECT '16b 통계 완료 수 ≠ done 행 수', count(*) FROM s
   WHERE s.stats ? 'done' AND (s.stats->>'done')::int <> (SELECT count(*) FROM products x WHERE x.session_id = s.session_id AND x.end_reason = 'done')
 UNION ALL SELECT '17 통계 제품 프레임 수 ≠ frames 행 수', count(*) FROM s
   WHERE (s.stats->>'product_frames')::int <> (SELECT count(*) FROM frames x WHERE x.session_id = s.session_id)
-UNION ALL SELECT '17b 통계 결함 프레임 수 ≠ frames 의 NG·REVIEW 행 수', count(*) FROM s
+UNION ALL SELECT '17b 통계 결함 프레임 수 ≠ frames 의 결함(OK 아님) 행 수', count(*) FROM s
   WHERE (s.stats->>'defect_frames')::int <> (SELECT count(*) FROM frames x WHERE x.session_id = s.session_id AND x.decision <> 'OK')
 UNION ALL SELECT '18 통계 저장 수 ≠ results 행 수', count(*) FROM s
   WHERE (s.stats->>'saved')::int <> (SELECT count(*) FROM results x WHERE x.session_id = s.session_id)
@@ -784,8 +783,8 @@ tail -n 20 logs/a4-api/$D.jsonl
 docker run --rm --network host -v $PWD/samples:/samples:ro -v $PWD/stream_out/photos:/out \
   a4-api sh -c 'ls /samples/*.jpg | head -3 | tr "\n" "\0" | xargs -0 python stream_client.py --out /out'
 #   기대: searching → inspect … → searching (not_inspect_scene — 검은 프레임은 LD가 기타장면으로 본다) → … 사진마다. 같은 사진 10장이라 inspect가 같은 판정.
-#         NG·REVIEW 사진은 1초에 1장꼴로 result_id (사진 10장 = 1초 → 1~2장 저장). OK는 "inspect OK ×N" 한 줄.
-#         끝에 "요약: inspect N (OK a / REVIEW b / NG c), 저장 m". 오버레이는 stream_out/photos/NNN_<decision>_<result_id>.jpg
+#         NG 사진은 1초에 1장꼴로 result_id (사진 10장 = 1초 → 1~2장 저장). OK는 "inspect OK ×N" 한 줄.
+#         끝에 "요약: inspect N (OK a / NG c), 저장 m". 오버레이는 stream_out/photos/NNN_<decision>_<result_id>.jpg
 grep inspect_saved logs/a4-api/$D.jsonl | tail -n 3
 ls product_frames/$D/ results/$D/
 #   기대: product_frames/$D/<session_id>/ 에 제품 프레임 사진, 저장마다 results/$D/<result_id>/overlay.jpg
@@ -821,11 +820,11 @@ for v in videos/*; do
   docker run --rm --network host -v $PWD/videos:/videos:ro -v $PWD/webrtc_out:/out \
     a4-gateway python webrtc_client.py "/videos/${v##*/}" --station ST-01 --out "/out/${v##*/}"
 done
-#   기대: 연결 상태 connected → searching / inspect OK ×N / inspect seq … NG|REVIEW … result_id … → 영상 끝 → 요약
+#   기대: 연결 상태 connected → searching / inspect OK ×N / inspect seq … NG … result_id … → 영상 끝 → 요약
 grep '"ws_message"' logs/a4-api/$D.jsonl | grep '"source": "gateway"' | python3 -c "
 import sys, json
 m = [json.loads(l)['message'] for l in sys.stdin if json.loads(l)['message']['state'] == 'inspect']
-print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (ws_message에는 NG·REVIEW만 남는다)')"
+print(sorted(m[-1]) if m else '결함 inspect 없음 — OK만 나왔다 (ws_message에는 NG만 남는다)')"
 #   기대: ['decision', 'defect_label', 'detections', 'frame_size', 'overlay_url', 'products', 'result_id', 'score', 'seq', 'state', 'threshold']
 grep relay_summary logs/a4-gateway/$D.jsonl | tail -n 1
 grep ws_close logs/a4-api/$D.jsonl | grep '"source": "gateway"' | tail -n 1
@@ -984,7 +983,7 @@ REDEPLOY
 
 ### 6.2 기준값 바꾸기
 
-`api/detect.py`의 `QI_CONF`를 고치고 §5.1. QI 추론 하한이 함께 움직인다 (`T × (1 - REVIEW_MARGIN)`, 지금 `T` 그대로). 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
+`api/detect.py`의 `QI_CONF`를 고치고 §5.1. QI 추론 하한도 같은 값이라 함께 움직인다. 바꾼 뒤 §5 ⑧의 `/predict`로 사진 몇 장의 `score`를 본다.
 
 ### 6.3 GPU 여러 장
 
@@ -1047,7 +1046,7 @@ docker run --rm --gpus '"device=0"' \
   2>&1 | tee check_models_$(TZ=Asia/Seoul date +%Y%m%d_%H%M).log
 echo "exit ${PIPESTATUS[0]}"
 #   기대: 맨 끝 "== 요약 … 결과: 코드상 교체 가능", exit 0. FAIL이 있으면 "교체 불가", exit 1
-#   그 위 "== 조합별 요약"에 조합마다 NOT_SCENE/NO_PRODUCT/OK/REVIEW/NG 개수와 기준과의 일치율
+#   그 위 "== 조합별 요약"에 조합마다 NOT_SCENE/NO_PRODUCT/OK/NG 개수와 기준과의 일치율
 
 # 2. 임곗값 비교 — 값을 여러 개 주면 모델 × LD_CONF × PD_CONF × QI_CONF 모든 조합 (기본: 지금 이미지의 값 하나)
 docker run --rm --gpus '"device=0"' \
@@ -1100,7 +1099,7 @@ docker run --rm --gpus '"device=0"' \
 - `--ld`·`--pd`·`--qi`는 바꿀 종류만 준다(모두 생략 가능 — 지금 모델만 확인·비교). 각각 **한 번만** 쓰고 파일을 이어 적는다 — 두 번 쓰면 마지막 것만 남는다. 줄 끝 `\` 뒤에 공백이 있으면 명령이 거기서 끊긴다.
 - 샘플은 사진은 그대로, 동영상은 초당 `--video-fps`(기본 2)장을 JPEG(quality 95, 게이트웨이와 같음)로 넣는다. 폴더는 하위 폴더까지 읽는다.
 - **"일치"는 기준과 같은 판정의 비율이지 정답률이 아니다.** `samples/`에 정답(라벨)이 없다. 어느 쪽이 맞는지는 비교 이미지를 사람이 본다.
-- 출력의 `OK 0.00`은 QI 결함 중 하한(`QI_CONF × (1 - REVIEW_MARGIN)`, 지금 `QI_CONF` 그대로) 이상의 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
+- 출력의 `OK 0.00`은 QI 결함 중 하한(`QI_CONF`)을 넘는 결함이 없다는 뜻이다 — 모델이 아무것도 못 봤다는 뜻이 아니다.
 - 임곗값이 여러 개면 가장 낮은 값으로 한 번 추론하고 높은 값은 결과를 걸러 얻는다 (NMS가 점수 순이라 값마다 따로 추론한 것과 같다). 값 개수가 늘어도 시간은 거의 같다.
 - 비교 이미지: 왼쪽 기준, 오른쪽 조합. 빨강 = 판정에 든 결함(결과 오버레이와 같은 그리기), 파랑 = PD 제품 상자. 파일은 `model_diff/<조합>/<프레임>_<기준 판정>_to_<조합 판정>.jpg`. 폴더 이름에 한글·괄호가 있어 경로는 따옴표로 감싼다.
 - 운영 `a4-api`와 같은 GPU를 잠깐 함께 쓴다 (모델이 작다).

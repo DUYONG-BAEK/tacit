@@ -182,7 +182,7 @@ EOF
 
 ### 6.4 서버 이미지의 코드 (2026-12-16)
 
-`a4-api` 이미지 안의 코드는 **커밋 `67580c9`(2026-12-15, REVIEW 구간 없앰)**다. `detect.py` sha256 `32427013…`, `stream.py` `87e9b356…`. 이 커밋의 파일과 해시를 대조해 찾았다. §1의 서버 변경 두 가지는 **아직 배포되지 않았다**: `1225265`(LD 긴 변 448로 줄임), `6a993df`(QI를 검증 코드와 같게). 같은 날 저장소를 서버 프로젝트 폴더에 붙여 넣고 `a4-api`를 다시 빌드·재시작했다 — **2026-12-16 14:35 배포** (DEPLOY.md §5.1의 2·3).
+`a4-api` 이미지 안의 코드는 **커밋 `67580c9`(2026-12-15)**다. `detect.py` sha256 `32427013…`, `stream.py` `87e9b356…`. 이 커밋의 파일과 해시를 대조해 찾았다. §1의 서버 변경 두 가지는 **아직 배포되지 않았다**: `1225265`(LD 긴 변 448로 줄임), `6a993df`(QI를 검증 코드와 같게). 같은 날 저장소를 서버 프로젝트 폴더에 붙여 넣고 `a4-api`를 다시 빌드·재시작했다 — **2026-12-16 14:35 배포** (DEPLOY.md §5.1의 2·3).
 
 - 재시작 전: 옛 컨테이너의 옵션(network `a4-net` · 포트 8000 · restart `unless-stopped` · GPU 0 · 마운트 5개 · `DATABASE_URL`)이 DEPLOY.md의 `docker run`과 같은지 `docker inspect`로 확인했다. `TZ`는 Dockerfile의 `ENV TZ=Asia/Seoul`에서 온다.
 - 배포 뒤: `BUILD OK`, 이미지 안 `detect.py` `0aec343f…` · `stream.py` `d6f9a7aa…`, `API ready`, `startup`(ld_conf 0.5 · pd_conf 0.25 · qi_conf 0.25) 다음 `db_ready`. `qi_region_conf`는 `startup` 로그에 없고 연결마다 DB에 남기는 `CONFIG`에만 있다.
@@ -194,7 +194,8 @@ EOF
 - `tools/qi_val.py`는 새 `detect.find_products`(상자와 영역을 함께 돌려줌)·`inspect(…, region)`에 맞춰져 있어, 이 이미지로는 돈다고 볼 수 없다. 배포 전에 새 코드로 재려면 저장소의 파일을 서버 `/tmp/qi_srv/`에 두고 컨테이너에 덮어 붙인다 (§6.5 재기 2). 서버의 `api/`와 서비스는 건드리지 않는다.
 
 ```bash
-# 이미지 안 코드 확인 — 저장소와 같으면 detect.py 0aec343f…, stream.py d6f9a7aa… (2026-12-16 기준)
+# 이미지 안 코드 확인 — 2026-12-16 배포 이미지는 detect.py 0aec343f…, stream.py d6f9a7aa….
+# 저장소는 2026-12-21 판정 코드 정리로 detect.py fd78f63c…, stream.py e816882c… — 다시 배포한 뒤에는 이 값과 같아야 한다
 docker run --rm --entrypoint sh a4-api -c 'sha256sum detect.py stream.py'
 ```
 
@@ -331,7 +332,7 @@ docker run --rm --gpus '"device=0"' \
 - 통째 640은 거의 못 찾는다. 타일로 돌려야 한다 (README와 같다).
 - 종류별 찾음 (conf 0.25, IoU ≥ 0.1): 비닐찍힘 10/11 · 칩찍힘 11/16 · 이물찍힘 25/35 · 미성형 10/19 · 소재불량 5/12 · 크랙 3/10 · 굴곡 3/19. README "한계"에 "굴곡 · 미성형 · 크랙은 예가 적다"고 적혀 있다.
 
-사진 단위 판정 (`stream.judge`, `QI_CONF` 0.25, REVIEW 없음, LD는 빼고 봄):
+사진 단위 판정 (`stream.judge`, `QI_CONF` 0.25, LD는 빼고 봄):
 
 | | 결함 사진 → NG / OK | 정상 사진 → NG / OK |
 |---|---|---|
