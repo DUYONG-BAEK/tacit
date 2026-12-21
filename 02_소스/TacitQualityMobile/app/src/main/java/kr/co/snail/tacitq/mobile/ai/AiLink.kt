@@ -4,8 +4,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kr.co.snail.tacitq.mobile.relay.StreamRelay
 
 /**
- * AI 서버 연결 — 압축(WebRTC, [AiEdgeLink])과 압축 안 함(JPEG, [AiDirectLink])이 같은 모양으로 붙는다([VideoTransport]).
- * 서버 메시지 처리([AiFlow])·재연결 간격([Reconnect])·지연 측정([LatencyMeter])·통신 로그([LinkLog])는 두 연결이 같다.
+ * AI 서버 연결 — 구현은 [AiDirectLink](JPEG 를 WebSocket 으로).
  */
 interface AiLink {
     /** M-01·M-07 표시용 상태 */

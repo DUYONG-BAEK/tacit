@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+numpy                   # 오버레이 그리기 (common/image.py)
+pillow                  # 같은 이유
+psycopg[binary,pool]    # PostgreSQL (common/db.py)

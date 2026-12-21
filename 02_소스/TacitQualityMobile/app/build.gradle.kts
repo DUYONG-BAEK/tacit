@@ -97,7 +97,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)              // C2 엣지 WebSocket
-    implementation(libs.webrtc)              // 실제 AI 엣지 WebRTC (설계서 §3)
     debugImplementation(libs.androidx.compose.tooling)
 
     // 상태 기계(C3) 단위 시험 V-M05 — 순수 JVM, 장비 없이 노트북에서 돈다

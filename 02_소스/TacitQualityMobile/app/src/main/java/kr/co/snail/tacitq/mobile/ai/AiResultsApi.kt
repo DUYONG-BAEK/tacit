@@ -7,14 +7,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
- * AI 서버 HTTP — `POST /offer` · `GET /results/{id}` · `GET /results/{id}/overlay` (API §4·§5.2),
+ * AI 서버 HTTP — `GET /results/{id}` · `GET /results/{id}/overlay`,
  * 제품·피드백·저장소 `PUT /products/{id}/feedback` · `GET /products[/{id}[/frames[/{seq}.jpg]]]` · `GET /summary` · `GET /storage`,
  * 통계 `GET /stats` · 면·결함 이름 `GET /classes` (2026-12-08)
  * (`server/PLAN_product_feedback.md` §4).
  * 블로킹 호출이므로 IO 디스패처에서 부른다.
  *
- * 호출 전체 제한 [CALL_TIMEOUT_S]: 연결 시도 하나는 ICE 수집(최대 5초) + offer 호출을 합쳐
- * [Reconnect] 의 시도 마감(10초) 안에 끝나야 한다.
+ * 호출 전체 제한 [CALL_TIMEOUT_S].
  */
 class AiResultsApi(
     private val baseUrl: String,
@@ -23,9 +22,6 @@ class AiResultsApi(
 ) {
     data class Reply(val code: Int, val body: String)
     class Image(val code: Int, val bytes: ByteArray?)
-
-    fun offer(sdp: String, stationId: String, feedbackMode: String = FeedbackMode.AUTO): Reply =
-        post("/offer", buildJsonObject("sdp" to sdp, "type" to "offer", "station_id" to stationId, "feedback_mode" to feedbackMode))
 
     /** 피드백 입력·수정 — [value]: CORRECT · WRONG · UNSURE, [source]: live(M-07) · history(M-05) */
     fun putFeedback(productId: String, value: String, source: String, device: String?): Reply {
@@ -76,9 +72,6 @@ class AiResultsApi(
 
     fun storage(): Reply = get("/storage")
 
-    /** 서버 프로그램 이름 확인용 — info.title 로 게이트웨이(:8080)·판정 서버(:8000)를 가른다([VideoTransport.server]) */
-    fun openApi(): Reply = get("/openapi.json")
-
     fun result(resultId: String): Reply = get("/results/$resultId")
 
     /** 오버레이 JPEG — [path] 는 서버가 준 overlay_url(예: /results/{id}/overlay) */
@@ -92,10 +85,6 @@ class AiResultsApi(
 
     /** 경로 한 칸 — 서버가 준 ID 를 그대로 쓰되 URL 에 안전하게 */
     private fun seg(id: String) = java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")
-
-    private fun post(path: String, body: String) = call(
-        Request.Builder().url(url(path)).post(body.toRequestBody(JSON)).build()
-    )
 
     private fun call(req: Request): Reply = client.newCall(req).execute().use { Reply(it.code, it.body?.string() ?: "") }
 

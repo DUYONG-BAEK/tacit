@@ -4,11 +4,10 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import kr.co.snail.tacitq.mobile.ai.FeedbackMode
-import kr.co.snail.tacitq.mobile.ai.VideoTransport
 
 /**
  * 연결 설정 — HMD 영상 주소 · AI 서버 주소 · 스테이션 등. 기기에 저장한다.
- * 2026-11-11: 모의 엣지(WebSocket) 선택지 제거 — AI 서버(WebRTC, 설계서 §3)만 쓴다.
+ * AI 서버 주소는 엣지 서버 프록시 하나다(포트 8000) — 판정·조회를 모두 이 주소로 보낸다.
  */
 class DevSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("dev_connection", Context.MODE_PRIVATE)
@@ -30,11 +29,6 @@ class DevSettings(private val context: Context) {
     var feedbackMode: String
         get() = prefs.getString(KEY_FEEDBACK_MODE, FeedbackMode.MANUAL)!!
         set(v) = prefs.edit().putString(KEY_FEEDBACK_MODE, v).apply()
-
-    /** AI 서버로 영상 — [VideoTransport.COMPRESSED] 압축(WebRTC :8080, 기본) / [VideoTransport.JPEG] 압축 안 함(JPEG :8000) */
-    var videoTransport: String
-        get() = prefs.getString(KEY_TRANSPORT, VideoTransport.COMPRESSED)!!
-        set(v) = prefs.edit().putString(KEY_TRANSPORT, v).apply()
 
     /** 피드백 변경 기록에 남길 기기 이름(인증 아님) — 모델명 + ANDROID_ID 앞 6자리 */
     val deviceLabel: String
@@ -59,9 +53,8 @@ class DevSettings(private val context: Context) {
         private const val KEY_LIVE_MARKS = "live_marks"
         private const val KEY_FEEDBACK_MODE = "feedback_mode"
         private const val KEY_SHIFT_ACTIVE = "shift_active"
-        private const val KEY_TRANSPORT = "video_transport"
         const val DEFAULT_HMD = "http://172.20.10.3:8080"
-        const val DEFAULT_AI = "http://192.168.1.11:8080"
+        const val DEFAULT_AI = "http://192.168.1.11:8000"
         const val DEFAULT_STATION = "ST-02"
     }
 }

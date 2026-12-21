@@ -1,5 +1,5 @@
 """QI val(datasets/qi/val, 121장)을 서버 코드(detect.find_products · detect.inspect · stream.judge)로 잰다.
-a4-api 이미지 안에서 돈다 (실행·결과: tools/ai_validate.md §6.5).
+detect 이미지 안에서 돈다 (실행·결과: tools/ai_validate.md §6.5).
 날짜(사진 이름 앞 8자리)별로 나눠 본다.
 "통째 640"은 비교용 — 사진 통째를 640으로 줄여 한 번에 (데이터셋 data.yaml 의 꼴).
 LONG=1440: 사진을 긴 변 1440으로 줄여서 (HMD 프레임 크기 모의).
@@ -19,7 +19,7 @@ LONG = int(os.environ.get("LONG") or 0)
 D, OUT = "/data/qi_val", "/data/out"
 qi, pd = YOLO(str(detect.QI_MODEL)), YOLO(str(detect.PD_MODEL))
 T = detect.QI_CONF
-LOW = T  # 서버 QI 추론 하한 (api.QI_MIN_CONF)
+LOW = T  # 서버 QI 추론 하한 (main.QI_MIN_CONF)
 METHODS = ("타일 (서버)", "통째 640")
 
 

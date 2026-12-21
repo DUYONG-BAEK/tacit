@@ -28,19 +28,19 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * "압축 안 함" AI 서버 연결(2026-12-02) — HMD JPEG 를 다시 압축하지 않고 판정 서버 `/ws`(`:8000`)에 WebSocket 바이너리로 보낸다.
- * A4_WEBRTC_API.md §6. 서버 메시지는 WebRTC 와 같아서 [AiFlow]·[Reconnect]·[LatencyMeter]·[LinkLog] 를 [AiEdgeLink] 와 같이 쓴다.
+ * AI 서버 연결 — HMD JPEG 를 다시 압축하지 않고 엣지 서버 `/ws`(프록시 `:8000` → 판정 서버)에 WebSocket 바이너리로 보낸다.
+ * server/API.md. 서버 메시지 처리는 [AiFlow], 재연결 간격은 [Reconnect], 지연 측정은 [LatencyMeter], 통신 로그는 [LinkLog].
  *
  *  - 연결 성공: 서버가 연결 직후 보내는 첫 `searching`(§6.1). `onOpen` 만으로 보지 않는다(거절도 open 뒤 close 로 온다).
  *  - 거절: close 4403(미등록 스테이션)·4422(모드 값) → 설정 오류(다시 시도하지 않음), 4503·그 밖의 끊김 → 재연결(1→2→4→5초).
- *    핸드셰이크가 HTTP 403·404 면 `/ws` 가 없는 서버(게이트웨이 `:8080`) → 포트를 고치라는 설정 오류([VideoTransport]).
+ *    핸드셰이크가 HTTP 403·404 면 `/ws` 가 없는 주소 → 주소를 고치라는 설정 오류([AiServer]).
  *  - 살아 있는지: 5초마다 ping([PING_S]). 판정 서버는 제품이 안 보이면 메시지를 보내지 않아서 조용함과 끊김을 가를 수 없다.
  *  - 보내기: 최신 1장만. 앞 장이 아직 나가지 않았으면(OkHttp 큐가 비지 않음) 새 장을 버린다(§6.1 "밀린 프레임은 버린다").
  *    초당 [MAX_FPS]장 이하(HMD 가 초당 10장).
  *  - 지연: TCP 라 서버 seq 가 보낸 순서와 정확히 맞는다([LatencyMeter]).
  */
 class AiDirectLink(
-    /** AI 서버 주소 — 예: http://<서버>:8000 */
+    /** AI 서버 주소 — 예: http://<서버>:8000 (엣지 서버 프록시) */
     private val baseUrl: String,
     private val stationId: String,
     private val emit: (Event) -> Unit,
@@ -94,7 +94,7 @@ class AiDirectLink(
     }
 
     override suspend fun run() {
-        CommLog.i(AI, TAG, "압축 안 함(JPEG) — ${VideoTransport.wsUrl(baseUrl, stationId, feedbackMode)}")
+        CommLog.i(AI, TAG, "JPEG — ${AiServer.wsUrl(baseUrl, stationId, feedbackMode)}")
         try {
             coroutineScope {
                 launch(Dispatchers.Default) { pumpLoop() }
@@ -139,10 +139,10 @@ class AiDirectLink(
 
     private fun connect(now: Long) {
         policy.onAttempt(now)
-        if (policy.failures == 0) CommLog.i(AI, TAG, "연결 시도 $baseUrl (스테이션 $stationId, 모드 $feedbackMode, 압축 안 함)")
+        if (policy.failures == 0) CommLog.i(AI, TAG, "연결 시도 $baseUrl (스테이션 $stationId, 모드 $feedbackMode)")
         closeSocket()
         val myGen = gen
-        val url = VideoTransport.wsUrl(baseUrl, stationId, feedbackMode)
+        val url = AiServer.wsUrl(baseUrl, stationId, feedbackMode)
         ws = try {
             client.newWebSocket(Request.Builder().url(url).build(), listener(myGen))
         } catch (e: Exception) {                               // 주소 형식 오류 등
@@ -184,15 +184,15 @@ class AiDirectLink(
                     closeSocket(); lost("끊김 ${t.message}")
                     return@onLink
                 }
-                val wrongPort = http?.let { VideoTransport.wsHandshakeError(it, baseUrl) }
+                val wrongAddress = http?.let { AiServer.wsHandshakeError(it, baseUrl) }
                 when {
-                    wrongPort != null -> configError(wrongPort, "포트 $http")
+                    wrongAddress != null -> configError(wrongAddress, "주소 $http")
                     http != null -> { CommLog.w(AI, TAG, "연결 거절 HTTP $http"); closeSocket(); lost("HTTP $http") }
                     else -> {
                         CommLog.w(AI, TAG, "연결 실패: ${t.javaClass.simpleName}: ${t.message}")
                         if (!everConnected && !alertedNoResponse) {
                             alertedNoResponse = true
-                            onAlert(VideoTransport.noResponse(VideoTransport.JPEG, baseUrl))
+                            onAlert(AiServer.noResponse(baseUrl))
                         }
                         closeSocket(); lost("연결 실패 ${t.message}")
                     }
@@ -204,7 +204,7 @@ class AiDirectLink(
     /** 서버가 닫음 — 4403·4422 는 설정 오류, 4503·그 밖은 다시 연결 */
     private fun onClosedBy(code: Int, reason: String) {
         if (ws == null) return                                    // 이미 처리함(onClosing 다음 onClosed)
-        val error = VideoTransport.wsCloseError(code)
+        val error = AiServer.wsCloseError(code)
         if (error != null) { configError(error, "close $code"); return }
         CommLog.w(AI, TAG, "서버가 연결을 닫음 close $code${if (reason.isNotBlank()) " $reason" else ""}" +
             if (code == 4503) " — 판정 서버 장애(다시 연결)" else "")

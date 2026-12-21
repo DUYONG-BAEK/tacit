@@ -1,4 +1,4 @@
-"""ws_stats.WsStats 시험. 실행: cd server/api && python -m pytest test_ws_stats.py"""
+"""ws_stats.WsStats 시험. 실행: cd server/detect && python -m pytest test_ws_stats.py"""
 
 from ws_stats import WsStats
 

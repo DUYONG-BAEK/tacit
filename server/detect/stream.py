@@ -1,6 +1,6 @@
-"""프레임 단위 판정 — 한 프레임의 inspect 메시지를 만들고, searching을 보낼지 정한다 (api.py /ws).
+"""프레임 단위 판정 — 한 프레임의 inspect 메시지를 만들고, searching을 보낼지 정한다 (main.py /ws).
 
-    프레임마다 api.process_frame()(디코딩 → LD → 검수장면이면 PD → 제품이 있으면 QI) 다음:
+    프레임마다 main.process_frame()(디코딩 → LD → 검수장면이면 PD → 제품이 있으면 QI) 다음:
         기타장면   Searching.not_inspected("not_inspect_scene") — 면 검사는 제품 없음과 같이 끊긴다 (2026-12-14)
         제품 없음  Searching.not_inspected("no_product") — searching은 (state, reason)이 바뀔 때만 보낸다
         제품 있음  judge() → inspect 메시지, Searching.inspected()
@@ -10,7 +10,7 @@
                  QI 검증 코드에 없는 단계라 뺐다)
     score      = 결함의 최대 conf, 없으면 0
     decision   = 결함이 하나라도 있으면 NG, 없으면 OK
-QI 하한이 threshold(api.QI_MIN_CONF)라 남은 결함은 모두 threshold 초과다 — OK ⇔ detections == [], 그래서 OK면 defect_label이
+QI 하한이 threshold(main.QI_MIN_CONF)라 남은 결함은 모두 threshold 초과다 — OK ⇔ detections == [], 그래서 OK면 defect_label이
 None이다.
 
 면 검사 (Inspections, 2026-11-23 — 제품 하나를 끝까지 본다는 가정을 버리고 면 단위로 검사한다):
@@ -94,7 +94,7 @@ class Inspections:
     """
 
     def __init__(self, prefix: str, feedback_mode: str) -> None:
-        self.prefix = prefix  # "[direct_]<세션 12자리>"
+        self.prefix = prefix  # "direct_<세션 12자리>"
         self.feedback_mode = feedback_mode
         self.count = 0
         self.current: Inspection | None = None
