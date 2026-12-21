@@ -1,5 +1,5 @@
 """db.stats · 면·결함 종류 조건 시험(2026-12-08) — 실제 PostgreSQL이 필요하다. TEST_DATABASE_URL이 없으면 건너뛴다.
-실행: cd server/api && TEST_DATABASE_URL=postgresql://… python -m pytest test_stats.py
+실행: cd server/dashboard && TEST_DATABASE_URL=postgresql://… python -m pytest test_stats.py
 주의: 시험용 DB를 쓴다. 시작할 때 products·frames·sessions·stations를 비운다."""
 
 import datetime

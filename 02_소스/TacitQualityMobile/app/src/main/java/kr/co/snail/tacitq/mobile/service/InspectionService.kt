@@ -34,9 +34,7 @@ import kr.co.snail.tacitq.mobile.core.Profile
 import kr.co.snail.tacitq.mobile.core.Screens
 import kr.co.snail.tacitq.mobile.ai.AiBox
 import kr.co.snail.tacitq.mobile.ai.AiDirectLink
-import kr.co.snail.tacitq.mobile.ai.AiEdgeLink
 import kr.co.snail.tacitq.mobile.ai.AiLink
-import kr.co.snail.tacitq.mobile.ai.VideoTransport
 import kr.co.snail.tacitq.mobile.ai.AiProduct
 import kr.co.snail.tacitq.mobile.ai.LiveMark
 import kr.co.snail.tacitq.mobile.relay.DevSettings
@@ -70,7 +68,7 @@ import java.util.concurrent.Executors
  * 실제 로직(줄 세우기·분배)은 안드로이드를 모르는 [InspectionEngine] 에 있고, 여기서는
  * 포그라운드·잠금·알림과 **실물 부품 주입**만 한다.
  *
- * [start] 로 교대를 시작하면 HMD 영상([HmdVideoSource]) → AI 서버([AiEdgeLink], WebRTC) 중계를 돌리고,
+ * [start] 로 교대를 시작하면 HMD 영상([HmdVideoSource]) → AI 서버([AiDirectLink], JPEG WebSocket) 중계를 돌리고,
  *   엣지 판정은 [InspectionEngine] 으로 되먹인다. [stop] 은 교대 마감.
  * C1 [GattBleLink]: 상태기계의 화면 지시(SHOW)를 BLE 로 HMD 에 보내고 ACK 를 받는다.
  */
@@ -173,7 +171,7 @@ class InspectionService : LifecycleService() {
         }
     }
 
-    /** 교대 시작 — 상태기계를 RUNNING 으로, HMD 영상 → AI 서버(WebRTC) 중계를 시작한다. 스테이션은 M-01 입력값(설정). */
+    /** 교대 시작 — 상태기계를 RUNNING 으로, HMD 영상 → AI 서버 중계를 시작한다. 스테이션은 M-01 입력값(설정). */
     private fun startShift(hmdUrl: String) {
         if (relayJob != null) return
         // 저장된 값 우선 — 지난 교대에 BLE HELLO 로 받은 주소가 들어 있다(화면 입력칸은 옛 값일 수 있음).
@@ -188,8 +186,6 @@ class InspectionService : LifecycleService() {
             Log.i(TAG, "엣지 → 엔진: $e")
             engine.send(e)
         }
-        // AI 서버 — M-01 에서 고른 전송: 압축(WebRTC → 게이트웨이 :8080) / 압축 안 함(JPEG → 판정 서버 :8000). 서버 메시지는 같다
-        val transport = settings.videoTransport
         val onHint: (String, String) -> Unit = ::sendHint
         // 실시간 결함 쪽지 — 최신 1개만 남기고(앞 쓰기가 안 끝났으면 덮어씀) 응답 없는 쓰기로 보낸다(R8)
         val onLive: (LiveMark) -> Unit = { m ->
@@ -199,13 +195,11 @@ class InspectionService : LifecycleService() {
         }
         // 면 검사 완료(서버 판정) — M-07 최근 검사 카드, HMD 직전 결과, 불합격이면 진동
         val onProduct: (AiProduct) -> Unit = { p -> showProduct(p, settings.feedbackMode) }
-        // 설정 오류(포트·스테이션)·응답 없음 — 알림 창(확인을 누를 때까지)
+        // 설정 오류(주소·스테이션)·응답 없음 — 알림 창(확인을 누를 때까지)
         val onAlert: (String) -> Unit = { alert(it) }
-        val ai: AiLink = if (transport == VideoTransport.JPEG)
+        val ai: AiLink =
             AiDirectLink(settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode, onHint, onLive, onProduct, onAlert)
-        else
-            AiEdgeLink(this, settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode, onHint, onLive, onProduct, onAlert)
-        CommLog.i(CommLog.Ch.AI, TAG, "교대 시작 $sessionId · AI 서버 ${settings.aiUrl} · ${VideoTransport.label(transport)} · 스테이션 ${settings.stationId}")
+        CommLog.i(CommLog.Ch.AI, TAG, "교대 시작 $sessionId · AI 서버 ${settings.aiUrl} · 스테이션 ${settings.stationId}")
         CommLog.i(CommLog.Ch.HMD, TAG, "교대 시작 $sessionId · HMD 영상 주소 ${this.hmdUrl.ifBlank { "(없음 — BLE 로 HMD 가 알려 줄 때까지 대기)" }}")
         relayJob = ioScope.launch {
             launch { ai.run() }

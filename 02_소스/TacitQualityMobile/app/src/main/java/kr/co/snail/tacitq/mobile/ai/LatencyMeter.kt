@@ -1,13 +1,13 @@
 package kr.co.snail.tacitq.mobile.ai
 
 /**
- * 구간별 지연 — 통신 로그 5초 요약에 붙인다. 안드로이드·WebRTC 를 모른다(단위 시험 대상). 시각은 밖에서 넣는다.
+ * 구간별 지연 — 통신 로그 5초 요약에 붙인다. 안드로이드를 모른다(단위 시험 대상). 시각은 밖에서 넣는다.
  *
- * 폰이 WebRTC 에 넣은 k번째 장 ↔ 서버 inspect `seq` k 로 맞춘다. `seq` 는 이 연결에서 서버가 받은 순번(1부터,
- * 서버가 건너뛴 장도 번호를 차지함 — A4_WEBRTC_API.md §3.3)이므로, 연결마다 [reset] 하고 넣은 장을 1부터 센다.
- * WebRTC 가 장을 버리면(통신 로그 "넣음 > 인코딩"·손실) 그 뒤 순번이 밀려 지연이 버린 장 수 × 약 100ms(초당 10장) 만큼 크게 나온다.
+ * 폰이 보낸 k번째 장 ↔ 서버 inspect `seq` k 로 맞춘다. `seq` 는 이 연결에서 서버가 받은 순번(1부터,
+ * 서버가 건너뛴 장도 번호를 차지함 — server/API.md)이므로, 연결마다 [reset] 하고 보낸 장을 1부터 센다.
+ * TCP 라 보낸 순서와 서버 순번이 정확히 맞는다.
  *
- *  - 폰 수신 → 판정 도착: 폰 시계만 쓴다. JPEG 풀기·VP8 압축·전송·서버 판정·데이터 채널.
+ *  - 폰 수신 → 판정 도착: 폰 시계만 쓴다. 전송·서버 판정·응답.
  *  - HMD 촬영 → 폰 수신: HMD 시계(X-Captured-At)와 폰 시계의 차 — 두 기기 시계가 어긋난 만큼 틀린다.
  *    절대값보다 늘었다 줄었다 하는 것(HMD 송출 큐·Wi-Fi 막힘)을 본다.
  *  - 판정 도착 → HMD 표시(BLE)는 들어 있지 않다(LIVE 는 응답 없는 쓰기라 HMD 가 언제 그렸는지 모른다).
@@ -42,7 +42,7 @@ class LatencyMeter(private val keep: Int = KEEP) {
         clearWindow()
     }
 
-    /** 한 장을 WebRTC 에 넣음. [capturedAt] HMD 촬영 시각(HMD 시계), [receivedAt] 폰이 HMD 에서 받은 시각(폰 시계) */
+    /** 한 장을 서버로 보냄. [capturedAt] HMD 촬영 시각(HMD 시계), [receivedAt] 폰이 HMD 에서 받은 시각(폰 시계) */
     @Synchronized
     fun onPushed(capturedAt: Long, receivedAt: Long) {
         pushed[++count] = Pushed(capturedAt, receivedAt)

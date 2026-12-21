@@ -79,7 +79,7 @@ fun StatsScreen(vm: AppViewModel) {
         val reply = r.getOrNull()
         when {
             reply == null -> error = "서버 연결 실패 ${r.exceptionOrNull()?.message ?: ""}".trim()
-            reply.code == 404 -> error = "서버에 통계 기능이 없습니다(2026-12-08 판정 서버·게이트웨이 배포 필요)"
+            reply.code == 404 -> error = "서버에 통계 기능이 없습니다(서버 업데이트 필요)"
             reply.code != 200 -> error = "통계 조회 실패 ${reply.code}"
             else -> { stats = AiMessages.parseStats(reply.body); error = null }
         }

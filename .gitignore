@@ -17,3 +17,6 @@ keystore.properties
 
 # Python
 __pycache__/
+
+# 서버 DB 비밀번호 (server/compose.yaml)
+server/.env

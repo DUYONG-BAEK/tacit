@@ -1,0 +1,5 @@
+# 빌드 기준 폴더는 server/ 다. 데이터 폴더(db/ 등)가 빌드에 딸려 가지 않게 코드 폴더만 넣는다
+*
+!common/*.py
+!detect/
+!dashboard/

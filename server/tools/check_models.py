@@ -1,6 +1,6 @@
 """LD·PD·QI 모델 교체 전 확인 — 새 모델이 지금 코드(detect.py·stream.py)에 그대로 맞는지 본다.
 
-a4-api 이미지 안에서 돌린다 (같은 ultralytics·torch·GPU, 이미지의 /app/detect.py를 그대로 import).
+detect 이미지 안에서 돌린다 (같은 ultralytics·torch·GPU, 이미지의 /app/detect.py를 그대로 import).
     python check_models.py [--ld models/새LD.pt ...] [--pd models/새PD.pt ...] [--qi models/새QI.pt ...] [--samples 폴더/파일 ...]
 지금 모델(detect.LD_MODEL·PD_MODEL·QI_MODEL)은 언제나 확인하고 비교 기준으로 쓴다. 새 모델은 바꿀 종류만 준다.
 
@@ -12,7 +12,7 @@ a4-api 이미지 안에서 돌린다 (같은 ultralytics·torch·GPU, 이미지�
    - 옆의 .json(AI팀 메타데이터) 내용 출력
    - 실행: 빈 프레임(예열과 같음)·1920×1080·1080×1920으로 detect.scene_prob / detect.find_products / detect.inspect
 2. --samples가 있으면 지금 모델 조합과 새 모델 조합의 판정(LD → PD → QI → stream.judge)을 프레임마다 비교한다.
-   사진은 그대로, 동영상은 --video-fps 간격으로 골라 JPEG(게이트웨이와 같은 quality 95)로 바꿔 넣는다.
+   사진은 그대로, 동영상은 --video-fps 간격으로 골라 JPEG(quality 95)로 바꿔 넣는다.
    --ld-conf·--pd-conf·--qi-conf에 값을 여러 개 주면 모델 × 임곗값의 모든 조합을 비교한다 (기본: 지금 코드 값 하나).
    --ld-conf 0은 LD 없이(모든 프레임을 검수장면으로) 본 판정이다 — LD를 넣기 전(PD → QI)과 비교할 때 쓴다.
    기준은 언제나 지금 모델 + 지금 코드 값이다. 끝에 조합별 요약표를 출력한다.
@@ -38,8 +38,8 @@ from ultralytics import YOLO, settings
 import detect
 from stream import judge
 
-settings.update({"sync": False})  # api.py와 같이 사용 통계 전송을 끈다
-# api.QI_MIN_CONF와 같은 값 — api는 import하면 모델을 올리고 DB에 붙으므로 여기서 계산한다
+settings.update({"sync": False})  # detect/main.py와 같이 사용 통계 전송을 끈다
+# main.QI_MIN_CONF와 같은 값 — main은 import하면 모델을 올리고 DB에 붙으므로 여기서 계산한다
 QI_MIN_CONF = detect.QI_CONF
 BASE_PD_CONF, BASE_QI_CONF = detect.PD_CONF, detect.QI_CONF  # 비교 기준 (compare가 detect.PD_CONF를 바꾸기 전 값)
 BASE_LD_CONF = detect.LD_CONF
@@ -198,7 +198,7 @@ def label(combo: tuple) -> str:
 def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], base_ld: str, base_pd: str,
             base_qi: str, args) -> None:
     """프레임마다 모든 LD·PD·QI를 한 번씩 돌려 두고, 조합(모델 × 임곗값)별 판정을 기준과 비교한다.
-    기준 = 지금 모델 + 지금 코드의 LD_CONF·PD_CONF·QI_CONF. 판정은 api.process_frame + stream.judge와 같다
+    기준 = 지금 모델 + 지금 코드의 LD_CONF·PD_CONF·QI_CONF. 판정은 main.process_frame + stream.judge와 같다
     (LD가 기타장면으로 보면 NOT_SCENE, 제품이 없으면 NO_PRODUCT). LD는 api와 같이 p(검수장면) ≥ LD_CONF면 검수장면.
 
     임곗값마다 다시 추론하지 않는다: 가장 낮은 값으로 한 번 추론하고, 높은 값은 결과를 걸러 얻는다.
@@ -220,7 +220,7 @@ def compare(lds: dict[str, YOLO], pds: dict[str, YOLO], qis: dict[str, YOLO], ba
         products = [x for x in row[2][p][0] if x["conf"] > pc]
         if not products:
             return "NO_PRODUCT", 0.0, [], []
-        found = [x for x in row[3][p, q] if x["conf"] > qc]  # api.QI_MIN_CONF와 같은 식
+        found = [x for x in row[3][p, q] if x["conf"] > qc]  # main.QI_MIN_CONF와 같은 식
         verdict = judge(products, found, qc)
         return verdict["decision"], verdict["score"], products, verdict["detections"]
 

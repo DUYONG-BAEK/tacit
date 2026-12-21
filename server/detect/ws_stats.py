@@ -1,10 +1,7 @@
-"""/ws 연결 하나의 수신·처리·전송 통계 (api.py) — STATS_S초마다 ws_stats 한 줄, 연결 끝에 ws_close에 누적.
-
-게이트웨이를 거친 연결(8080)과 직접 연결(8000)이 같은 항목을 남긴다 (2026-12-02). 전송 방식에만 있는 것
-(WebRTC 패킷·손실·jitter·디코딩)은 게이트웨이 video_stats에 남는다.
+"""/ws 연결 하나의 수신·처리·전송 통계 (main.py) — STATS_S초마다 ws_stats 한 줄, 연결 끝에 ws_close에 누적.
 
     frames        받은 프레임 (깨진 것·처리가 밀려 건너뛴 것 포함 = inspect의 seq)
-    bytes         받은 바이트 — 직접 연결은 JPEG, 게이트웨이는 I420 원본 크기다
+    bytes         받은 바이트 (앱이 보낸 JPEG)
     gap_max_ms    프레임 도착 간격의 최대값 — 네트워크가 막히면 커진다 (TCP라 손실 대신 멈칫으로 나타난다)
     broken        깨진 프레임(이미지 아님·잘림·해상도 초과) — ws_close에는 옛 이름 skipped_frames로도 남긴다
     processed     처리한 프레임 (디코딩 → LD → 검수장면이면 PD → 제품이 있으면 QI)
@@ -12,13 +9,13 @@
     lagged        처리가 밀려 건너뛴 프레임 = frames − processed − broken (5초 증가분은 처리 중인 장 때문에 ±1)
     product_frames 제품이 보인 프레임 (inspect를 보낸 프레임), decisions: 그중 판정별 개수
     ms_avg        decode·ld는 processed로, pd는 processed − not_scene(PD를 돌린 수)으로, qi는 product_frames로 나눈 평균
-    rx_to_send_ms 프레임을 받은 때부터 그 프레임의 메시지를 앱(또는 게이트웨이)에 보낸 때까지 (서버 안 지연)
+    rx_to_send_ms 프레임을 받은 때부터 그 프레임의 메시지를 앱에 보낸 때까지 (서버 안 지연)
     sent          보낸 메시지 수 (searching·inspect·product_end), send_failed: 보내기 실패
 
 GPU·I/O 없는 순수 로직이다(시각은 밖에서 넣는다). 한 연결의 메서드는 모두 그 연결의 이벤트 루프에서 불린다.
 """
 
-STATS_S = 5.0  # ws_stats 간격 — 앱 통신 로그·게이트웨이 video_stats의 5초 요약과 같다
+STATS_S = 5.0  # ws_stats 간격 — 앱 통신 로그의 5초 요약과 같다
 DECISIONS = ("OK", "NG")
 STATES = ("searching", "inspect", "product_end")
 
@@ -52,7 +49,7 @@ class WsStats:
             c["broken"] += 1
 
     def on_processed(self, timing: dict) -> None:
-        """timing: api.process_frame의 ms {"decode", "ld"[, "pd"[, "qi"]]}. "pd"가 없으면 LD가 기타장면으로 본 프레임"""
+        """timing: main.process_frame의 ms {"decode", "ld"[, "pd"[, "qi"]]}. "pd"가 없으면 LD가 기타장면으로 본 프레임"""
         for c in self._both():
             c["processed"] += 1
             if "pd" not in timing:

@@ -1,4 +1,4 @@
-"""stream.Inspections (면 검사) 시험. 실행: cd server/api && python -m pytest test_stream.py
+"""stream.Inspections (면 검사) 시험. 실행: cd server/detect && python -m pytest test_stream.py
 
 숫자(INSPECT_FRAMES·DEFECT_MIN_FRAMES)를 바꿔도 그대로 통과하도록 상수로 쓴다.
 """

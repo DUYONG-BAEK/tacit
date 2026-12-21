@@ -5,14 +5,13 @@
 
 HMD(RealWear Navigator 520) 영상을 받아 AI 판정 서버로 보내고, 서버가 돌려주는 프레임 판정·제품 판정을
 HMD(BLE)와 폰 화면에 표시하며, 작업자 피드백을 서버로 보내는 안드로이드 앱이다. 판정·기록은 서버가 한다.
-Kotlin · Jetpack Compose · WebRTC. 폰에는 검사 기록을 남기지 않는다(2026-12-04 Room 삭제 — 기록은 서버). 설계·작업 기록은 `doc/`(설계서 1~3장, 작업일지 마지막 항목).
+Kotlin · Jetpack Compose. 폰에는 검사 기록을 남기지 않는다(2026-12-04 Room 삭제 — 기록은 서버). 설계·작업 기록은 `doc/`(설계서 1~3장, 작업일지 마지막 항목).
 
 ## 동작 요약 (AI 서버 2026-11-06 규격 — 제품 단위 판정은 서버)
 
 ```
-HMD ─MJPEG─▶ HmdVideoSource ─┬─ 압축:      AiEdgeLink   ─WebRTC(VP8)──▶ 게이트웨이(:8080) ─▶ 판정 서버
-                              └─ 압축 안 함: AiDirectLink ─WebSocket(JPEG)─────────────────▶ 판정 서버(:8000/ws)
-                                     ◀─ 같은 메시지: searching · inspect(프레임 판정·결함 상자·면) · product_end(면 검사 판정)
+HMD ─MJPEG─▶ HmdVideoSource ─▶ AiDirectLink ─WebSocket(JPEG)─▶ 엣지 서버 프록시(:8000/ws) ─▶ detect
+                                     ◀─ 메시지: searching · inspect(프레임 판정·결함 상자·면) · product_end(면 검사 판정)
 AiFlow ─┬─ 진행 안내 → BLE HINT · 결함 프레임 → BLE LIVE → HMD 판정 글자·결함 원 (0.5초 유지)
         ├─ product_end → BLE RESULT(HMD 직전 결과 칸, 다음 결과까지) · M-07 결과 카드(수동: 맞음·틀림·확인필요 → PUT /products/{id}/feedback) · 불합격 진동
         ├─ M-05: 서버 이력(GET /products · GET /summary 요약) · 프레임 사진 · 피드백 수정
@@ -22,12 +21,12 @@ AiFlow ─┬─ 진행 안내 → BLE HINT · 결함 프레임 → BLE LIVE →
 | 규칙 | 값 (위치) |
 |---|---|
 | 판정 임곗값 | PD·QI 임곗값은 서버가 정한다. 앱은 서버 판정(`decision`)을 그대로 쓰고 `threshold` 를 하드코딩하지 않는다 |
-| 면 검사 · 판정 | 같은 면 연속 8장 = 검사 1건, 그중 결함 프레임이 2장 이상이면 불합격 — **서버**가 정한다 (`server/api/stream.py`, 2026-12-03. 전에는 5장 중 1장) |
+| 면 검사 · 판정 | 같은 면 연속 8장 = 검사 1건, 그중 결함 프레임이 2장 이상이면 불합격 — **서버**가 정한다 (`server/detect/stream.py`, 2026-12-03. 전에는 5장 중 1장) |
 | 불합격 사진 | 그 검사의 결함 프레임 전부(서버 `defect_seqs`, 최대 8장)를 가로로 — M-07 최근 검사 카드 · M-05 이력 목록 (`ui/screen/DefectStrip.kt`, 2026-12-03). 화면에 보이는 사진만 받고 작게 풀어 캐시(24MB). 누르면 원본 전체 화면 |
 | 결함 표시 유지 | 0.5초 (`Profile.markHoldMs`) |
 | 모드 | 수동(폰에서 피드백) / 자동(피드백 건너뜀) — M-01, 연결 때 서버로 (`DevSettings.feedbackMode`) |
-| 영상 | HMD 프레임(4:3 1440×1080)을 받는 대로 송출(쉬는 간격 없음, HMD 송출 초당 10장이 상한). M-01 "영상 전송": 압축 = VP8 최대 12Mbps (`AiEdgeLink.MAX_BITRATE`, :8080) / 압축 안 함 = JPEG 그대로, 앞 장이 나가는 중이면 버림·초당 10장 이하 (`AiDirectLink`, :8000) (`DevSettings.videoTransport`) |
-| 포트 확인 | 고른 전송과 주소의 서버(게이트웨이·판정 서버)가 맞지 않으면 시작 전 확인·알림 창 "포트 확인: …" (`ai/VideoTransport.kt`) |
+| 영상 | HMD 프레임(4:3 1440×1080)을 JPEG 그대로 받는 대로 송출 — 앞 장이 나가는 중이면 버림, HMD 송출 초당 10장이 상한 (`AiDirectLink`) |
+| 서버 주소 | 엣지 서버 프록시 주소 하나(포트 8000, `AiServer.PORT`). 영상 `/ws`, 이력·통계 등 HTTP 도 같은 주소 — 프록시가 경로로 나눈다 (`server/proxy/nginx.conf`) |
 | HMD 쪽지 규격 | 2 (`hmd/HmdProtocol.kt` = HMD `protocol/Wire.kt` PROTOCOL). 연결마다 HELLO 로 비교, 다르면 알림 창 · 견본 시험 `ProtocolSamplesTest` |
 | 재연결 | 1 → 2 → 4 → 5초, 시도 마감 10초 (`ai/Reconnect.kt`) |
 | 판정 | 서버 `product_end.decision` 그대로 (PASS 합격 · FAIL 불합격, 원판정 `ai_decision` 따로) |
@@ -41,13 +40,12 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 │   ├── AiFlow.kt                LIVE · 안내 · 검사 결과 넘기기 (순수)
 │   ├── Feedback.kt              피드백 값(맞음·틀림·확인필요·미입력·없음) · 모드
 │   ├── Reconnect.kt             재연결 정책 (순수)
-│   ├── AiLink.kt                AI 서버 연결 공통 모양 — 압축(AiEdgeLink)·압축 안 함(AiDirectLink)
-│   ├── AiEdgeLink.kt            압축: WebRTC 연결 · 영상 넣기(JPEG → I420 → VP8)
-│   ├── AiDirectLink.kt          압축 안 함: 판정 서버 /ws 에 JPEG 그대로 (WebSocket · ping 5초)
-│   ├── VideoTransport.kt        전송 선택 · 서버 종류 판별 · 포트 실수 문구 (순수)
-│   ├── LinkLog.kt               통신 로그 5초 요약 — 두 연결이 같은 항목
+│   ├── AiLink.kt                AI 서버 연결 모양 (구현: AiDirectLink)
+│   ├── AiDirectLink.kt          서버 /ws 에 JPEG 그대로 (WebSocket · ping 5초)
+│   ├── AiServer.kt              포트 · /ws 주소 · 주소 실수 문구 (순수)
+│   ├── LinkLog.kt               통신 로그 5초 요약
 │   ├── LatencyMeter.kt          구간 지연 (순수)
-│   ├── AiResultsApi.kt          POST /offer · GET /results/{id} · 오버레이 · 피드백 · 이력 · 프레임 사진 · 저장소
+│   ├── AiResultsApi.kt          GET /results/{id} · 오버레이 · 피드백 · 이력 · 요약 · 통계 · 프레임 사진 · 저장소
 │   └── DefectCrop.kt · DefectLoader.kt   결함 확대 영역 · 이미지 불러오기
 ├── core/                        상태기계 (안드로이드 모름) — Event · Effect · Sampler · Screens · State · StateMachine
 ├── hmd/
@@ -83,7 +81,7 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 ```bash
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest
-adb logcat -s TacitQ.AiEdge:V TacitQ.BLE:V TacitQ.HmdVideo:V TacitQ.Service:V
+adb logcat -s TacitQ.AiDirect:V TacitQ.BLE:V TacitQ.HmdVideo:V TacitQ.Service:V
 ```
 
 - 최신 코드 받기·사본 폴더 덮어쓰기는 저장소 맨 위 `README.txt`의 [Git] 참고.

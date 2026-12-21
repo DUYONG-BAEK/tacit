@@ -6,13 +6,10 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
 서버가 프레임마다 돌려주는 판정을 HMD 화면(BLE)과 폰 화면에 실시간으로 표시합니다.
 제품 단위 판정·기록·사진 저장은 AI 서버가 하고, 폰은 결과를 보여 주고 작업자 피드백을 서버로 보냅니다.
  - HMD에서 모바일: MJPEG 4:3 1440x1080 품질 80 초당 10장 (HTTP, 폰 핫스팟. 2026-12-03 전 초당 8장(2026-12-02~), 960x720 초당 10장(2026-11-16~), 1440x1080 초당 10장(2026-11-10~), 1920x1440 품질 90 초당 12장). 화각은 HMD 기본 카메라 앱과 같게(줌 최소)
- - 모바일에서 AI 서버: M-01 "영상 전송"에서 고른다 (2026-12-02)
-     압축(기본): WebRTC 영상(VP8) + 데이터 채널(JSON) → 게이트웨이, 개발 서버 192.168.1.11:8080
-     압축 안 함: HMD JPEG 를 그대로 WebSocket 으로 → 판정 서버, 192.168.1.11:8000/ws
-   AI 서버 주소의 포트를 고른 전송에 맞춘다 — 틀리면 시작 전 확인·알림 창이 "포트 확인: …"으로 알려 준다. 스테이션 ST-02
-   두 전송의 서버 메시지·조회 결과·서버 진단 기록(ws_stats·ws_message·ws_close)은 같다
-   HMD 프레임을 받는 대로 보냄(쉬는 간격 없음 — 2026-11-09 전에는 초당 약 7장)
-   서버 규격: server/A4_WEBRTC_API.md 2026-11-06 (searching / inspect / product_end, 피드백·이력 API), 개발 서버 2026-11-09 배포
+ - 모바일에서 AI 서버: HMD JPEG 를 그대로 WebSocket 으로 → 엣지 서버 프록시, 개발 서버 192.168.1.11:8000/ws
+   AI 서버 주소는 프록시 주소 하나(포트 8000) — 영상·이력·통계 모두 이 주소. 스테이션 ST-02
+   HMD 프레임을 받는 대로 보냄(앞 장이 나가는 중이면 버림)
+   서버 규격: server/API.md (searching / inspect / product_end, 피드백·이력·요약·통계 API)
  - 모바일에서 HMD: BLE 쪽지 규격 2 (화면 지시 SHOW, 살아 있음 PING, 진행 안내 HINT, 실시간 결함 LIVE, 직전 검사 결과 RESULT,
    HMD → 폰: 수신 확인 ACK, HELLO(쪽지 규격 번호·HMD 앱 버전·영상 주소·카메라 상태·배터리·HMD 이름·고유 값 — 폰이 30초마다 다시 읽음))
    규격 번호가 다르면(한쪽 앱만 업데이트) 폰이 알림 창으로 알린다. 규격표: 설계서 3장 "BLE 쪽지 규격"
@@ -30,7 +27,7 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
  - 불합격 사진(2026-12-03): 그 검사의 결함 프레임을 전부(최대 8장) 가로로 보임 — M-07 최근 검사 카드 · M-05 이력 목록.
    사진마다 결함 상자·이름이 그려져 있어 서로 다른 곳의 결함이 다 보인다. HMD 는 결과 한 줄만
  - 모드(M-01): 수동 = 제품마다 폰에서 맞음·틀림·확인필요, 자동 = 피드백 건너뜀. 이력(M-05)에서 언제든 바꿀 수 있음
- - LD·PD·QI 임곗값은 AI 서버가 정합니다 (server/api/detect.py LD_CONF 0.5, PD_CONF·QI_CONF 0.25 —
+ - LD·PD·QI 임곗값은 AI 서버가 정합니다 (server/detect/detect.py LD_CONF 0.5, PD_CONF·QI_CONF 0.25 —
    PD·QI 는 2026-12-03 0.25 → 0.3, 2026-12-14 0.3 → 0.4, 2026-12-15 0.4 → 0.25: 검증한 값이 없어 Ultralytics 기본값을 쓴다)
    앱은 서버 판정을 그대로 씁니다
    (바꾸려면 서버 관리자에게 요청)
@@ -48,14 +45,17 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
    (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2612_월례회의_만들기.py, 화면 재현: img_src/2612_화면재현.html)
    두 html 은 02_소스/TacitQualityMobile/doc 의 build.py 로 만든 사본입니다 (sections/*.html 을 고친 뒤 build)
 
-server (AI 판정 서버 — 구성·배포는 DEPLOY.md(배포 §5.1), 앱 연동 규격은 A4_WEBRTC_API.md)
- - api/: 판정 API (LD·PD·QI, /ws, 면 검사 판정, 피드백·이력·요약·통계·사진·디스크 API)
- - gateway/: WebRTC 게이트웨이 (원본 프레임 전달)
+server (엣지 서버 — docker compose 로 컨테이너 4개. 구성·배포는 DEPLOY.md(업데이트 §5.1), 앱 연동 규격은 API.md)
+ - proxy/: 리버스 프록시 설정(nginx) — 앱이 들어오는 유일한 입구 :8000, 경로별로 detect·dashboard 에 넘김
+ - detect/: 판정 서버 (LD·PD·QI, /ws, /predict, 면 검사 판정, 사진 저장, GPU)
+ - dashboard/: 조회 서버 (피드백·이력·요약·통계·사진·디스크 API)
+ - common/: detect·dashboard 공용 코드 (DB, 로그, 이미지, 모델 파일명)
+ - anomaly/, agent/: 이상탐지 · LLM 에이전트 (추가 예정, 지금은 빈 폴더)
  - tools/: 모델 교체 전 확인(check_models.py) · AI팀 검증 코드와 서버 측정 기록(ai_validate.md)
- - models/: LD·PD·QI 모델(.pt)과 학습 기록(.json) — 쓰는 파일은 api/detect.py 의 LD_MODEL·PD_MODEL·QI_MODEL
+ - models/: LD·PD·QI 모델(.pt)과 학습 기록(.json) — 쓰는 파일은 common/model_files.py 의 LD_MODEL·PD_MODEL·QI_MODEL
 
 02_소스
- - TacitQualityMobile: 모바일 앱 (Kotlin, Jetpack Compose, WebRTC)
+ - TacitQualityMobile: 모바일 앱 (Kotlin, Jetpack Compose)
      AI 서버 연동: app/src/main/java/kr/co/snail/tacitq/mobile/ai/
      검사 서비스: service/InspectionService.kt, 상태 기계: core/StateMachine.kt, 통신 로그: log/CommLog.kt
  - TacitQualityHmd: HMD 앱 (Kotlin, CameraX, BLE GATT 서버)

@@ -38,7 +38,7 @@ sealed interface AiMsg {
         val productId: String? = null,              // 면 검사 ID
         val face: String? = null,                   // 검사 중인 면(PD 라벨)
         val count: Int = 0,                         // 그 검사의 몇 번째 장(1~N)
-        val rxAt: Long? = null,                     // 게이트웨이가 프레임을 받은 시각(epoch ms) — 지연 측정용
+        val rxAt: Long? = null,                     // 서버가 프레임을 받은 시각(epoch ms) — 지연 측정용
     ) : AiMsg
 
     /** 면 검사 하나가 완료됨 — 서버가 정한 판정(§3.3) */

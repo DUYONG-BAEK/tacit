@@ -1,6 +1,6 @@
 """판정 기록 DB (PostgreSQL) — 스테이션 검증, 세션 기록, 저장된 결함 프레임 기록·조회 (DEPLOY.md §4.3).
 
-api.py가 기동 시(lifespan) init(), 종료 시 close()를 부른다. 함수는 모두 동기다 — /ws에서는
+detect·dashboard의 main.py가 기동 시(lifespan) init(), 종료 시 close()를 부른다. 함수는 모두 동기다 — /ws에서는
 asyncio.to_thread로, 엔드포인트에서는 스레드풀(동기 def)에서 부른다.
 DATABASE_URL은 init()에서만 읽는다.
 
@@ -8,7 +8,7 @@ results 한 행 = /ws에서 저장한 결함 프레임(NG) 하나 (연결마다 
 products 한 행 = 면 검사 1건 (2026-11-23 전 행은 제품 하나, PLAN_product_feedback.md §5). 시작 때 넣고(insert_product),
 끝날 때 채운다(end_product). 끊긴 검사(incomplete·disconnect)는 decision이 NULL이다.
 frames 한 행 = 제품이 보인 프레임 하나 (사진 파일 경로 포함). feedback_log 한 행 = 피드백 변경 하나.
-한 연결의 products·frames·results 쓰기는 api.py가 연결마다 한 줄로 차례대로 부른다 (외래 키 순서).
+한 연결의 products·frames·results 쓰기는 detect/main.py가 연결마다 한 줄로 차례대로 부른다 (외래 키 순서).
 제품 단위 판정 때의 행(pending/failed, 여러 장의 scores, alert_id)과 decisions·alerts 테이블은 옛 데이터 보존용으로
 남아 있고, 새 코드는 쓰지 않는다.
 """
@@ -36,8 +36,8 @@ CREATE TABLE IF NOT EXISTS stations (
 CREATE TABLE IF NOT EXISTS sessions (
   session_id  text PRIMARY KEY,
   station_id  text REFERENCES stations,
-  source      text NOT NULL,              -- gateway | direct
-  client      text,                       -- 게이트웨이 연결 ID
+  source      text NOT NULL,              -- 지금은 direct (옛 행: gateway)
+  client      text,                       -- 옛 행만: 게이트웨이 연결 ID
   opened_at   timestamptz NOT NULL DEFAULT now(),
   closed_at   timestamptz
 );
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS results (
   threshold    double precision,                  -- QI conf 기준 (detect.QI_CONF)
   detections   jsonb,                             -- 결함 [{label, conf, box}]
   frame_size   jsonb,                             -- [w, h] — detections 좌표의 기준
-  checkpoint   text,                              -- PD·QI 모델 ID (api.MODEL_ID)
+  checkpoint   text,                              -- 모델 ID (detect main.MODEL_ID)
   frames_dir   text,                              -- 프레임 단위: 원본 프레임 파일 경로
   overlay_path text,
   alert_id     bigint REFERENCES alerts,          -- 프레임 단위: 쓰지 않음
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS results (
   result_at    timestamptz
 );
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS feedback_mode text NOT NULL DEFAULT 'auto';  -- manual | auto
--- 2026-11-09: 연결할 때의 판정 설정값·모델 (api.CONFIG), 닫을 때의 연결 통계 (ws_close와 같은 값). 옛 행은 NULL
+-- 2026-11-09: 연결할 때의 판정 설정값·모델 (detect main.CONFIG), 닫을 때의 연결 통계 (ws_close와 같은 값). 옛 행은 NULL
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS config jsonb;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stats jsonb;
 CREATE TABLE IF NOT EXISTS products (
@@ -140,8 +140,9 @@ CREATE TABLE IF NOT EXISTS decisions (
 pool: ConnectionPool | None = None
 
 
-def init() -> None:
-    """풀을 열고 스키마를 만든다. 실패하면 예외를 그대로 올린다 — API 기동이 멈추고 --restart가 다시 시도한다."""
+def init(create_schema: bool = True) -> None:
+    """풀을 열고 스키마를 만든다 (create_schema — detect만 만든다. dashboard는 False).
+    실패하면 예외를 그대로 올린다 — 기동이 멈추고 컨테이너의 restart가 다시 시도한다."""
     global pool
     # timeout: 연결을 얻으려고 기다리는 최대 시간. DB 장애 때 기본값(30초)만큼 /ws 연결(스테이션 검증)이
     # 늦어지지 않게 짧게 둔다. 정상일 때는 바로 얻는다.
@@ -151,8 +152,9 @@ def init() -> None:
     pool = ConnectionPool(os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row}, timeout=1,
                           check=ConnectionPool.check_connection, open=True)
     pool.wait()
-    with pool.connection() as conn:
-        conn.execute(SCHEMA)
+    if create_schema:
+        with pool.connection() as conn:
+            conn.execute(SCHEMA)
 
 
 def close() -> None:
@@ -167,7 +169,7 @@ def station_exists(station_id: str) -> bool:
 
 def open_session(session_id: str, station_id: str | None, source: str, client: str | None,
                  feedback_mode: str, config: dict) -> None:
-    """config: 이 연결에 쓰는 판정 설정값·모델 (api.CONFIG). 설정을 바꾼 뒤에도 옛 기록이 어느 값으로 계산됐는지 안다."""
+    """config: 이 연결에 쓰는 판정 설정값·모델 (detect main.CONFIG). 설정을 바꾼 뒤에도 옛 기록이 어느 값으로 계산됐는지 안다."""
     with pool.connection() as conn:
         conn.execute("INSERT INTO sessions (session_id, station_id, source, client, feedback_mode, config)"
                      " VALUES (%s, %s, %s, %s, %s, %s)",
@@ -196,7 +198,7 @@ def insert_result(result_id: str, session_id: str, station_id: str | None, seq: 
 
 
 def get_result(result_id: str) -> dict | None:
-    """조회 응답 (A4_WEBRTC_API.md §4.1). 없으면 None. alert는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 None."""
+    """조회 응답 (API.md). 없으면 None. alert는 이전 규격과 모양을 맞추려고 남긴 필드로 항상 None."""
     with pool.connection() as conn:
         row = conn.execute("SELECT * FROM results WHERE result_id = %s", (result_id,)).fetchone()
     if row is None:

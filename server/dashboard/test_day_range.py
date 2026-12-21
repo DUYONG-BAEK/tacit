@@ -1,4 +1,4 @@
-"""day_range 시험 — 이력 조회 범위(날짜 · 2시간 단위 시각). 실행: cd server/api && TZ=Asia/Seoul python -m pytest test_day_range.py"""
+"""day_range 시험 — 이력 조회 범위(날짜 · 2시간 단위 시각). 실행: cd server/dashboard && TZ=Asia/Seoul python -m pytest test_day_range.py"""
 
 import datetime
 import os
