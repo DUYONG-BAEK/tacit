@@ -18,7 +18,7 @@ data class LiveMark(
 /** 끝난 면 검사 요약 — 화면(M-01·M-07) 상태 줄용 */
 data class SegmentSummary(
     val pass: Boolean,
-    val aiDecision: String,                 // OK · NG · REVIEW
+    val aiDecision: String,                 // OK · NG
     val defectLabel: String?,
     val defectFrames: Int,
     val frames: Int,
@@ -30,7 +30,7 @@ data class SegmentSummary(
  * 안드로이드·WebRTC 를 모른다(단위 시험 대상).
  *
  * 면 검사·판정은 **서버가 한다**(2026-11-23: 같은 면 연속 N장 = 1건, product_end). 앱은 받은 것을 그대로 보이고 넘긴다.
- *  - 실시간 표시(R8): NG·REVIEW 프레임마다 [onLive]. searching·끊김이면 표시 중일 때만(마지막 결함 뒤
+ *  - 실시간 표시(R8): NG 프레임마다 [onLive]. searching·끊김이면 표시 중일 때만(마지막 결함 뒤
  *    [markHoldMs] 안) 지우는 표시를 한 번. OK 프레임은 보내지 않는다.
  *  - 안내: inspect 마다 "<면> 검사 중"(tone INFO = 흰 글자), searching 이면 "제품을 비춰 주세요". 바뀔 때 [onHint].
  *    "검사 중"은 inspect 가 계속 오는 동안 [HINT_REPEAT_MS] 마다 같은 안내를 다시 보낸다 — HMD 가 받을 때마다 "삐빅"을 낸다

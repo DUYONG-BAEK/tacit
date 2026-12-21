@@ -1,4 +1,4 @@
-TacitQ 품질검사 지원 시스템 소스 (2026-11-11 기준)
+TacitQ 품질검사 지원 시스템 소스 (2026-12-21 기준)
 (주)스네일, 대외비
 
 [구성]
@@ -17,8 +17,12 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
    HMD → 폰: 수신 확인 ACK, HELLO(쪽지 규격 번호·HMD 앱 버전·영상 주소·카메라 상태·배터리·HMD 이름·고유 값 — 폰이 30초마다 다시 읽음))
    규격 번호가 다르면(한쪽 앱만 업데이트) 폰이 알림 창으로 알린다. 규격표: 설계서 3장 "BLE 쪽지 규격"
    M-07 "HMD 표시 점검" 버튼: 안내 글자·결함 원·직전 결과 칸·예외 띠가 HMD 에 보이는지 확인 (검사 중, 제품을 내려놓고 — 직전 결과 칸 점검 때 HMD 부저·합격음도 난다)
- - HMD 알림음(2026-12-03, 4가지): 불합격 부저 · 합격 짧은 "띵"(검사 1건마다 — 제품을 비추는 동안 "띵"이 이어지면 검사 중) ·
+ - HMD 알림음(2026-12-03, 5가지): 불합격 부저 · 합격 짧은 "띵"(검사 1건마다) ·
+   검사 중 "삐빅"(2026-12-04 — 서버 판정이 오는 동안 이어짐, 조용하면 제품이 안 잡힘) ·
    시작·복구 올라가는 음 · 멈춤(교대 마감 · 폰 끊김) 내려가는 음. 경보 볼륨으로 난다 — HMD 버튼 2개로 볼륨 조절(2026-12-14). 설계서 3장 "HMD 알림음"
+ - 판정 모델(서버, 2026-12-14~): LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지).
+   LD 가 검수 장면이 아니라고 보면 검사하지 않고(searching), PD 가 제품을 찾은 프레임만 QI 로 결함을 찾는다.
+   결함이 하나라도 있으면 그 프레임은 결함 프레임(NG)
  - 판정(서버): 한 건 = 면 검사 1건 — PD가 잡은 면(가장 큰 상자의 라벨)이 연속 8장이면 판정해 결과(product_end)를 보냄.
    그 8장 중 결함 프레임이 2장 이상이면 불합격. 제품을 계속 비추면 다음 검사를 바로 시작(결과가 약 0.8초마다).
    8장 전에 다른 면이 잡히거나 제품이 안 보이면 그 검사는 미완료(기록만).
@@ -26,8 +30,8 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
  - 불합격 사진(2026-12-03): 그 검사의 결함 프레임을 전부(최대 8장) 가로로 보임 — M-07 최근 검사 카드 · M-05 이력 목록.
    사진마다 결함 상자·이름이 그려져 있어 서로 다른 곳의 결함이 다 보인다. HMD 는 결과 한 줄만
  - 모드(M-01): 수동 = 제품마다 폰에서 맞음·틀림·확인필요, 자동 = 피드백 건너뜀. 이력(M-05)에서 언제든 바꿀 수 있음
- - PD(제품 탐지)·QI(불량 탐지) 임곗값은 AI 서버가 정합니다 (server/api/detect.py PD_CONF·QI_CONF 0.25, 2026-12-03 0.25 → 0.3, 2026-12-14 0.3 → 0.4,
-   2026-12-15 0.4 → 0.25 — 검증한 값이 없어 Ultralytics 기본값을 쓴다. 같은 날 애매(REVIEW) 구간도 근거가 없어 없앴다: 결함 프레임은 모두 불합격 표시)
+ - LD·PD·QI 임곗값은 AI 서버가 정합니다 (server/api/detect.py LD_CONF 0.5, PD_CONF·QI_CONF 0.25 —
+   PD·QI 는 2026-12-03 0.25 → 0.3, 2026-12-14 0.3 → 0.4, 2026-12-15 0.4 → 0.25: 검증한 값이 없어 Ultralytics 기본값을 쓴다)
    앱은 서버 판정을 그대로 씁니다
    (바꾸려면 서버 관리자에게 요청)
 
@@ -35,16 +39,20 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
 01_문서
  - 설계서.html: 1~4장이 지금 시스템(1 개요 · 2 구성 · 3 AI 서버 연동 · 4 H.265 보류),
    부록 A~G는 2026-10 E1(모의 엣지) 기록 (2026-11-09 재편 — 옛 9장 = 3장, 옛 8장 = 4장)
- - 작업일지.html: 단계별 작업과 시험 결과 (마지막 항목: 2026-12-08 통계 탭 · 이력 면 · 결함 종류 조건)
+ - 작업일지.html: 단계별 작업과 시험 결과 (마지막 항목: 2026-12-21 서버 LD 추가 · 모델 교체 · 임곗값 · 판정 NG·OK 두 가지로)
+ - 통신구성도.html · 통신구성도_요약.html · 통신구성도_예정.html: HMD · 모바일 · AI 서버 통신 구성도 (지금 · 요약 · 예정)
  - TacitQ_*.pptx: 10월 현황 자료 (11-03 규격 변경 전 내용)
  - 2611_TacitQ_*.pptx: 위 세 자료의 2026-11-11 기준 갱신판 (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2611_*_만들기.py)
+ - 2611_월례회의_스네일_품질검사지원앱.pptx: 11월 월례회의 스네일 발표 5장 (2026-11-12)
  - 2612_월례회의_스네일_품질검사지원앱.pptx: 12월 월례회의(2026-12-17) 스네일 발표 5장, 2026-12-08 코드 기준
    (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2612_월례회의_만들기.py, 화면 재현: img_src/2612_화면재현.html)
    두 html 은 02_소스/TacitQualityMobile/doc 의 build.py 로 만든 사본입니다 (sections/*.html 을 고친 뒤 build)
 
-server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 PLAN_product_feedback.md)
- - api/: 판정 API (PD·QI, /ws, 제품 단위 판정, 피드백·이력·사진·디스크 API)
+server (AI 판정 서버 — 구성·배포는 DEPLOY.md(배포 §5.1), 앱 연동 규격은 A4_WEBRTC_API.md)
+ - api/: 판정 API (LD·PD·QI, /ws, 면 검사 판정, 피드백·이력·요약·통계·사진·디스크 API)
  - gateway/: WebRTC 게이트웨이 (원본 프레임 전달)
+ - tools/: 모델 교체 전 확인(check_models.py) · AI팀 검증 코드와 서버 측정 기록(ai_validate.md)
+ - models/: LD·PD·QI 모델(.pt)과 학습 기록(.json) — 쓰는 파일은 api/detect.py 의 LD_MODEL·PD_MODEL·QI_MODEL
 
 02_소스
  - TacitQualityMobile: 모바일 앱 (Kotlin, Jetpack Compose, WebRTC)
@@ -54,13 +62,14 @@ server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 
      화면: hud/, BLE: link/BleServer.kt · 대기 서비스 link/LinkService.kt, 카메라: MainActivity.kt, 설치: HMD_설치.bat
 
 [Git — 최신 코드 받기 (Windows PowerShell)]
-작업 브랜치는 claude/zealous-dirac-xntfgb 입니다. main 에는 올리지 않습니다.
+최신 코드는 main 에 있습니다. 작업은 브랜치에서 하고 PR 로 main 에 합칩니다
+(예전 작업 브랜치 claude/zealous-dirac-xntfgb 는 원격에 없습니다).
 
 1. 브랜치 바꾸기 (처음 한 번만)
    cd C:\dev\tacit
    git fetch origin
-   git switch claude/zealous-dirac-xntfgb
-   (git switch 가 없는 옛 Git 이면: git checkout claude/zealous-dirac-xntfgb)
+   git switch main
+   (git switch 가 없는 옛 Git 이면: git checkout main)
    사본 폴더 만들기 (Android Studio 로 여는 폴더 — 아직 없을 때만)
    Copy-Item -Recurse "C:\dev\tacit\02_소스\TacitQualityMobile" C:\dev\TacitQualityMobile
    Copy-Item -Recurse "C:\dev\tacit\02_소스\TacitQualityHmd" C:\dev\TacitQualityHmd
@@ -72,9 +81,9 @@ server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 
    git pull
    - "Fast-forward"와 바뀐 파일 목록이 나오면 성공입니다.
    - "Already up to date."가 나오면 받을 것이 없다는 뜻입니다. push 가 됐는지, 브랜치가 맞는지 확인하세요:
-     git branch --show-current      (claude/zealous-dirac-xntfgb 가 나와야 함)
+     git branch --show-current      (main 이 나와야 함)
      git log --oneline -1           (가장 최근 커밋 한 줄)
-   - 브랜치를 직접 지정해 받을 때: git pull origin claude/zealous-dirac-xntfgb
+   - 브랜치를 직접 지정해 받을 때: git pull origin main
 
 3. 사본 폴더에 덮어쓰기 (Android Studio 로 여는 폴더)
    robocopy "C:\dev\tacit\02_소스\TacitQualityMobile" C:\dev\TacitQualityMobile /MIR /XD build .gradle .idea /XF local.properties keystore.properties
@@ -97,7 +106,7 @@ server (AI 판정 서버 — 배포는 DEPLOY.md §5.1, 이번 변경 근거는 
  1. HMD 전원을 켭니다 (품질검사 앱의 대기 서비스가 뒤에서 자동으로 켜짐 — HMD 에서 앱을 실행할 필요 없음).
  2. 폰 핫스팟을 켜고, 폰은 사무실 Wi-Fi 에도 연결합니다.
  3. 폰 앱 검사 메뉴에서 스테이션을 확인하고, '시작 전 확인'(입력값 · 폰 블루투스 · AI 서버 응답)이 모두 통과하면
-    검사 시작을 누릅니다. 하단 탭은 검사 · 영상 · 이력 3개입니다(수거·관리 탭은 2026-11-11 숨김).
+    검사 시작을 누릅니다. 하단 탭은 검사 · 영상 · 이력 · 통계 4개입니다(통계 2026-12-08, 수거·관리 탭은 2026-11-11 숨김).
     HMD 앱이 자동으로 화면에 나타나고(꺼진 화면도 깨움), 폰은 영상 메뉴(M-07)로 이동합니다.
     M-07 에는 HMD 와 같은 화면(판정 글자·결함 원)이 보입니다.
  - 새 HMD 는 처음 1회 설치·권한이 필요합니다 — HMD 를 USB 로 꽂고 C:\dev\TacitQualityHmd\HMD_설치.bat 실행

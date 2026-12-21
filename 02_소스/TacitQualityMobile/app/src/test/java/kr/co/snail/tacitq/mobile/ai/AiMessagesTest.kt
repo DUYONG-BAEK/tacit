@@ -48,10 +48,10 @@ class AiMessagesTest {
     }
 
     @Test fun `모르는 필드는 무시하고 모르는 state 와 깨진 글은 Unknown`() {
-        val m = AiMessages.parse("""{"state":"inspect","seq":1,"frame_size":[640,480],"decision":"REVIEW","score":0.24,
-            "threshold":0.25,"products":[],"detections":[{"label":"이물찍힘","conf":0.24,"box":[1,1,2,2],"새필드":1}],
+        val m = AiMessages.parse("""{"state":"inspect","seq":1,"frame_size":[640,480],"decision":"NG","score":0.26,
+            "threshold":0.25,"products":[],"detections":[{"label":"이물찍힘","conf":0.26,"box":[1,1,2,2],"새필드":1}],
             "result_id":"x","overlay_url":"/results/x/overlay","새필드":{"a":1}}""")
-        assertEquals("REVIEW", (m as AiMsg.Inspect).decision)
+        assertEquals("NG", (m as AiMsg.Inspect).decision)
         assertTrue(AiMessages.parse("""{"state":"hold","collected":3}""") is AiMsg.Unknown)     // 이전 규격
         assertTrue(AiMessages.parse("깨진 글") is AiMsg.Unknown)
         assertTrue(AiMessages.parse("""{"state":"inspect","seq":1}""") is AiMsg.Unknown)       // frame_size·decision 없음
@@ -84,7 +84,7 @@ class AiMessagesTest {
 
     @Test fun `면 검사 product_end 를 읽는다`() {
         val m = AiMessages.parse("""{"state":"product_end","product_id":"c311-p0008","face":"하면비닐","started_at":"a","ended_at":"b",
-            "end_reason":"done","decision":"FAIL","ai_decision":"REVIEW","defect_label":"비닐찍힘","frames":5,"defect_frames":1,
+            "end_reason":"done","decision":"FAIL","ai_decision":"NG","defect_label":"비닐찍힘","frames":5,"defect_frames":1,
             "best_seq":42,"best_result_id":null,"result_ids":[],"threshold":0.25,"feedback_mode":"auto","feedback":"NONE"}""") as AiMsg.ProductEnd
         val p = m.product
         assertEquals("하면비닐", p.face); assertEquals(42L, p.bestSeq); assertEquals("done", p.endReason)
@@ -143,17 +143,17 @@ class AiMessagesTest {
         assertEquals(listOf(5, 2, 3, 1), listOf(s.total, s.pass, s.fail, s.incomplete))
         assertEquals(0.6, s.failRate!!, 1e-9); assertEquals(1, s.feedback["NOT_ENTERED"])
         val e = AiMessages.parseSummary("""{"total":0,"pass":0,"fail":0,"fail_rate":null,"incomplete":0,"feedback":{}}""")
-        assertNull(e.failRate); assertTrue(e.feedback.isEmpty()); assertEquals(0, e.review)
+        assertNull(e.failRate); assertTrue(e.feedback.isEmpty())
     }
 
     @Test fun 통계와_면_결함_이름() {
-        val s = AiMessages.parseStats("""{"summary":{"total":4,"pass":2,"fail":2,"fail_rate":0.5,"incomplete":0,"review":1,
+        val s = AiMessages.parseStats("""{"summary":{"total":4,"pass":2,"fail":2,"fail_rate":0.5,"incomplete":0,
             "feedback":{"NONE":4}},
             "faces":[{"face":"상면","total":3,"pass":1,"fail":2},{"face":null,"total":1,"pass":1,"fail":0}],
             "defects":[{"label":"스크래치","count":2,"faces":{"상면":1,"-":1}}],
             "series":[{"t":"2026-12-08 08","total":4,"fail":2}],
             "stations":[{"station_id":"ST-01","total":4,"fail":2}]}""")
-        assertEquals(1, s.summary.review); assertEquals(0.5, s.summary.failRate!!, 1e-9)
+        assertEquals(0.5, s.summary.failRate!!, 1e-9)
         assertEquals(listOf("상면", null), s.faces.map { it.face }); assertEquals(2, s.faces[0].fail)
         assertEquals(mapOf("상면" to 1, "-" to 1), s.defects.single().faces)
         assertEquals("2026-12-08 08", s.series.single().t); assertEquals("ST-01", s.stations.single().stationId)

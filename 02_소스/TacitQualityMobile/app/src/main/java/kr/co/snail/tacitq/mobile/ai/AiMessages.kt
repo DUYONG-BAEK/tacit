@@ -26,7 +26,7 @@ sealed interface AiMsg {
         val seq: Long,
         val frameW: Int,
         val frameH: Int,
-        val decision: String,                 // OK · NG · REVIEW
+        val decision: String,                 // OK · NG
         val defectLabel: String?,
         val score: Double,
         val threshold: Double?,
@@ -52,7 +52,7 @@ data class AiBox(val label: String, val conf: Double, val box: List<Double>)
 
 /**
  * 면 검사 1건(2026-11-23 전 기록은 제품 하나) — `product_end` 메시지 · `GET /products` 항목 · `GET /products/{id}` 상세 공통.
- * decision: PASS · FAIL (서버 판정), aiDecision: OK · NG · REVIEW. faces·facesSeen·complete 는 옛 제품 기록에만 있다.
+ * decision: PASS · FAIL (서버 판정), aiDecision: OK · NG. faces·facesSeen·complete 는 옛 제품 기록에만 있다.
  */
 data class AiProduct(
     val productId: String,
@@ -114,7 +114,7 @@ data class AiStorage(
 )
 
 /** `GET /summary` — total·pass·fail 은 판정이 있는 제품, incomplete 는 끊긴 검사, feedback 은 확인 상태별 건수.
- *  failRate 는 total 이 0 이면 null. review(2026-12-08)는 AI 판정이 애매(REVIEW)인 검사 수 */
+ *  failRate 는 total 이 0 이면 null. */
 data class AiSummary(
     val total: Int,
     val pass: Int,
@@ -122,7 +122,6 @@ data class AiSummary(
     val failRate: Double?,
     val incomplete: Int,
     val feedback: Map<String, Int>,
-    val review: Int = 0,
 )
 
 /** `GET /stats` (2026-12-08, 앱 M-08) — 모두 면 검사 1건 단위, 판정이 있는 검사만.
@@ -233,7 +232,7 @@ object AiMessages {
 
     private fun summary(o: JsonObject) = AiSummary(
         total = o.int("total") ?: 0, pass = o.int("pass") ?: 0, fail = o.int("fail") ?: 0, failRate = o.dbl("fail_rate"),
-        incomplete = o.int("incomplete") ?: 0, feedback = o.counts("feedback"), review = o.int("review") ?: 0,
+        incomplete = o.int("incomplete") ?: 0, feedback = o.counts("feedback"),
     )
 
     /** `GET /stats` */

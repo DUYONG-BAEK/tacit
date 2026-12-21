@@ -1,0 +1,44 @@
+<div class="section-head">
+  <h3>서버 LD 추가 · 모델 교체 · 임곗값 · 판정 NG·OK 두 가지로</h3>
+  <span class="date-badge">2026-12-21</span>
+  <span class="status dev">실서버 배포 · 실기기 확인 남음</span>
+</div>
+
+<p>2026-12-14~16 서버 판정이 여러 번 바뀌었는데 작업일지에 없어 한 항목으로 모았다(자세한 근거는 <code>server/DEPLOY.md</code> §3 · <code>server/tools/ai_validate.md</code>).
+마지막으로 2026-12-15부터 나오지 않던 세 번째 판정 값(애매)을 서버 · 모바일 · HMD 코드와 지금 문서에서 지웠다 — <strong>프레임 판정은 NG · OK 두 가지</strong>다.
+모바일 앱 <strong>0.4.1(7)</strong>, HMD 앱 <strong>0.5.3(9)</strong>, 쪽지 규격은 2 그대로.</p>
+
+<table class="col-table">
+  <tr><th style="width:16%">날짜</th><th>바뀐 것</th></tr>
+  <tr><td>2026-12-14</td><td>PD 앞에 <strong>LD(검수장면 판정)</strong>를 넣었다 — LD → PD → QI. 검수 장면이 아니면 PD·QI를 돌리지 않고 <code>searching</code>(<code>not_inspect_scene</code>). 앱은 고칠 것 없음(reason과 관계없이 같은 안내). PD_CONF · QI_CONF 0.3 → 0.4</td></tr>
+  <tr><td>2026-12-15</td><td>PD·QI 모델 교체(PD 20261210185259 · QI 20261204190027). PD_CONF · QI_CONF 0.4 → <strong>0.25</strong>(검증한 값이 없어 Ultralytics 기본값). 애매 구간(기준값 ×0.9~×1.1)을 근거가 없어 없앴다 — 이날부터 서버는 NG · OK만 보냈다</td></tr>
+  <tr><td>2026-12-16</td><td>AI팀 검증 코드와 같게: LD는 프레임을 긴 변 448로 줄여 보고, QI는 PD 상자들을 감싸는 영역을 타일로 덮어 찾은 결함을 모두 쓴다. 개발 서버(a4-api)에 배포하고 QI를 다시 재 배포 전 측정과 같음을 확인(<code>ai_validate.md</code> §6.4)</td></tr>
+  <tr><td>2026-12-21</td><td>나오지 않던 판정 값을 코드에서 지웠다 — 아래 표</td></tr>
+</table>
+
+<h4>2026-12-21 코드에서 지운 것</h4>
+<table class="col-table">
+  <tr><th style="width:16%">위치</th><th>내용</th></tr>
+  <tr><td>판정 서버</td><td><code>stream.judge</code>: 결함이 있으면 NG, 없으면 OK. 면 검사 FAIL이면 <code>ai_decision</code>은 늘 NG. <code>GET /summary</code> · <code>GET /stats</code>의 <code>summary</code>에서 해당 건수 필드를 뺐다. 연결 통계 <code>decisions</code>는 {OK, NG}. 판정 유보 폭 상수(<code>REVIEW_MARGIN</code>)를 지우고 QI 추론 하한 = <code>QI_CONF</code>. <code>tools/check_models.py</code> · <code>tools/qi_val.py</code> 출력에서도 뺐다</td></tr>
+  <tr><td>게이트웨이</td><td><code>relay_summary</code> 판정별 수는 OK · NG. 시험 클라이언트 요약 줄 <code>요약: inspect N (OK a / NG c)</code></td></tr>
+  <tr><td>모바일 0.4.1(7)</td><td>M-08 요약 칸 하나를 지웠다(검사 · 불합격률 · 판정 없음). 이력 판정 배지는 합격 · 불합격 (NG) · 판정 없음. M-07 결함 원 · 큰 글자는 늘 빨강 "✕ 불량"</td></tr>
+  <tr><td>HMD 0.5.3(9)</td><td>LIVE 큰 글자는 늘 "✕ 불량"(빨강), 결함 원도 빨강. 쪽지 모양은 그대로라 앞뒤 버전이 섞여도 동작한다</td></tr>
+  <tr><td>옛 기록</td><td>2026-12-15 전 DB 행의 판정 칸에는 지운 값이 남아 있을 수 있다. 앱은 <code>decision</code>(PASS/FAIL)으로 합격·불합격을 보이므로 불합격으로 보인다. DEPLOY.md의 확인 SQL은 <code>&lt;&gt; 'OK'</code>로 세어 그대로 맞다</td></tr>
+  <tr><td>호환</td><td>옛 앱(0.4.0)은 요약 응답에 그 필드가 없으면 0으로 읽는다 — 서버를 먼저 배포해도 된다. 그 앱은 M-08에 0건 칸이 하나 더 보인다</td></tr>
+</table>
+
+<h4>같이 고친 문서</h4>
+<ul>
+  <li><code>README.txt</code>: Git 안내를 main 기준으로(옛 작업 브랜치는 원격에 없음) · 판정 모델 LD → PD → QI · 알림음 5가지 · 하단 탭 4개 · 01_문서 목록(통신 구성도 3종 · 11월 월례회의) · server 폴더(tools · models)</li>
+  <li>모바일 README: DB 줄 삭제(2026-12-04 Room 삭제) · core 파일 목록 · M-08 요약 칸. HMD README: BLE DOWN에 RESULT · LIVE 색</li>
+  <li><code>A4_WEBRTC_API.md</code>: 머리말 변경 안내를 날짜 순으로, 2026-12-16 · 2026-12-21 안내 추가. <code>gateway/README.md</code>: 초당 약 10개 · <code>product_end</code>. PLAN 문서 2개 상태 줄. 설계서 1장 · 3장</li>
+</ul>
+
+<h4>시험</h4>
+<ul class="checklist">
+  <li class="done">서버 pytest — <code>test_stream</code>(판정 NG·OK 새 시험 포함) · <code>test_ws_stats</code> · <code>test_day_range</code> 33건, 시험용 PostgreSQL 16으로 <code>test_stats</code> · <code>test_summary</code> 8건 통과</li>
+  <li class="done">모바일 89건 · HMD 45건 — 안드로이드와 무관한 파일만 따로 컴파일해 돌렸다(<code>AiMessagesTest</code> · <code>AiFlowTest</code> · <code>HudMirrorTest</code> · <code>HudLogicTest</code> · <code>SoundCuesTest</code> 포함)</li>
+  <li>Android Studio 빌드 — 화면(<code>M08Stats.kt</code> · <code>M07LiveView.kt</code> · <code>ProductViews.kt</code>) · HMD <code>MarkerView.kt</code>는 작성 환경에 Android SDK가 없어 컴파일하지 못했다</li>
+  <li>실서버: a4-api · a4-gateway 다시 빌드(DEPLOY.md §5.1) 뒤 이미지 안 <code>detect.py</code> · <code>stream.py</code> 해시(<code>ai_validate.md</code> §6.4) · <code>curl localhost:8000/summary</code>에 그 필드가 없는지</li>
+  <li>실기기: M-08 요약 칸 · 이력 배지 · M-07 · HMD 결함 표시가 빨강인지</li>
+</ul>

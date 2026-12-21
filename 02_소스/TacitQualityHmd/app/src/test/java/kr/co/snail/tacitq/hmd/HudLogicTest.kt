@@ -88,7 +88,7 @@ class HudLogicTest {
         assertTrue(g.isSilent(104_000))
     }
 
-    @Test fun `화면 매핑 - 불합격 합격 REVIEW 대기`() {
+    @Test fun `화면 매핑 - 불합격 합격 대기`() {
         val fail = Screens.from((Wire.parse(failJson.encodeToByteArray()) as Downlink.Show).wire)
         assertEquals("✕ 불합격 · Critical", fail.big)
         assertEquals(Tone.BAD, fail.bigTone)
@@ -110,8 +110,8 @@ class HudLogicTest {
     @Test fun `LIVE 쪽지를 해석한다`() {
         assertEquals(Downlink.Live("NG", "칩찍힘", listOf(listOf(574, 905, 578, 911))),
             Wire.parse("""{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[574,905,578,911]]}""".encodeToByteArray()))
-        assertEquals(Downlink.Live("REVIEW", "이물찍힘", null),
-            Wire.parse("""{"cmd":"LIVE","d":"REVIEW","l":"이물찍힘"}""".encodeToByteArray()))   // 결함 원 끔
+        assertEquals(Downlink.Live("NG", "이물찍힘", null),
+            Wire.parse("""{"cmd":"LIVE","d":"NG","l":"이물찍힘"}""".encodeToByteArray()))   // 결함 원 끔
         assertEquals(Downlink.Live(null), Wire.parse("""{"cmd":"LIVE","d":null}""".encodeToByteArray()))
     }
 
@@ -123,7 +123,7 @@ class HudLogicTest {
         assertEquals(null, h.current(1_500))
         h.onLive(Downlink.Live("NG"), 2_000); h.onLive(Downlink.Live(null), 2_100)
         assertEquals(null, h.current(2_100))
-        h.onLive(Downlink.Live("REVIEW"), 3_000); h.clear()
+        h.onLive(Downlink.Live("NG"), 3_000); h.clear()
         assertEquals(null, h.current(3_000))
     }
 
@@ -135,8 +135,8 @@ class HudLogicTest {
         h.onLive(Downlink.Live("NG", "칩찍힘"), 0)
         assertEquals("✕ 불량 · 칩찍힘" to Tone.BAD, h.big(aim, hint, 100))
         assertEquals("유지가 끝나면 HINT 로", hint, h.big(aim, hint, 500))
-        h.onLive(Downlink.Live("REVIEW", "이물찍힘"), 1_000)
-        assertEquals("? 애매 · 이물찍힘" to Tone.WARN, h.big(aim, hint, 1_100))
+        h.onLive(Downlink.Live("NG", "이물찍힘"), 1_000)
+        assertEquals("✕ 불량 · 이물찍힘" to Tone.BAD, h.big(aim, hint, 1_100))
         val idle = Screens.idle()
         assertEquals("대기 화면은 LIVE·HINT 를 그리지 않는다", "검사 대기" to Tone.IDLE, h.big(idle, hint, 1_100))
         val manual = Screens.manual(null)

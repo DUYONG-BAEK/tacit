@@ -480,7 +480,7 @@ class InspectionService : LifecycleService() {
 
         class LiveFrame(val hmdSeq: Long, val data: ByteArray, val codec: String)
 
-        /** AI 서버 실시간 결함(NG·REVIEW 프레임·지움)과 받은 시각 — M-07 결함 원(마지막 결함 뒤 markHoldMs 유지) */
+        /** AI 서버 실시간 결함(NG 프레임·지움)과 받은 시각 — M-07 결함 원(마지막 결함 뒤 markHoldMs 유지) */
         val liveMark = MutableStateFlow<LiveMarkAt?>(null)
         /** 서버가 저장한 가장 최근 결함 프레임 — M-07 확대 작은 창 */
         val lastDefectId = MutableStateFlow<String?>(null)

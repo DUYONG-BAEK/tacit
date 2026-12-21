@@ -66,7 +66,7 @@ object HudMirror {
 
     fun liveText(m: LiveMark): Pair<String, Tone> {
         val label = m.label?.ifBlank { null }?.let { " · $it" }.orEmpty()
-        return if (m.decision == "NG") "✕ 불량$label" to Tone.BAD else "? 애매$label" to Tone.WARN
+        return "✕ 불량$label" to Tone.BAD
     }
 
     /** HINT tone → 글자색. HMD HudController.onHint 와 같다 */

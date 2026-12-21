@@ -1,30 +1,39 @@
 # 제품 불량 판정 — 모바일 앱 연동 API
 
-> **2026-12-02 변경 (전송 방식 선택)**: 앱이 M-01에서 영상 전송을 고른다 — **압축**(WebRTC, `:8080`) 또는 **압축 안 함**(JPEG를
-> WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
-> `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
+기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다. 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
 
-> **2026-12-08 변경 (통계·면·결함 조건)**: **`GET /stats`**(§4.10, 앱 통계 탭 M-08)와 **`GET /classes`**(§4.11, 면·결함 종류 이름)를
-> 더한다. `GET /products`(§4.5)에 **`face`**·**`defect_label`**, `GET /summary`(§4.9)에 **`face`**(선택)를 더하고, 요약에 **`review`**(애매
-> 판정 건수)를 더한다. 판정 서버와 게이트웨이(프록시 경로 `/stats`·`/classes`)가 바뀐다. 다른 API는 그대로.
+> **2026-12-21 변경 (판정 두 가지)**: `inspect`의 `decision`과 `product_end`의 `ai_decision`은 **`OK` / `NG`** 두 가지다
+> (2026-12-15부터 서버가 그 밖의 값을 보내지 않았고, 이번에 서버 코드에서도 지웠다). 결함이 하나라도 있으면 NG, 없으면 OK다.
+> 기준값 `threshold`(`QI_CONF`)는 0.25(2026-12-15, 전 0.4). `GET /summary`(§4.9)와 `GET /stats`(§4.10) `summary`에서 `review`
+> 필드를 뺐다 — 앱 0.4.1(7)부터 읽지 않고, 그 전 앱은 없으면 0으로 읽는다. 2026-12-15 전 기록의 `ai_decision`에는 다른 값이
+> 남아 있을 수 있다 — 앱은 `decision`(PASS/FAIL)으로 합격·불합격을 표시한다. 다른 메시지·API는 그대로.
 
-> **2026-12-08 변경 (시각 범위)**: `GET /products`(§4.5)·`GET /summary`(§4.9)에 **`from_hour`·`to_hour`**(선택)를 더한다 —
-> `from` 날짜 `from_hour`시부터 `to` 날짜 `to_hour`시 전까지로 좁힌다(앱 M-05: 날짜 하나 + 2시간 단위). 없으면 전과 같다(하루 전체).
-> 판정 서버만 바뀐다(게이트웨이는 쿼리를 그대로 넘긴다). 다른 API는 그대로.
+> **2026-12-16 변경 (QI 영역)**: 서버가 결함을 PD 제품 상자들을 감싸는 영역에서 찾고, 찾은 결함을 모두 결과에 넣는다
+> (전에는 결함 중심이 제품 상자 안인 것만 — §8). LD는 프레임을 긴 변 448로 줄여 본다. 메시지·API 모양은 그대로.
 
 > **2026-12-14 변경 (검수장면 판정)**: 서버가 PD 앞에서 **LD**(검수장면 판정)를 먼저 돌린다. 검수 장면이 아닌 프레임은 검사하지 않고
 > `searching`의 **`reason`에 새 값 `not_inspect_scene`**(§3.2)을 보낸다. 앱은 `no_product`와 같이 처리하면 된다(지금 앱은 reason 값과
 > 관계없이 같은 안내를 보여 주므로 고칠 것이 없다). 진행 중이던 면 검사는 제품이 안 보일 때와 같이 끊긴다. 다른 메시지·API는 그대로.
 
+> **2026-12-08 변경 (통계·면·결함 조건)**: **`GET /stats`**(§4.10, 앱 통계 탭 M-08)와 **`GET /classes`**(§4.11, 면·결함 종류 이름)를
+> 더한다. `GET /products`(§4.5)에 **`face`**·**`defect_label`**, `GET /summary`(§4.9)에 **`face`**(선택)를
+> 더한다. 판정 서버와 게이트웨이(프록시 경로 `/stats`·`/classes`)가 바뀐다. 다른 API는 그대로.
+
+> **2026-12-08 변경 (시각 범위)**: `GET /products`(§4.5)·`GET /summary`(§4.9)에 **`from_hour`·`to_hour`**(선택)를 더한다 —
+> `from` 날짜 `from_hour`시부터 `to` 날짜 `to_hour`시 전까지로 좁힌다(앱 M-05: 날짜 하나 + 2시간 단위). 없으면 전과 같다(하루 전체).
+> 판정 서버만 바뀐다(게이트웨이는 쿼리를 그대로 넘긴다). 다른 API는 그대로.
+
 > **2026-12-04 변경 (요약 조회)**: **`GET /summary`**(§4.9)를 더한다 — 기간·스테이션의 건수·불합격률·작업자 확인 상태별 건수.
 > 범위 쿼리는 `GET /products`와 같다. 두 전송 모두(`:8080`은 게이트웨이가 넘긴다). 다른 API는 그대로.
 
-기준: **2026-11-06 규격 (제품 단위 판정·작업자 피드백).** 서버·앱 코드는 이 규격으로 구현돼 있고 (`PLAN_product_feedback.md`), 개발 서버(gpudev)에 **2026-11-09 배포**했다. 같은 날 앱(ST-02) 연결의 서버 로그로 `product_end`·면 진행 기록과 원본(I420) 전달을 확인했다 (실측은 `DEPLOY.md` §8).
-
-> **2026-12-03 변경 (판정 규칙·결함 사진 목록)**: 면 검사 1건 = 같은 면 **연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함(NG·REVIEW)
+> **2026-12-03 변경 (판정 규칙·결함 사진 목록)**: 면 검사 1건 = 같은 면 **연속 8장**(`INSPECT_FRAMES` 5 → 8), 그중 결함
 > 프레임이 **2장 이상**이면 FAIL(`DEFECT_MIN_FRAMES` 1 → 2). 기준값 `threshold`(`QI_CONF`)와 `PD_CONF` 0.25 → **0.3**.
 > `product_end`와 `GET /products`·`GET /products/{id}` 항목에 **`defect_seqs`**(int[], 이 검사의 결함 프레임 seq 전부, seq 순 — 결함이
 > 없으면 `[]`, 옛 기록도 `[]`)를 더한다. 사진은 `GET /products/{id}/frames/{seq}.jpg?overlay=1`(결함 상자를 그려서). 다른 필드는 그대로.
+
+> **2026-12-02 변경 (전송 방식 선택)**: 앱이 M-01에서 영상 전송을 고른다 — **압축**(WebRTC, `:8080`) 또는 **압축 안 함**(JPEG를
+> WebSocket으로, `:8000`). 두 전송은 같은 운영 경로다(WebSocket의 "테스트용" 표기 삭제). 메시지·조회 결과는 같고, `inspect`의
+> `rx_at`은 두 전송 모두 서버가 프레임을 받은 시각이다(전에는 WebSocket이면 `null`). 서버 진단 기록도 두 전송이 같다(`DEPLOY.md` §4.1).
 
 > **2026-11-23 변경 (면 검사 — 제품 하나를 끝까지 본다는 가정을 버림, `PLAN_product_feedback.md` §15)**: 제품이 화면에서 완전히
 > 사라지지 않는 현장이라 "1초 무소식이면 제품 끝"이 오지 않았다. 이제 **한 건 = 면 검사 1건**이다. PD가 잡은 면(가장 큰 상자의
@@ -35,7 +44,7 @@
 > | 항목 | 2026-11-06 | 2026-11-23 |
 > |---|---|---|
 > | 한 건 | 제품 하나 (1초 무소식이면 끝) | **면 검사 1건** (같은 면 연속 `INSPECT_FRAMES`=5장) |
-> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함(NG·REVIEW) 프레임이 `DEFECT_MIN_FRAMES`(1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 (2026-12-03: 8장 중 2장) |
+> | 판정 | 최근 5장 중 2장 결함이면 확정 | 5장 중 결함 프레임이 `DEFECT_MIN_FRAMES`(1)장 이상이면 FAIL — 서버 `stream.py` 상수 하나로 바꾼다 (2026-12-03: 8장 중 2장) |
 > | `inspect` | `faces`, `faces_seen`, `complete` | 대신 **`face`**(검사 중인 면), **`count`**(그 검사의 몇 번째 장, 1~5) |
 > | `product_end` | `faces`, `faces_seen`, `complete`, `end_reason` `gap` | 대신 **`face`**, **`best_seq`**(대표 프레임 — FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막), `end_reason` `done`. 완료된 검사만 온다 |
 > | `defect_label` | 확정을 만든 프레임 | 점수가 가장 높은 결함 프레임 |
@@ -83,7 +92,7 @@
 | **WebRTC** | 압축 (앱 기본값) | WebRTC 영상 트랙 (VP8) | 데이터 채널 (JSON) | `http://<서버>:8080` |
 | **WebSocket** | 압축 안 함 | JPEG 이미지 (바이너리 메시지) | 같은 WebSocket (JSON) | `ws://<서버>:8000/ws` |
 
-판정 방식: 서버는 프레임마다 먼저 **LD**(검수장면 판정)로 검수 장면인지 보고(아니면 검사하지 않음, 2026-12-14), **PD**(제품 탐지)로 제품이 보이는지 보고(제품 종류·개수 무관, 하나라도 보이면 통과), 제품이 보이는 프레임만 **QI**(불량 탐지)로 결함을 찾는다. 제품 상자들을 감싸는 영역에서 찾은 결함을 결과에 넣고(2026-12-16), 그 프레임의 판정(OK/NG/REVIEW)과 결함 위치를 바로 보낸다.
+판정 방식: 서버는 프레임마다 먼저 **LD**(검수장면 판정)로 검수 장면인지 보고(아니면 검사하지 않음, 2026-12-14), **PD**(제품 탐지)로 제품이 보이는지 보고(제품 종류·개수 무관, 하나라도 보이면 통과), 제품이 보이는 프레임만 **QI**(불량 탐지)로 결함을 찾는다. 제품 상자들을 감싸는 영역에서 찾은 결함을 결과에 넣고(2026-12-16), 그 프레임의 판정(OK/NG)과 결함 위치를 바로 보낸다.
 
 | 구분 | 내용 | 횟수 |
 |---|---|---|
@@ -142,7 +151,7 @@
 
 ### 2.3 `result_id` — 저장된 결함 프레임
 
-- 결함이 잡힌 프레임(NG·REVIEW) 중 서버가 저장한 것에만 붙는다. 서버는 결함 프레임을 **연결마다 1초에 최대 1장** 저장한다 — 그 외 프레임의 `inspect`에는 `result_id`가 `null`이다.
+- 결함이 잡힌 프레임(NG) 중 서버가 저장한 것에만 붙는다. 서버는 결함 프레임을 **연결마다 1초에 최대 1장** 저장한다 — 그 외 프레임의 `inspect`에는 `result_id`가 `null`이다.
 - 이미지 조회(§4)의 키다.
 - 예: `c311ab4b00e5-000123` (WebRTC), `direct_c739fabd2f77-000045` (WebSocket).
 - **받은 값을 그대로 쓴다.** 형식을 해석하거나 만들어 쓰지 않는다. 가변 길이 문자열, 64자 이하.
@@ -174,7 +183,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
   3.30s ← inspect seq 31  NG 칩찍힘 0.68  result_id null       결함 — 1초 안이라 저장 안 함
   3.40s ← inspect seq 32  OK
   …
-  4.30s ← inspect seq 41  REVIEW 이물찍힘 0.24  result_id …-000041   1초 지나 다시 저장
+  4.30s ← inspect seq 41  NG 이물찍힘 0.31  result_id …-000041       1초 지나 다시 저장
   5.00s ← searching (no_product)               제품을 내림
   6.00s ← product_end  FAIL (NG 칩찍힘)        1초 무소식 — 서버가 제품을 끝냄
 ```
@@ -218,13 +227,13 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 |---|---|---|
 | `seq` | int | 이 연결에서 서버가 받은 프레임 순번 (건너뛴 프레임도 번호를 차지한다). 늘어나기만 한다 |
 | `frame_size` | int[2] | 이 프레임의 `[가로, 세로]` (서버가 받은 프레임 크기). `box` 좌표의 기준 |
-| `decision` | string | 이 프레임의 판정. `OK` / `NG` / `REVIEW`(애매 — §3.4) |
+| `decision` | string | 이 프레임의 판정. `OK` / `NG` |
 | `defect_label` | string 또는 null | 가장 확실한 결함 종류 (`detections[0].label`). OK에 `null` |
 | `score` | float | 이 프레임 결함의 최대 신뢰도. 결함이 없으면 0 |
 | `threshold` | float | 판정 기준값(결함 신뢰도). 모델 교체 때 바뀌므로 **앱에 하드코딩하지 않는다** |
 | `products` | object[] | PD가 찾은 제품 상자 (1개 이상), 신뢰도 높은 순 |
 | `products[].label` | string | 제품 부위 (`엣지` / `상면` / `하면비닐`) |
-| `detections` | object[] | 결함(제품 상자들을 감싸는 영역에서 찾은 것), 신뢰도 높은 순. **OK면 항상 빈 배열, NG·REVIEW면 항상 1개 이상** |
+| `detections` | object[] | 결함(제품 상자들을 감싸는 영역에서 찾은 것), 신뢰도 높은 순. **OK면 항상 빈 배열, NG면 항상 1개 이상** |
 | `detections[].label` | string | 결함 종류 |
 | `products[].conf`, `detections[].conf` | float | 신뢰도 0~1 |
 | `products[].box`, `detections[].box` | float[4] | `[x1, y1, x2, y2]` 픽셀 좌표. 기준은 `frame_size` |
@@ -236,8 +245,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | `complete` | bool | 모든 면을 봤는지. 제품을 끝내지는 않는다 |
 | `rx_at` | int | 서버가 이 프레임을 받은 시각 (epoch ms) — WebRTC는 게이트웨이, WebSocket은 판정 서버가 받은 시각. 지연 측정용 (2026-12-02 전에는 WebSocket이면 `null`) |
 
-- `decision`은 서버가 `score`와 `threshold`로 정한다: `score > threshold × (1 + m)` → NG, `score < threshold × (1 - m)` → OK, 그 사이 → REVIEW (`m` = `REVIEW_MARGIN`). 앱은 `decision`만 본다.
-- 2026-12-15부터 `m` = 0 (전에는 0.1): 서버는 `threshold`(0.25) 이하의 결함은 받지 않고, 결함이 하나라도 있으면 NG, 없으면 OK다. REVIEW는 값으로 남아 있지만 나오지 않는다.
+- `decision`은 서버가 정한다: 서버는 `threshold`(0.25) 이하의 결함은 받지 않고, 결함이 하나라도 있으면 NG, 없으면 OK다. 앱은 `decision`만 본다.
 - 메시지에 이미지는 들어 있지 않다 (두 전송 모두).
 - 결함이 타일(640px) 경계에 걸치면 같은 결함에 상자가 겹쳐 두세 개 올 수 있다.
 
@@ -247,7 +255,7 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 - **결함은 아주 작다.** 2026-11-03 실측(3840×2160)에서 결함 상자는 13×13px ~ 91×72px였다. 프리뷰 크기로 줄이면 몇 픽셀이라 상자 테두리만으로는 보이지 않는다. 결함 위치에 **눈에 띄는 크기의 표시**(예: 지름 40dp 이상의 빨간 원)를 그린다.
 - **상자 유지**: 결함은 프레임마다 잡혔다 안 잡혔다 할 수 있다. 마지막으로 결함이 온 뒤 **약 0.5초 동안** 그 표시를 유지한다 — 깜빡임을 줄인다. `searching`이 오면 바로 지운다.
 - **지연**: 상자는 서버가 받은 프레임 기준이라 프리뷰보다 늦다 (WebRTC 전송·서버 처리, 측정 전 추정 0.1~0.3초). 제품을 빨리 돌리면 표시가 실제 결함 위치에서 밀려 보인다. 서버 프레임과 프리뷰 프레임을 짝지을 수단은 없다.
-- **판정 문구**: NG는 빨강, REVIEW는 노랑(애매), OK는 표시하지 않거나 초록처럼 구분한다. `defect_label`을 함께 보여준다. REVIEW는 서버가 확신하지 못한 결함이라는 뜻이고, 사람의 확인 절차는 없다.
+- **판정 문구**: NG는 빨강, OK는 표시하지 않거나 초록처럼 구분한다. `defect_label`을 함께 보여준다.
 - `products`는 제품이 인식되고 있다는 피드백(예: 제품 테두리)에 쓸 수 있다. 쓰지 않아도 된다.
 - **면 진행**: `faces_seen`·`complete`로 본 면을 표시한다 (예: `■ 상면  □ 엣지  □ 하면비닐`, 모두 보면 "검사 완료"). 바뀔 때만 다시 그리면 된다.
 
@@ -279,17 +287,17 @@ searching ──(제품이 보임)──▶ inspect ▶ inspect … ──(제�
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `decision` | string | 제품 판정. `PASS`(합격) / `FAIL`(불합격). **앱은 이 값만 보고 합격·불합격을 표시한다** |
-| `ai_decision` | string | 확정 결과 `OK` / `NG` / `REVIEW`. 합격이면 `OK`. REVIEW 확정도 불합격이다 |
+| `ai_decision` | string | 확정 결과 `OK` / `NG`. 합격이면 `OK` |
 | `defect_label` | string 또는 null | 확정을 만든 결함 종류. 합격이면 `null` |
-| `frames`, `defect_frames` | int | 이 제품의 `inspect` 수, 그중 NG·REVIEW 수 |
+| `frames`, `defect_frames` | int | 이 제품의 `inspect` 수, 그중 NG 수 |
 | `faces`, `faces_seen`, `complete` | | 끝날 때의 면 진행 (§3.3) |
 | `best_result_id` | string 또는 null | 점수가 가장 높은 저장 결함 프레임. 확대 보기(§4.2)에 쓴다. 합격이면 대개 `null` |
 | `result_ids` | string[] | 이 제품의 저장 결함 프레임, 점수 높은 순 |
-| `defect_seqs` | int[] | 이 검사의 결함 프레임(NG·REVIEW) seq 전부, seq 순 (2026-12-03). 결함이 없으면 `[]` |
+| `defect_seqs` | int[] | 이 검사의 결함 프레임(NG) seq 전부, seq 순 (2026-12-03). 결함이 없으면 `[]` |
 | `end_reason` | string | `gap`(1초 무소식) — `disconnect`(연결 끊김)는 메시지로 오지 않는다 (§7) |
 | `feedback_mode`, `feedback` | string | 이 연결의 모드와 피드백 초기값: `manual` → `NOT_ENTERED`(미입력), `auto` → `NONE`(피드백 없음) |
 
-- 판정 규칙(서버): 제품 안 최근 5장 중 2장 이상이 NG·REVIEW면 결함 확정 — 그 안에 NG가 있으면 NG, 없으면 REVIEW, 나중에 NG로 올라갈 수 있다. 확정이 없으면 PASS. 값(1초·5장·2장, 면 5장)은 서버 설정이며 바뀔 수 있다.
+- 판정 규칙(서버): 제품 안 최근 5장 중 2장 이상이 NG면 결함 확정. 확정이 없으면 PASS. 값(1초·5장·2장, 면 5장)은 서버 설정이며 바뀔 수 있다.
 - **수동 모드**면 결과와 함께 피드백 버튼 3개(맞음·틀림·확인필요)를 띄운다 (§4.4). 누르기 전에 다음 `product_end`가 오면 새 제품으로 넘어간다 — 이전 제품은 서버에 미입력으로 남고 이력에서 고친다.
 
 ---
@@ -376,7 +384,7 @@ GET http://<서버>:8080/results/c311ab4b00e5-000030/overlay
 
 | 필드 | 설명 |
 |---|---|
-| `value` | `CORRECT`(맞음 — AI 판정이 맞다) / `WRONG`(틀림) / `UNSURE`(확인필요 — 애매해서 판단하지 못함). 이 셋만 받는다 |
+| `value` | `CORRECT`(맞음 — AI 판정이 맞다) / `WRONG`(틀림) / `UNSURE`(확인필요 — 작업자가 판단하지 못함). 이 셋만 받는다 |
 | `source` | `live`(현장 결과 화면) / `history`(이력 화면) |
 | `device` | 선택. 앱이 정하는 기기 이름 (변경 기록용, 인증 아님). 128자 이하 |
 
@@ -466,7 +474,7 @@ GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
 
 ```json
 {
-  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
+  "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1,
   "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 }
 }
 ```
@@ -474,7 +482,6 @@ GET /summary?station=ST-02&from=2026-12-04&to=2026-12-04
 - `total`·`pass`·`fail`·`feedback`: 판정이 있는 제품만 센다 — §4.5 목록(기본)과 같은 범위.
 - `fail_rate` = `fail / total` (소수 넷째 자리). `total`이 0이면 `null`.
 - `incomplete`: 판정이 없는 제품(끊긴 검사·진행 중) 수 — §4.5 `incomplete=1`일 때 더 보이는 행.
-- `review`(2026-12-08): 판정이 있는 검사 중 AI 판정(`ai_decision`)이 애매(`REVIEW`)인 수.
 
 ### 4.10 `GET /stats` — 통계 (2026-12-08)
 
@@ -488,7 +495,7 @@ GET /stats?station=ST-02&from=2026-12-01&to=2026-12-07&face=상면&bucket=day
 
 ```json
 {
-  "summary": { "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1, "review": 2,
+  "summary": { "total": 37, "pass": 34, "fail": 3, "fail_rate": 0.0811, "incomplete": 1,
                "feedback": { "CORRECT": 2, "WRONG": 0, "UNSURE": 1, "NOT_ENTERED": 5, "NONE": 29 } },
   "faces":    [ { "face": "상면", "total": 20, "pass": 18, "fail": 2 } ],
   "defects":  [ { "label": "스크래치", "count": 2, "faces": { "상면": 1, "엣지": 1 } } ],
@@ -698,7 +705,7 @@ ws://<서버>:8000/ws?station=ST-02&mode=manual
 
 메시지·표시
 - [ ] 마지막 `state`를 기억한다 (`searching`은 변할 때만 옴), 모르는 필드는 무시한다
-- [ ] `inspect`의 `decision`으로 표시 (NG 빨강, REVIEW 노랑, OK 구분), `defect_label` 문구 사용
+- [ ] `inspect`의 `decision`으로 표시 (NG 빨강, OK 구분), `defect_label` 문구 사용
 - [ ] `detections`를 프리뷰 위에 `frame_size` 기준 비율로 바꿔 눈에 띄는 크기의 표시로 그린다 (§3.4)
 - [ ] 결함 표시를 마지막 결함 뒤 약 0.5초 유지하고, `searching`이 오면 지운다
 - [ ] `threshold`를 하드코딩하지 않는다

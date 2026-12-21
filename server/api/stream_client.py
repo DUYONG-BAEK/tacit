@@ -6,7 +6,7 @@
     입력 사이에 검은 프레임을 --gap장 보낸다 (제품을 치운 상태 — 서버가 searching을 보낸다).
 서버가 보낸 메시지를 경과 시간과 함께 출력한다. inspect는 한 줄로 줄이고, 이어진 OK는 "inspect OK ×N" 한 줄로 묶는다.
 --out이 있으면 result_id가 붙은(서버가 저장한) inspect마다 오버레이를 HTTP로 받아
-NNN_<decision>_<result_id>.jpg로 저장한다 (decision: NG / REVIEW). HTTP 주소는 --url에서 만든다
+NNN_<decision>_<result_id>.jpg로 저장한다 (decision: NG). HTTP 주소는 --url에서 만든다
 (ws://h:p/ws?… → http://h:p). 서버는 inspect를 보낸 뒤 저장하므로, 404면 0.5초 뒤 한 번 더 받는다.
 끝에 요약: 받은 inspect 수, decision별 개수, 저장(result_id) 수.
 """
@@ -114,7 +114,7 @@ class Report:
     def summary(self) -> None:
         self.flush()
         d = self.decisions
-        print(f"요약: inspect {sum(d.values())} (OK {d['OK']} / REVIEW {d['REVIEW']} / NG {d['NG']}), "
+        print(f"요약: inspect {sum(d.values())} (OK {d['OK']} / NG {d['NG']}), "
               f"저장 {self.saved}, 제품 {sum(self.products.values())} (PASS {self.products['PASS']} / "
               f"FAIL {self.products['FAIL']})")
 

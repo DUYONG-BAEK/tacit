@@ -26,7 +26,7 @@ def test_take_window_and_reset():
     line = s.take(5.0)
     assert line["frames"] == 4 and line["processed"] == 3 and line["broken"] == 1 and line["lagged"] == 0
     assert line["gap_max_ms"] == 500
-    assert line["product_frames"] == 2 and line["decisions"] == {"OK": 1, "REVIEW": 0, "NG": 1}
+    assert line["product_frames"] == 2 and line["decisions"] == {"OK": 1, "NG": 1}
     assert line["ms_avg"] == {"decode": 3, "ld": 6, "pd": 11, "qi": 40}  # qi는 제품 프레임(2장)으로 나눈다
     assert line["not_scene"] == 0
     assert line["rx_to_send_ms"] == {"avg": 57, "max": 100}         # (50 + 100 + 20) / 3

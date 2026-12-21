@@ -216,7 +216,7 @@ private fun HmdScreen(v: HudMirror.View, mark: LiveMark?, circles: Boolean) {
             val boxes = remember(mark) { LiveWire.merge(mark.detections) }
             val minR = with(density) { (20 * k).dp.toPx() }
             val stroke = with(density) { (4 * k).dp.toPx() }
-            val color = Color(if (mark.decision == "NG") HudMirror.Tone.BAD.argb else HudMirror.Tone.WARN.argb)
+            val color = Color(HudMirror.Tone.BAD.argb)
             Canvas(Modifier.fillMaxSize()) {
                 val f = DefectCrop.fit(mark.frameW, mark.frameH, size.width, size.height)
                 boxes.forEach { box ->

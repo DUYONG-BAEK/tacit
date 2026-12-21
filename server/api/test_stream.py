@@ -127,21 +127,21 @@ def test_defect_min_frames(defects):
     f = Feed()
     for i in range(N):
         if i < defects:
-            f.face("상면", "REVIEW", 0.3)
+            f.face("상면", "NG", 0.3)
         else:
             f.face("상면")
     [d] = f.done
     assert d["defect_frames"] == defects
     if defects >= DEFECT_MIN_FRAMES:
-        assert (d["decision"], d["ai_decision"]) == ("FAIL", "REVIEW")
+        assert (d["decision"], d["ai_decision"]) == ("FAIL", "NG")
     else:
         assert (d["decision"], d["ai_decision"]) == ("PASS", "OK")
 
 
-def test_fail_takes_worst_frame_and_ng_wins(monkeypatch):
+def test_fail_takes_worst_frame(monkeypatch):
     monkeypatch.setattr(stream, "DEFECT_MIN_FRAMES", 1)
     f = Feed()
-    f.face("상면", "REVIEW", 0.26)
+    f.face("상면", "NG", 0.26)
     f.face("상면", "NG", 0.8, result_id="r2")
     f.face("상면", "NG", 0.5, result_id="r3")
     for _ in range(N - 3):
@@ -189,7 +189,7 @@ def test_defect_seqs_lists_every_defect_frame_in_order():
     f.face("상면")
     f.face("상면", "NG", 0.5)
     f.face("상면")
-    f.face("상면", "REVIEW", 0.3)
+    f.face("상면", "NG", 0.3)
     f.face("상면", "NG", 0.9)
     for _ in range(N - 5):
         f.face("상면")
@@ -214,3 +214,11 @@ def test_searching_sent_only_when_reason_changes():
     assert s.not_inspected("no_product") == []
     s.inspected()
     assert s.not_inspected("no_product") == [{"state": "searching", "reason": "no_product"}], "inspect 뒤에는 다시 보낸다"
+
+
+def test_judge_is_ng_or_ok():
+    # 2026-12-15: 결함이 하나라도 남으면 NG, 없으면 OK — 두 가지뿐
+    t = 0.25
+    assert stream.judge([box("상면")], [], t)["decision"] == "OK"
+    m = stream.judge([box("상면")], [{"label": "칩찍힘", "conf": 0.26, "box": [0, 0, 1, 1]}], t)
+    assert (m["decision"], m["defect_label"], m["score"]) == ("NG", "칩찍힘", 0.26)

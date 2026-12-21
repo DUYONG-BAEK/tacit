@@ -56,7 +56,7 @@ class LiveHold(private val holdMs: Long = 500) {
 
         fun text(m: Downlink.Live): Pair<String, Tone> {
             val label = m.l?.ifBlank { null }?.let { " · $it" }.orEmpty()
-            return if (m.d == "NG") "✕ 불량$label" to Tone.BAD else "? 애매$label" to Tone.WARN
+            return "✕ 불량$label" to Tone.BAD
         }
 
         /**

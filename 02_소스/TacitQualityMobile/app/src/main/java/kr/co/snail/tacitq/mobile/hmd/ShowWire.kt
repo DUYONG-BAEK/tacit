@@ -82,7 +82,7 @@ fun ShowCommand.toWire(seq: Long) = ShowWire(
  * 실시간 결함 쪽지 — `{"cmd":"LIVE","d":"NG","l":"칩찍힘","b":[[573,905,578,911]]}` · 지우기 `{"cmd":"LIVE","d":null}`.
  * 순번·ACK 없음(최신 것만 의미 있음), 응답 없는 쓰기로 보낸다. HMD 가 마지막 결함 뒤 0.5초 유지 후 스스로 지운다.
  *
- *  - d: 프레임 판정 NG · REVIEW (null = 즉시 지움) · l: defect_label
+ *  - d: 프레임 판정 NG (null = 즉시 지움) · l: defect_label
  *  - b: 결함 상자 [x1,y1,x2,y2], frame_size 기준 0~1000 정수. 겹치거나 맞닿은 상자는 합치고(타일 경계에서 겹쳐 온다),
  *    신뢰도 높은 순으로 [MAX_BYTES] 안에 들어가는 만큼만. marks=false(결함 원 끔)면 넣지 않는다.
  */

@@ -25,7 +25,7 @@
 
 로그: 연결마다 ID(peer)를 만들어 모든 출력에 붙이고, /ws에 ?client=<ID>로 넘겨 A4 API 로그와 맞춘다.
 출력(print)과 같은 내용을 logs/<날짜>.jsonl에도 남긴다. 날짜가 바뀌면 새 파일에 쓰고, 지우지 않는다.
-메시지 흐름(searching, NG·REVIEW inspect, product_end)과 5초 처리 통계는 A4 API가 모든 연결에 같은 항목으로 남긴다
+메시지 흐름(searching, NG inspect, product_end)과 5초 처리 통계는 A4 API가 모든 연결에 같은 항목으로 남긴다
 (ws_message·ws_stats·ws_close, 2026-12-02). 게이트웨이는 연결이 끝날 때 relay_summary(판정별 개수·앱에 못 보낸 수)와
 앱에 못 보낸 메시지(a4_undelivered)만 남긴다.
 영상 수신 통계(video_stats)는 STATS_S초마다와 연결이 끝날 때 한 줄 — 앱이 보낸 프레임이 어디서 빠지는지
@@ -181,7 +181,7 @@ async def forward(track, ws, pc: RTCPeerConnection, channel: asyncio.Future, pee
     """영상 트랙이 끝날 때까지 프레임을 /ws로 넘긴다. 연결 하나 = /ws 세션 하나.
     어느 쪽이 끝나든 /ws와 WebRTC 연결을 모두 닫는다 — A4 API 쪽이 끊기면 앱이 연결 끊김으로 장애를 안다.
     A4 API가 /ws를 닫으면 다음 ws.send()가 ConnectionClosed를 낸다 (websockets의 끊김 감지 방법)."""
-    summary = {"inspect": 0, "OK": 0, "REVIEW": 0, "NG": 0, "undelivered": 0}  # relay_messages가 센다
+    summary = {"inspect": 0, "OK": 0, "NG": 0, "undelivered": 0}  # relay_messages가 센다
     relay = asyncio.create_task(relay_messages(ws, channel, peer, summary))
     video = {"frames": 0, "forwarded": 0}  # 디코딩돼 나온 프레임 · /ws로 넘긴 프레임 (video_stats)
     stats = asyncio.create_task(report_video(pc, peer, video))
@@ -272,7 +272,7 @@ async def relay_messages(ws, channel: asyncio.Future, peer: str, summary: dict) 
     """/ws 메시지를 데이터 채널로 그대로 전달한다. 채널이 없어도 계속 읽는다 —
     읽지 않으면 /ws 쪽 전송이 막혀 판정 세션이 멈춘다.
     summary: inspect 수, decision별 수, 데이터 채널이 닫혀 앱에 못 보낸 메시지 수 (forward가 연결 끝에 남긴다).
-    메시지 흐름(searching, NG·REVIEW inspect, product_end)은 A4 API가 모든 연결에 ws_message로 남긴다 (2026-12-02 — 직접 연결과
+    메시지 흐름(searching, NG inspect, product_end)은 A4 API가 모든 연결에 ws_message로 남긴다 (2026-12-02 — 직접 연결과
     같은 기록). 게이트웨이는 자기만 아는 것 — 데이터 채널이 닫혀 앱에 못 보낸 메시지(a4_undelivered)만 한 줄씩 남긴다."""
     async for text in ws:
         message = json.loads(text)

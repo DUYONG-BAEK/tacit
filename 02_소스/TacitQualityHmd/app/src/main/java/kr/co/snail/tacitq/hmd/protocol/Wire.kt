@@ -58,7 +58,7 @@ sealed interface Downlink {
     data class Hint(val text: String, val tone: String) : Downlink
     /**
      * 실시간 결함 — 조준 화면(카메라 위)에 판정 글자와 결함 원. 순번·ACK 없음(최신 것만 의미 있음).
-     * d: NG · REVIEW (null = 즉시 지움) · l: 결함 종류 · b: 결함 상자 [x1,y1,x2,y2] 영상 기준 0~1000 (null = 원 끔)
+     * d: NG (null = 즉시 지움) · l: 결함 종류 · b: 결함 상자 [x1,y1,x2,y2] 영상 기준 0~1000 (null = 원 끔)
      */
     data class Live(val d: String?, val l: String? = null, val b: List<List<Int>>? = null) : Downlink
     /**

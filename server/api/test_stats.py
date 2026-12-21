@@ -31,7 +31,7 @@ def db():
     rows = [  # (id, 세션, 스테이션, 면, 시작, 판정, AI 판정, 결함, 피드백)
         ("p1", "s1", "ST-01", "상면", at(8, 8, 10), "PASS", "OK", None, "CORRECT"),
         ("p2", "s1", "ST-01", "상면", at(8, 9, 50), "FAIL", "NG", "칩찍힘", "CORRECT"),
-        ("p3", "s1", "ST-01", "하면비닐", at(8, 10, 0), "FAIL", "REVIEW", "비닐찍힘", "WRONG"),
+        ("p3", "s1", "ST-01", "하면비닐", at(8, 10, 0), "FAIL", "NG", "비닐찍힘", "WRONG"),
         ("p4", "s1", "ST-01", "엣지", at(8, 23, 59), "FAIL", "NG", "칩찍힘", "NOT_ENTERED"),
         ("p5", "s1", "ST-01", "엣지", at(8, 0, 5), "PASS", "OK", None, "NOT_ENTERED"),
         ("p6", "s1", "ST-01", "상면", at(8, 12, 0), None, None, None, "NOT_ENTERED"),     # 끊긴 검사
@@ -51,7 +51,8 @@ def db():
 
 def test_하루_통계(db):
     s = db.stats("ST-01", at(8, 0), at(9, 0), None, "hour2", TZ)
-    assert (s["summary"]["total"], s["summary"]["fail"], s["summary"]["incomplete"], s["summary"]["review"]) == (5, 3, 1, 1)
+    assert (s["summary"]["total"], s["summary"]["fail"], s["summary"]["incomplete"]) == (5, 3, 1)
+    assert "review" not in s["summary"]
     assert {f["face"]: (f["total"], f["pass"], f["fail"]) for f in s["faces"]} == \
         {"상면": (2, 1, 1), "하면비닐": (1, 0, 1), "엣지": (2, 1, 1)}
     assert s["defects"] == [
@@ -94,4 +95,4 @@ def test_이력_면과_결함_종류_조건(db):
 
 def test_요약도_면을_따른다(db):
     s = db.summary("ST-01", None, None, "상면")
-    assert (s["total"], s["fail"], s["incomplete"], s["review"]) == (2, 1, 1, 0)
+    assert (s["total"], s["fail"], s["incomplete"]) == (2, 1, 1)

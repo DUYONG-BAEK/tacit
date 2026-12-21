@@ -9,10 +9,9 @@
     detections = QI 결함 전부 (detect.inspect가 PD 영역만 덮어 추론한 것. 2026-12-16 전에는 상자 중심이 제품 상자 안인 것만 —
                  QI 검증 코드에 없는 단계라 뺐다)
     score      = 결함의 최대 conf, 없으면 0
-    decision   = score > threshold × (1 + REVIEW_MARGIN) → NG, < threshold × (1 - REVIEW_MARGIN) → OK, 그 사이 → REVIEW
-QI 하한이 threshold × (1 - REVIEW_MARGIN)(api.QI_MIN_CONF)이므로 결함이 하나라도 남으면 REVIEW 이상이다 —
-OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARGIN이 0이면 REVIEW 없이 NG·OK뿐이다
-(Ultralytics·NMS 모두 conf가 하한을 넘는 결함만 남기므로 score == threshold는 나오지 않는다).
+    decision   = 결함이 하나라도 있으면 NG, 없으면 OK
+QI 하한이 threshold(api.QI_MIN_CONF)라 남은 결함은 모두 threshold 초과다 — OK ⇔ detections == [], 그래서 OK면 defect_label이
+None이다.
 
 면 검사 (Inspections, 2026-11-23 — 제품 하나를 끝까지 본다는 가정을 버리고 면 단위로 검사한다):
     면      한 프레임의 면 = PD 상자 중 가장 큰 상자의 라벨 (엣지·상면·하면비닐)
@@ -21,8 +20,7 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARG
             그 뒤에도 같은 면이 계속 들어오면 새 검사를 시작한다 (같은 면을 10장 보면 검사 2건)
     미완료  INSPECT_FRAMES장 전에 다른 면이 잡히면 그 면으로 새로 시작, 면이 없는 프레임(기타장면 포함)이 오면 처음 상태로.
             끊긴 검사는 end_reason "incomplete"(연결 종료면 "disconnect")로 기록만 하고 앱에는 보내지 않는다
-    판정    결함 프레임(NG·REVIEW)이 DEFECT_MIN_FRAMES장 이상이면 FAIL — 그중 NG가 있으면 ai_decision NG, 없으면 REVIEW.
-            아니면 PASS(ai_decision OK). defect_label은 점수가 가장 높은 결함 프레임의 것
+    판정    결함 프레임(NG)이 DEFECT_MIN_FRAMES장 이상이면 FAIL(ai_decision NG), 아니면 PASS(ai_decision OK). defect_label은 점수가 가장 높은 결함 프레임의 것
     대표    best_seq = FAIL이면 점수가 가장 높은 결함 프레임, PASS면 마지막 프레임
     결함    defect_seqs = 결함 프레임 seq 전부 (seq 순, 2026-12-03) — 앱 최근 검사 카드·이력이 사진을 가로로 늘어놓는다
 메시지·DB·API의 이름(product_id, product_end, products 테이블)은 그대로 두고, 한 건이 면 검사 1건을 뜻한다.
@@ -30,13 +28,9 @@ OK ⇔ detections == [], 그래서 OK면 defect_label이 None이다. REVIEW_MARG
 GPU·I/O 없는 순수 로직이다. 한 연결의 메서드는 모두 그 연결의 이벤트 루프에서 불린다.
 """
 
-# 판정 유보 폭 (threshold 대비). api.QI_MIN_CONF가 이 값을 쓴다. 2026-12-15 0.1 → 0: 0.1의 근거가 없어 REVIEW 구간을 없앴다.
-# 0이면 하한 = threshold이고, 남은 결함은 모두 threshold 초과라 NG다 — REVIEW는 나오지 않는다
-REVIEW_MARGIN = 0.0
-
 # 면 검사 (현장 시험으로 조정 — 숫자만 바꾸면 된다)
 INSPECT_FRAMES = 8  # 면 검사 1건 = 같은 면 연속 이 장수 (2026-12-03 5 → 8)
-DEFECT_MIN_FRAMES = 2  # 이 중 결함(NG·REVIEW) 프레임이 이 장수 이상이면 FAIL (2026-12-03 1 → 2)
+DEFECT_MIN_FRAMES = 2  # 이 중 결함(NG) 프레임이 이 장수 이상이면 FAIL (2026-12-03 1 → 2)
 FEEDBACK_MODES = ("manual", "auto")
 
 
@@ -44,13 +38,7 @@ def judge(products: list[dict], detections: list[dict], threshold: float) -> dic
     """한 프레임의 inspect 메시지 본문. seq·frame_size·result_id·overlay_url은 호출자가 붙인다."""
     found = detections
     score = max((d["conf"] for d in found), default=0.0)
-    if score > threshold * (1 + REVIEW_MARGIN):
-        decision = "NG"
-    elif score < threshold * (1 - REVIEW_MARGIN):
-        decision = "OK"
-    else:
-        decision = "REVIEW"
-    return {"state": "inspect", "decision": decision, "defect_label": found[0]["label"] if found else None,
+    return {"state": "inspect", "decision": "NG" if found else "OK", "defect_label": found[0]["label"] if found else None,
             "score": score, "threshold": threshold, "products": products, "detections": found}
 
 
@@ -144,8 +132,7 @@ class Inspections:
         if reason == "done":
             if len(c.defects) >= DEFECT_MIN_FRAMES:
                 worst = max(c.defects, key=lambda m: m["score"])
-                decision, label, best_seq = "FAIL", worst["defect_label"], worst["seq"]
-                ai_decision = "NG" if any(m["decision"] == "NG" for m in c.defects) else "REVIEW"
+                decision, ai_decision, label, best_seq = "FAIL", "NG", worst["defect_label"], worst["seq"]
             else:
                 decision, ai_decision = "PASS", "OK"
         ids = [rid for rid, _ in sorted(c.saved, key=lambda s: -s[1])]
