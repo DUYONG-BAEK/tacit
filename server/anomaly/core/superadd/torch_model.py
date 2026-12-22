@@ -13,10 +13,16 @@ The model stores representative patch features from normal training images and
 detects anomalies by comparing test image patches against this memory bank using
 nearest neighbor search.
 
-Copied from ``anomalib.models.image.super_add.torch_model``. Changes: the
+Based on ``anomalib.models.image.super_add.torch_model``. Changes: the
 anomalib imports are replaced by the local :mod:`superadd.components` module,
-and the optional ``fp16_embedding_store`` was added. With it off (default) the
-model behaves exactly like anomalib's.
+the optional ``fp16_embedding_store`` was added, and the defaults follow the
+paper (arXiv:2605.14808): the memory bank subsampling of section 2.1.3
+(``subsampling="paper"``), no Gaussian blur, 640 px patches with 128 px overlap,
+and an optional output size for the anomaly map (section 2.1.4).
+
+anomalib's behavior: ``subsampling="anomalib"``, ``gaussian_blur_sigma=4.0``,
+``patch_size=448``, ``patch_overlap=16``, ``fp16_embedding_store=False`` and no
+``output_size``.
 """
 
 import gc
@@ -252,21 +258,25 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
 
     Args:
         backbone (str): Name of the timm DINOv3 backbone used for feature
-            extraction. Defaults to ``"vit_small_patch16_dinov3"``.
+            extraction. Defaults to ``"vit_huge_plus_patch16_dinov3"`` (paper).
         patch_size (int): Side length (in pixels) of the overlapping patches the
-            input image is split into. Defaults to ``448``.
-        patch_overlap (int): Overlap (in pixels) between neighboring patches.
-            Defaults to ``16``.
+            input image is split into. Defaults to ``640`` (paper; anomalib: ``448``).
+        patch_overlap (int): Minimum overlap (in pixels) between neighboring
+            patches. Defaults to ``128`` (paper; anomalib: ``16``).
         layers (list[int] | None): List of encoder layer indices to extract features from.
             If None, DINO_TARGET_LAYERS of the respective model size.
         max_database_size (int): Target number of features retained per layer
-            after coreset subsampling. Defaults to ``100000``.
-        subsampling_iterations (int): Number of random-subset iterations used by
-            the fast subsampling routine. Defaults to ``100``.
-        gaussian_blur_sigma (float): Standard deviation of the Gaussian filter
-            applied to the anomaly map before scoring. Suppresses single-token
-            outliers that would otherwise dominate the image score and the
-            adaptive threshold. Set to ``0`` to disable. Defaults to ``4.0``.
+            after subsampling. Defaults to ``100000``.
+        subsampling_iterations (int): Number of random subsets the subsampling
+            is applied to (``"paper"``), or number of random-subset iterations
+            (``"anomalib"``). Defaults to ``100``.
+        subsampling (str): Memory bank subsampling. ``"paper"`` (default):
+            section 2.1.3 of the paper, see :meth:`subsampling_paper`.
+            ``"anomalib"``: anomalib's probabilistic routine, see
+            :meth:`subsampling_distance_based_fast`.
+        gaussian_blur_sigma (float): Standard deviation of a Gaussian filter
+            applied to the anomaly map before scoring. Not part of the paper.
+            Set to ``0`` to disable. Defaults to ``0.0`` (anomalib: ``4.0``).
         score_quantile (float): Fraction of the highest anomaly map pixels
             averaged into the image-level score. Using a small quantile instead
             of the single maximum keeps the score independent of the input
@@ -292,11 +302,12 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         self,
         backbone: str = "vit_huge_plus_patch16_dinov3",
         layers: list[int] | None = None,
-        patch_size: int = 448,
-        patch_overlap: int = 16,
+        patch_size: int = 640,
+        patch_overlap: int = 128,
         max_database_size: int = 100000,
         subsampling_iterations: int = 100,
-        gaussian_blur_sigma: float = 4.0,
+        subsampling: str = "paper",
+        gaussian_blur_sigma: float = 0.0,
         score_quantile: float = 1e-3,
         fp16_embedding_store: bool = False,
     ) -> None:
@@ -320,6 +331,11 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
                 msg = "`layers` must be a non-empty list of encoder layer indices."
                 raise ValueError(msg)
             self.layers = layers
+
+        if subsampling not in {"paper", "anomalib"}:
+            msg = f"`subsampling` must be 'paper' or 'anomalib', got {subsampling!r}."
+            raise ValueError(msg)
+        self.subsampling = subsampling
 
         self.backbone = DinoV3Backbone(backbone, self.layers)
         self.patch_exec = PatchedExecution(self.backbone, patch_size, patch_overlap, self.backbone.model_patch_size)
@@ -355,9 +371,9 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         """Build the memory bank by coreset-subsampling the stored embeddings.
 
         For each extracted layer, the patch features collected during training
-        (kept on CPU) are concatenated, reduced to at most ``max_database_size``
-        representative features via distance-based subsampling, and written into
-        the corresponding row of ``memory_bank``. The per-layer embedding store
+        (kept on CPU) are concatenated, reduced to ``max_database_size``
+        representative features via distance-based subsampling (``subsampling``),
+        and written into the corresponding row of ``memory_bank``. The per-layer embedding store
         is cleared afterward to free memory.
         """
         device = self._compute_device()
@@ -366,13 +382,21 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
             # subsample there, then move the (small) coreset to the compute device.
             embeddings = torch.cat(self.embedding_store[layer_idx], dim=0)
 
-            embeddings = self.subsampling_distance_based_fast(
-                embeddings,
-                self.max_database_size,
-                iterations=self.subsampling_iterations,
-                normalize=False,
-                knn_neighbors=100,
-            )
+            if self.subsampling == "paper":
+                embeddings = self.subsampling_paper(
+                    embeddings,
+                    self.max_database_size,
+                    num_subsets=self.subsampling_iterations,
+                    knn_neighbors=100,
+                )
+            else:
+                embeddings = self.subsampling_distance_based_fast(
+                    embeddings,
+                    self.max_database_size,
+                    iterations=self.subsampling_iterations,
+                    normalize=False,
+                    knn_neighbors=100,
+                )
             embeddings = embeddings.to(device=device, dtype=torch.float32)
             if self.memory_bank.numel() == 0:
                 self.memory_bank = torch.empty(
@@ -389,20 +413,28 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         del self.embedding_store
         self.__clear_cache()
 
-    def forward(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
+    def forward(
+        self,
+        input_tensor: torch.Tensor,
+        output_size: tuple[int, int] | None = None,
+    ) -> torch.Tensor | InferenceBatch:
         """Extract features during training or compute anomaly scores at test time.
 
         During training, multi-layer patch features are extracted and appended to
         the per-layer embedding store (on CPU) for later coreset construction. At
         inference time, the per-layer features are compared against the memory
         bank using chunked nearest-neighbor search; the resulting per-layer
-        distance maps are normalized, interpolated to the input resolution,
-        averaged into a single anomaly map and smoothed with a Gaussian filter.
-        The mean of the top-quantile pixels is used as the image-level score.
+        distance maps are normalized, interpolated to ``output_size`` (default:
+        the input resolution), averaged into a single anomaly map and, if
+        ``gaussian_blur_sigma > 0``, smoothed with a Gaussian filter. The mean
+        of the top-quantile pixels is used as the image-level score.
 
         Args:
             input_tensor (torch.Tensor): Input image batch of shape
                 ``(b, c, h, w)``.
+            output_size (tuple[int, int] | None): ``(height, width)`` of the
+                anomaly map. The paper uses 1/4 of the original (not downscaled)
+                image resolution. Defaults to the input resolution ``(h, w)``.
 
         Returns:
             torch.Tensor | InferenceBatch: During training, the last layer's
@@ -442,9 +474,11 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
             dists = dists.reshape(b, h, w) / c  # normalize distance by dimsize to account for different dimsizes
             layer_distances.append(dists)
         layer_distances = torch.stack(layer_distances, dim=1)
+        if output_size is None:
+            output_size = (input_shape[-2], input_shape[-1])
         layer_distances = torch.nn.functional.interpolate(
             layer_distances,
-            size=(input_shape[-2], input_shape[-1]),
+            size=tuple(output_size),
             mode="bilinear",
             align_corners=False,
         )
@@ -460,6 +494,82 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         pred_score = pixel_scores.topk(top_k, dim=1).values.mean(dim=1)
 
         return InferenceBatch(pred_score=pred_score, anomaly_map=anomaly_map)
+
+    def subsampling_paper(
+        self,
+        features: torch.Tensor,
+        target_number_of_samples: int,
+        num_subsets: int = 100,
+        knn_neighbors: int = 100,
+    ) -> torch.Tensor:
+        """Memory bank subsampling of the paper (section 2.1.3).
+
+        The features are split into ``num_subsets`` disjoint random subsets of
+        (almost) equal size. In each subset, :meth:`density_order` ranks the
+        features from sparse to dense and the first ``target_number_of_samples
+        / num_subsets`` are kept. The kept features of all subsets are merged.
+
+        Args:
+            features (torch.Tensor): Features to subsample, of shape ``(n, d)``.
+            target_number_of_samples (int): Target memory bank size ``n``.
+            num_subsets (int): Number of random subsets. Defaults to ``100``.
+            knn_neighbors (int): ``k`` of the k-nearest-neighbor search.
+                Defaults to ``100``.
+
+        Returns:
+            torch.Tensor: The kept features, at most
+                ``target_number_of_samples`` rows, in their original order.
+        """
+        if num_subsets <= 0:
+            msg = f"`num_subsets` must be a positive integer, got {num_subsets}."
+            raise ValueError(msg)
+        if target_number_of_samples <= 0:
+            msg = f"`target_number_of_samples` must be positive, got {target_number_of_samples}."
+            raise ValueError(msg)
+        if len(features) <= target_number_of_samples:
+            return features
+
+        subsets = torch.tensor_split(torch.randperm(len(features)), num_subsets)
+        kept = []
+        for i, indices in enumerate(tqdm(subsets, desc="Subsampling embeddings")):
+            # Spread the target over the subsets: the first ``remainder`` subsets keep one more.
+            n_keep = target_number_of_samples // num_subsets + int(i < target_number_of_samples % num_subsets)
+            n_keep = min(n_keep, len(indices))
+            if n_keep == 0:
+                continue
+            order = self.density_order(features[indices], knn_neighbors)
+            kept.append(indices[order[:n_keep]])
+
+        return features[torch.sort(torch.cat(kept)).values]
+
+    def density_order(self, x: torch.Tensor, knn_neighbors: int) -> torch.Tensor:
+        """Rank features from sparse to dense (steps 1-4 of section 2.1.3).
+
+        1. For each feature, compute the distances to its ``k`` nearest
+           neighbors (the feature itself excluded).
+        2. The global distance threshold ``tau`` is the mean of all these
+           distances.
+        3. The subsampling score of a feature is the number of its ``k``
+           neighbors closer than ``tau``.
+        4. Sort by this score in ascending order. Ties keep the input order.
+
+        Args:
+            x (torch.Tensor): Features of shape ``(n, d)``.
+            knn_neighbors (int): ``k``; reduced to ``n - 1`` for small inputs.
+
+        Returns:
+            torch.Tensor: Indices into ``x`` on the CPU, sparsest first.
+        """
+        k = min(knn_neighbors, len(x) - 1)
+        if k <= 0:
+            return torch.arange(len(x))
+        x = x.to(device=self._compute_device(), dtype=torch.float32)
+        dists, _ = self.nearest_neighbors(x, x, knn_neighbors=k + 1)
+        # topk is unsorted; the smallest distance of each row is the feature itself.
+        dists = dists.sort(dim=-1).values[:, 1:]
+        tau = dists.mean()
+        score = (dists < tau).sum(dim=-1)
+        return torch.argsort(score, stable=True).cpu()
 
     def subsample_features(
         self,

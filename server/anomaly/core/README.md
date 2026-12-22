@@ -1,7 +1,9 @@
 # SuperADD (standalone)
 
 SuperADD from anomalib (`src/anomalib/models/image/super_add`), extracted so it
-runs as plain PyTorch, with no anomalib or Lightning installed.
+runs as plain PyTorch, with no anomalib or Lightning installed. The defaults
+follow the paper (see [Paper settings](#paper-settings)); anomalib's behavior
+stays available as options (`--preset anomalib`).
 
 Paper: [SuperADD](https://arxiv.org/abs/2605.14808). Original code:
 [LukasRoom/SuperADD](https://github.com/LukasRoom/SuperADD). License: Apache-2.0
@@ -11,19 +13,54 @@ Paper: [SuperADD](https://arxiv.org/abs/2605.14808). Original code:
 
 | File                         | Taken from (anomalib)                                                                                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `superadd/torch_model.py`    | `models/image/super_add/torch_model.py`, unchanged except for its imports and the optional `fp16_embedding_store`                                                              |
+| `superadd/torch_model.py`    | `models/image/super_add/torch_model.py`; imports changed, `fp16_embedding_store`, the paper's subsampling and `output_size` added, paper defaults                              |
 | `superadd/components.py`     | `InferenceBatch` (`data/dataclasses/torch/base.py`), `DynamicBufferMixin` (`models/components/base/dynamic_buffer.py`), `GaussianBlur2d` (`models/components/filters/blur.py`) |
-| `superadd/post_processor.py` | `models/image/super_add/post_processor.py` plus the normalization of `post_processing/post_processor.py`, without the Lightning hooks                                          |
-| `superadd/metrics.py`        | The default evaluator: `AUROC` (`metrics/auroc.py`) and `F1Score` (torchmetrics `BinaryF1Score`), image and pixel level                                                        |
+| `superadd/post_processor.py` | `models/image/super_add/post_processor.py` plus the normalization of `post_processing/post_processor.py`, without the Lightning hooks; the paper's mask post-processing added |
+| `superadd/metrics.py`        | The default evaluator: `AUROC` (`metrics/auroc.py`) and `F1Score` (torchmetrics `BinaryF1Score`), image and pixel level; the paper's `pixel_AUROC_0.05` added                 |
 | `superadd/visualization/`    | `visualization/image/functional.py` (unchanged) and `item_visualizer.py` (imports changed), with the `ImageVisualizer` defaults                                                |
-| `superadd/utils.py`          | Pre-processing of `SuperADD.configure_pre_processor`, with optional training augmentations applied where anomalib's datamodules apply them                                     |
-| `example.py`                 | The training, calibration, test loop that Lightning and `Engine` run                                                                                                           |
+| `superadd/utils.py`          | Pre-processing of `SuperADD.configure_pre_processor`, with anomalib's optional training augmentations and the paper's intensity scaling                                        |
+| `example.py`                 | The training, calibration, test loop that Lightning and `Engine` run, with `--preset paper` (default) and `--preset anomalib`                                                  |
 
-With the same backbone weights and seed (and without `--fp16-features`),
-these give exactly the same results as anomalib: pre-processed images and
-masks (also with brightness augmentation), memory bank, raw and normalized
-scores and anomaly maps, thresholds, labels and masks, metric values and
-visualization images.
+With `--preset anomalib --val-dir ...`, the same backbone weights and seed (and
+without `--fp16-features`), these give exactly the same results as anomalib:
+pre-processed images and masks (also with brightness augmentation), memory
+bank, raw and normalized scores and anomaly maps, thresholds, labels and masks,
+metric values (plus `pixel_AUROC_0.05`) and visualization images. In your own
+code, pass the anomalib values listed in [Paper settings](#paper-settings).
+
+### Paper settings
+
+Defaults taken from the paper ([arXiv:2605.14808](https://arxiv.org/abs/2605.14808))
+only. The anomalib column gives the option value that restores anomalib's
+behavior; `--preset anomalib` sets all of them.
+
+| Paper (section)                                                                                                         | Option (`example.py`)          | Library                                                          | anomalib                  |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------- | ------------------------- |
+| Images downscaled by 0.625 (2.1.3)                                                                                      | `--scale 0.625`                | `build_transform(image_size)`                                    | `--image-size 448 448`    |
+| Patches of 640 px with a minimum overlap of 128 px (2.1.2)                                                              | `--patch-size 640 --patch-overlap 128` | `SuperADDModel(patch_size=640, patch_overlap=128)`       | `448`, `16`               |
+| Normalized pixel values scaled by a random factor in [0.8, 1.2] (2.1.3)                                                 | `--intensity-scale 0.8 1.2`    | `build_transform(..., intensity_scale=(0.8, 1.2))`               | off (`--brightness` instead) |
+| Subsampling: k = 100 neighbors, tau = mean k-NN distance, score = neighbors closer than tau, keep the lowest scores, on random subsets (2.1.3) | `--subsampling paper` | `SuperADDModel(subsampling="paper")`                    | `anomalib`                |
+| No Gaussian blur of the anomaly map (2.1.4: distance maps averaged, nothing else)                                       | `--blur-sigma 0`               | `SuperADDModel(gaussian_blur_sigma=0.0)`                         | `4`                       |
+| Anomaly map upscaled to 1/4 of the original resolution (2.1.4)                                                          | `--map-downscale 4`            | `model(images, output_size=(H // 4, W // 4))`                    | `0` (input resolution)    |
+| Threshold from 1/s of the training images, not used for the memory bank (2.1.3)                                        | `--threshold-split S`          | (data split, `example.py`)                                       | `--val-dir`               |
+| Threshold = 95th percentile of the anomaly map values x gain 1.3 to 1.5 (2.1.3)                                         | `--threshold-factor 1.4`       | `SuperADDPostProcessor(pixel_threshold_factor=1.4, samples_per_batch=None)` | `1.421`, `100000` |
+| Threshold, closing with 16 line elements of radius 26 px at 0-180 deg combined by OR, zero padding 26 + 1, AND with the map at 0.8 x threshold, filling of closed regions (2.1.5) | `--closing-radius 26` | `SuperADDPostProcessor(closing_radius=26, closing_angles=16, closing_lower_factor=0.8)` | `0` (`None`) |
+| Pixel F1 and AU-ROC_0.05 (2.2.2)                                                                                        | in `metrics.json`              | `Evaluator`: `pixel_F1Score`, `pixel_AUROC_0.05`                 | `pixel_AUROC_0.05` added  |
+
+Not given in the paper, chosen here:
+
+- `S` of the threshold split: default 5 (every 5th training image, sorted by
+  file name); try others with `--threshold-split`.
+- Gain: 1.4, the middle of the paper's range.
+- Subsampling: the feature itself is not counted among its k neighbors; ties
+  of the score keep the random subset order; the target `n` is spread evenly
+  over the subsets; the number of subsets is `subsampling_iterations` (100).
+- Line elements: 1 px thick, half-length 26 px from the center.
+- Filling: holes of the mask (background regions not connected to the border).
+- AU-ROC_0.05: area under the pixel ROC curve up to FPR 0.05, divided by 0.05,
+  on the raw (not normalized) anomaly maps.
+- The image-level score, image threshold and min-max normalization are
+  anomalib's; the paper has no image-level output.
 
 ### Scope
 
@@ -33,7 +70,7 @@ framework features are left out.
 
 | Item                                                                                                                                  | Status   | Reason                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model, post-processing, default metrics, visualization, pre-processing                                                                | included | What SuperADD runs in anomalib                                                                                                                                            |
+| Model, post-processing, default metrics, visualization, pre-processing                                                                | included | What SuperADD runs in anomalib (`--preset anomalib`)                                                                                                                      |
 | Brightness augmentation of training images (`--brightness`)                                                                           | included | anomalib's SuperADD README recommends it to replicate the paper                                                                                                           |
 | Seed (`--seed`)                                                                                                                       | included | Subsampling, pixel sampling and augmentation are random; anomalib seeds them via `seed_everything`                                                                        |
 | Model settings in the checkpoint, testing from a checkpoint without training (`--checkpoint`)                                         | included | anomalib stores the model's hyperparameters in its checkpoints and predicts from one with `Engine.predict(ckpt_path=...)`                                                 |
@@ -42,8 +79,8 @@ framework features are left out.
 | Whole model in float16 (`precision="float16"`)                                                                                        | left out | Squared feature norms overflow float16 (see Experiments)                                                                                                                  |
 | Other metrics (AUPRO, AUPR, PIMO, ...), logging, dataset classes, general augmentation pipeline, ONNX/OpenVINO export, `anomalib` CLI | left out | General anomalib framework, not specific to SuperADD                                                                                                                      |
 
-The model averages the per-layer distances exactly as anomalib does, including
-the domination by the last layer described in Experiments.
+The model averages the per-layer distances as the paper and anomalib do,
+including the domination by the last layer described in Experiments.
 
 ## Setup
 
@@ -57,8 +94,16 @@ use.
 ## Usage
 
 ```bash
-uv run python example.py --train-dir data/train/good --val-dir data/validation/good --test-dir data/test --mask-dir data/ground_truth --output results
+uv run python example.py --train-dir data/train/good --test-dir data/test --mask-dir data/ground_truth --output results
 ```
+
+This uses the paper's settings: 4 of 5 training images build the memory bank,
+the 5th image of each group sets the threshold (`--threshold-split 5`). With
+`--val-dir data/validation/good` all training images build the memory bank
+and the threshold comes from the validation images instead. For anomalib's
+behavior add `--preset anomalib --val-dir data/validation/good`. Single options
+(`--patch-size`, `--closing-radius`, ...) override the preset; see
+[Paper settings](#paper-settings).
 
 The test folder uses the MVTec AD layout: images in `test/good` are normal,
 other subfolders are anomalous, and masks are `<mask-dir>/<subfolder>/<stem>_mask.png`.
@@ -66,23 +111,29 @@ other subfolders are anomalous, and masks are `<mask-dir>/<subfolder>/<stem>_mas
 Images inside `--mask-dir` are skipped as test images, so the mask folder may
 lie inside the test folder.
 
-`--scale 0.625` resizes by a factor while keeping the aspect ratio of the
-training images (rounded to a multiple of 16), instead of `--image-size H W`.
+`--scale 0.625` (paper default) resizes by a factor while keeping the aspect
+ratio of the training images (rounded to a multiple of 16); `--image-size H W`
+resizes to a fixed size instead.
 
-`--brightness 0.2` randomly scales the brightness of each training image by a
-factor in `[0.8, 1.2]` (the paper's setting). It is applied to the `[0, 1]`
-image before resizing, as anomalib's `train_augmentations`; validation and test
-images are not augmented.
+`--intensity-scale 0.8 1.2` (paper default) multiplies each normalized
+training image by a random factor in `[0.8, 1.2]`, without clipping.
+`--brightness 0.2` is anomalib's variant: it scales the `[0, 1]` image before
+resizing and normalization and clips to `[0, 1]`. Threshold and test images
+are not augmented.
 
-`--seed 0` makes runs repeatable: without it, coreset subsampling, the pixel
-sampling of the threshold and the augmentation differ from run to run.
+`--seed 0` makes runs repeatable: without it, the random subsets of the
+subsampling, the pixel sampling of the threshold (anomalib) and the
+augmentation differ from run to run.
 
 `--checkpoint results/superadd_checkpoint.pt` skips training and calibration
 and only tests, with the memory bank, thresholds and settings (backbone,
-`--patch-size`, `--patch-overlap`, image size) of that run; `--train-dir` and
-`--val-dir` are then not needed, and these settings on the command line are
-ignored. Use another `--output` folder to keep the earlier results. Checkpoints
-written before this option was added have no settings and cannot be used.
+`--patch-size`, `--patch-overlap`, image size, anomaly map size, blur,
+closing radius) of that run; `--train-dir` and `--val-dir` are then not
+needed, and these settings on the command line are ignored. Use another
+`--output` folder to keep the earlier results. Checkpoints written before the
+paper options were added are tested with anomalib's behavior (blur 4, no
+closing, maps at the input resolution); checkpoints without settings cannot be
+used.
 
 ```bash
 uv run python example.py --checkpoint results/superadd_checkpoint.pt --test-dir data/test --mask-dir data/ground_truth --output results_test
@@ -92,8 +143,8 @@ Outputs in `results/`:
 
 - `scores.csv`: normalized score (`0`-`1`, threshold `0.5`), predicted and true label per image
 - `images/`: visualizations (image, ground-truth mask, anomaly heatmap, predicted mask contour)
-- `metrics.json`: `image_AUROC`, `image_F1Score`, `pixel_AUROC`, `pixel_F1Score`
-- `superadd_checkpoint.pt`: memory bank, post-processor statistics and settings (`config`: backbone, patch size and overlap, image size)
+- `metrics.json`: `image_AUROC`, `image_F1Score`, `pixel_AUROC`, `pixel_F1Score`, `pixel_AUROC_0.05`; the pixel metrics at the anomaly map size
+- `superadd_checkpoint.pt`: memory bank, post-processor statistics and settings (`config`: backbone, patch size and overlap, image size, map size, blur, closing radius)
 
 Run `python example.py --help` for the backbone, image size and patch options.
 
@@ -124,14 +175,14 @@ docker run --rm --gpus all \
   -v ~/.cache/huggingface:/root/.cache/huggingface \
   -v ~/results/can:/results \
   superadd python example.py \
-    --train-dir /data/train/good --val-dir /data/validation/good \
+    --train-dir /data/train/good \
     --test-dir /data/test_public --mask-dir /data/test_public/ground_truth \
-    --output /results --backbone vit_small_patch16_dinov3
+    --output /results --backbone vit_small_patch16_dinov3 --fp16-features
 ```
 
-This first run uses a small backbone and 448x448 inputs to check the setup.
-For the paper's setting, drop `--backbone` (default `vit_huge_plus_patch16_dinov3`)
-and add `--scale 0.625 --patch-size 640 --patch-overlap 128 --brightness 0.2 --fp16-features`.
+This first run uses a small backbone to check the setup; all other settings
+are the paper's. For the paper's backbone, drop `--backbone` (default
+`vit_huge_plus_patch16_dinov3`).
 The Hugging Face cache mount keeps the downloaded weights between runs; if the
 download is refused (401/403), add `-e HF_TOKEN=<token>`.
 `test_private` and `test_private_mixed` have no masks and are not used.
@@ -157,30 +208,33 @@ are in [Experiments](#experiments-mvtec-ad-2).
 import torch
 from superadd import Evaluator, SuperADDModel, SuperADDPostProcessor, build_transform, visualize_prediction
 
-model = SuperADDModel(backbone="vit_huge_plus_patch16_dinov3").cuda()
-post_processor = SuperADDPostProcessor().cuda()
-transform = build_transform((448, 448))  # PIL image -> normalized tensor
+model = SuperADDModel(backbone="vit_huge_plus_patch16_dinov3").cuda()  # paper defaults
+post_processor = SuperADDPostProcessor().cuda()       # threshold x 1.4, closing, filling
+transform = build_transform((640, 1392))              # PIL image -> normalized tensor, each side >= patch_size
+train_transform = build_transform((640, 1392), intensity_scale=(0.8, 1.2))
+map_size = (256, 558)                                 # 1/4 of the original image size (H, W)
 
 with torch.no_grad():
     model.train()
-    for images in train_batches:                    # normal images, (B, 3, H, W)
+    for images in train_batches:                    # normal images (train_transform), (B, 3, H, W)
         model(images.cuda())                        # collects features
     model.subsample_embedding()                     # builds the memory bank (only once)
     model.eval()
 
-    for images in validation_batches:               # normal images
-        post_processor.update(model(images.cuda()))
+    for images in threshold_batches:                # held-out normal images
+        post_processor.update(model(images.cuda(), output_size=map_size))
     post_processor.compute()                        # thresholds + min/max
 
-    result = post_processor(model(test_images.cuda()))
+    raw = model(test_images.cuda(), output_size=map_size)
+    result = post_processor(raw)
     result.pred_score, result.pred_label            # (B,)      in [0, 1], bool
-    result.anomaly_map, result.pred_mask            # (B, H, W) in [0, 1], bool
+    result.anomaly_map, result.pred_mask            # (B, H, W) in [0, 1], bool (post-processed mask)
 
 image = visualize_prediction("test.png", result.anomaly_map[0], result.pred_mask[0])
 
 evaluator = Evaluator()
-evaluator.update(result, gt_label, gt_mask)         # gt_mask optional, (B, H, W)
-evaluator.compute()                                 # {"image_AUROC": ..., ...}
+evaluator.update(result, gt_label, gt_mask, raw_anomaly_map=raw.anomaly_map)  # gt_mask optional, (B, H, W)
+evaluator.compute()                                 # {"image_AUROC": ..., "pixel_AUROC_0.05": ...}
 ```
 
 To reload a checkpoint written by `example.py`:
@@ -188,18 +242,28 @@ To reload a checkpoint written by `example.py`:
 ```python
 ckpt = torch.load("results/superadd_checkpoint.pt", map_location="cpu")
 config = ckpt["config"]
-model = SuperADDModel(config["backbone"], patch_size=config["patch_size"], patch_overlap=config["patch_overlap"])
+model = SuperADDModel(
+    config["backbone"],
+    patch_size=config["patch_size"],
+    patch_overlap=config["patch_overlap"],
+    gaussian_blur_sigma=config["blur_sigma"],
+)
 model.load_state_dict(ckpt["model"], strict=False)  # memory bank only
 model.eval()
-post_processor = SuperADDPostProcessor()
+post_processor = SuperADDPostProcessor(closing_radius=config["closing_radius"] or None)
 post_processor.load_state_dict(ckpt["post_processor"])
 transform = build_transform(tuple(config["image_size"]))
+map_size = None if config["map_size"] is None else tuple(config["map_size"])  # model(images, output_size=map_size)
 ```
 
 ## Experiments (MVTec AD 2)
 
-Runs of `example.py` on one machine. These are not the paper's numbers: the
-paper also uses extra post-processing (see Notes).
+Runs of `example.py` on one machine, made before the paper settings were
+added: everything below uses anomalib's behavior (today `--preset anomalib
+--val-dir .../validation/good` plus the options named). These are not the
+paper's numbers: the paper also uses the mask post-processing and the other
+settings of [Paper settings](#paper-settings), which have not been run on
+MVTec AD 2 here.
 
 **Setup:** NVIDIA GeForce RTX 5070 Ti 16 GB (one of two used), 30 GB RAM +
 15 GB swap, driver 620.70.06, Docker image from this folder (`python:3.12-slim`,
@@ -208,8 +272,8 @@ PyPI packages). Data: training on `train/good`, calibration on
 
 ### Results per category
 
-Paper setting: huge_plus backbone, `--scale 0.625 --patch-size 640
---patch-overlap 128 --brightness 0.2 --seed 0 --fp16-features`.
+huge_plus backbone, `--scale 0.625 --patch-size 640 --patch-overlap 128
+--brightness 0.2 --seed 0 --fp16-features`.
 
 | Category    | Training images | Image size (W x H) | Input (H x W) | Features in RAM (estimate) | image AUROC | image F1 | pixel AUROC | pixel F1 |
 | ----------- | --------------- | ------------------ | ------------- | -------------------------- | ----------- | -------- | ----------- | -------- |
@@ -349,7 +413,7 @@ On 5 `test_public/bad` images:
 **Decision.** Store training features in float16 and cast them back to float32
 for subsampling and the memory bank (`--fp16-features`). It halves the feature
 RAM and changes scores by at most 4e-5 in the test above. It is off by default,
-so without it results stay identical to anomalib. A feature value above the
+so without it results stay identical to anomalib (`--preset anomalib`). A feature value above the
 float16 range raises an error instead of being stored as infinity.
 
 ## Notes (from the anomalib README)
@@ -357,8 +421,8 @@ float16 range raises an error instead of being stored as infinity.
 - Each side of the input image must be at least `patch_size`. `patch_size` and
   `patch_overlap` must be multiples of the backbone's patch size (16).
 - To match the paper: scale MVTec AD 2 images by 0.625 while keeping the aspect
-  ratio, and use `patch_size=640` and `patch_overlap=128`. This uses a lot of
-  memory. The authors also use brightness augmentation in `[0.8, 1.2]`.
-- The paper's reported results include extra post-processing that is not
-  implemented here: morphological closing with several thresholds and filling
-  of closed regions, and downscaling the maps by 4 for evaluation.
+  ratio, and use `patch_size=640` and `patch_overlap=128` (now the defaults).
+  This uses a lot of memory.
+- The mask post-processing and the maps at 1/4 of the original resolution,
+  which the anomalib README lists as not implemented, are implemented here
+  (see [Paper settings](#paper-settings)).

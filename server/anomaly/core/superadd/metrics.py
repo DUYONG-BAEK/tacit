@@ -13,6 +13,12 @@ anomalib's default evaluator for every model computes:
 on the *post-processed* predictions. ``AUROC`` is copied from
 ``anomalib/metrics/auroc.py`` (without the plotting); ``F1Score`` is
 ``torchmetrics.classification.BinaryF1Score``, as in anomalib.
+
+Added for the paper (arXiv:2605.14808, section 2.2.2):
+
+- ``pixel_AUROC_0.05``: area under the pixel ROC curve up to a false positive
+  rate of 0.05, divided by 0.05 (:class:`PartialAUROC`). Computed on the raw
+  anomaly maps when they are passed to :meth:`Evaluator.update`.
 """
 
 import torch
@@ -36,15 +42,45 @@ class AUROC(BinaryROC):
         super().update(preds.flatten(), target.flatten())
 
 
+class PartialAUROC(BinaryROC):
+    """Area under the ROC curve for ``fpr <= max_fpr``, divided by ``max_fpr``.
+
+    The curve is cut at ``max_fpr`` with linear interpolation, so a perfect
+    detector scores ``1`` and a random one ``max_fpr / 2``.
+
+    Args:
+        max_fpr (float): Largest false positive rate. Defaults to ``0.05``.
+    """
+
+    def __init__(self, max_fpr: float = 0.05) -> None:
+        super().__init__()
+        self.max_fpr = max_fpr
+
+    def compute(self) -> torch.Tensor:
+        """Compute the ROC curve, cut it at ``max_fpr`` and integrate."""
+        fpr, tpr, _thresholds = super().compute()
+        stop = int(torch.searchsorted(fpr, torch.tensor(self.max_fpr, dtype=fpr.dtype), right=True))
+        # fpr starts at 0 and ends at 1, so 0 < stop < len(fpr) and fpr[stop - 1] <= max_fpr < fpr[stop].
+        weight = (self.max_fpr - fpr[stop - 1]) / (fpr[stop] - fpr[stop - 1])
+        tpr_cut = tpr[stop - 1] + weight * (tpr[stop] - tpr[stop - 1])
+        x = torch.cat([fpr[:stop], fpr.new_tensor([self.max_fpr])])
+        y = torch.cat([tpr[:stop], tpr_cut.reshape(1)])
+        return torch.trapezoid(y, x) / self.max_fpr
+
+    def update(self, preds: torch.Tensor, target: torch.Tensor) -> None:
+        """Update state with flattened predictions and targets."""
+        super().update(preds.flatten(), target.flatten())
+
+
 class Evaluator:
-    """anomalib's default image- and pixel-level AUROC and F1 metrics.
+    """anomalib's default image- and pixel-level AUROC and F1 metrics, plus the paper's ``pixel_AUROC_0.05``.
 
     Example:
         >>> evaluator = Evaluator()
         >>> for images, gt_labels, gt_masks in test_batches:
         ...     evaluator.update(post_processor(model(images)), gt_labels, gt_masks)
         >>> evaluator.compute()
-        {'image_AUROC': ..., 'image_F1Score': ..., 'pixel_AUROC': ..., 'pixel_F1Score': ...}
+        {'image_AUROC': ..., 'image_F1Score': ..., 'pixel_AUROC': ..., 'pixel_F1Score': ..., 'pixel_AUROC_0.05': ...}
     """
 
     def __init__(self) -> None:
@@ -52,6 +88,7 @@ class Evaluator:
         self.image_f1 = BinaryF1Score()
         self.pixel_auroc = AUROC()
         self.pixel_f1 = BinaryF1Score()
+        self.pixel_auroc_005 = PartialAUROC(max_fpr=0.05)
         self._has_masks = False
 
     def update(
@@ -59,6 +96,7 @@ class Evaluator:
         predictions: InferenceBatch,
         gt_label: torch.Tensor,
         gt_mask: torch.Tensor | None = None,
+        raw_anomaly_map: torch.Tensor | None = None,
     ) -> None:
         """Add one batch.
 
@@ -66,6 +104,9 @@ class Evaluator:
             predictions: Output of :class:`~superadd.post_processor.SuperADDPostProcessor`.
             gt_label: ``(B,)`` ground-truth labels, ``1`` = anomalous.
             gt_mask: Optional ``(B, H, W)`` ground-truth masks at the anomaly map size.
+            raw_anomaly_map: Optional ``(B, H, W)`` raw model anomaly maps for
+                ``pixel_AUROC_0.05``. Without it the normalized maps are used,
+                whose clipping to ``[0, 1]`` creates ties.
         """
         gt_label = gt_label.int().cpu()
         self.image_auroc.update(predictions.pred_score.cpu(), gt_label)
@@ -74,6 +115,8 @@ class Evaluator:
             gt_mask = gt_mask.int().cpu()
             self.pixel_auroc.update(predictions.anomaly_map.cpu(), gt_mask)
             self.pixel_f1.update(predictions.pred_mask.int().cpu().flatten(), gt_mask.flatten())
+            pixel_scores = predictions.anomaly_map if raw_anomaly_map is None else raw_anomaly_map
+            self.pixel_auroc_005.update(pixel_scores.float().cpu(), gt_mask)
             self._has_masks = True
 
     def compute(self) -> dict[str, float]:
@@ -85,4 +128,5 @@ class Evaluator:
         if self._has_masks:
             results["pixel_AUROC"] = self.pixel_auroc.compute().item()
             results["pixel_F1Score"] = self.pixel_f1.compute().item()
+            results["pixel_AUROC_0.05"] = self.pixel_auroc_005.compute().item()
         return results

@@ -9,9 +9,17 @@ looked up as ``<mask-dir>/<subfolder>/<image stem>_mask.png``. Images inside
 ``--mask-dir`` are not used as test images, so the mask folder may lie inside
 the test folder (as ``test_public/ground_truth`` does in MVTec AD 2).
 
+The defaults follow the paper (arXiv:2605.14808, ``--preset paper``): images
+scaled by 0.625, 640 px patches with 128 px overlap, intensity scaling of the
+normalized training images in [0.8, 1.2], the memory bank subsampling of
+section 2.1.3, the threshold from 1/S of the training images (95th percentile
+x 1.4), anomaly maps at 1/4 of the original resolution and the mask
+post-processing of section 2.1.5. ``--preset anomalib`` restores anomalib's
+settings; single options override either preset.
+
 Example (one MVTec AD 2 category):
-    python example.py --train-dir can/train/good --val-dir can/validation/good \
-        --test-dir can/test_public --mask-dir can/test_public/ground_truth --scale 0.625 --output results
+    python example.py --train-dir can/train/good \
+        --test-dir can/test_public --mask-dir can/test_public/ground_truth --output results
 """
 
 import argparse
@@ -25,6 +33,38 @@ from superadd import Evaluator, SuperADDModel, SuperADDPostProcessor, build_tran
 from torchvision.transforms import v2
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
+
+# Values of options left unset on the command line.
+PRESETS = {
+    "paper": {
+        "image_size": None,
+        "scale": 0.625,
+        "patch_size": 640,
+        "patch_overlap": 128,
+        "intensity_scale": [0.8, 1.2],
+        "subsampling": "paper",
+        "blur_sigma": 0.0,
+        "threshold_factor": 1.4,
+        "pixel_samples": None,
+        "map_downscale": 4,
+        "closing_radius": 26,
+    },
+    "anomalib": {
+        "image_size": [448, 448],
+        "scale": None,
+        "patch_size": 448,
+        "patch_overlap": 16,
+        "intensity_scale": None,
+        "subsampling": "anomalib",
+        "blur_sigma": 4.0,
+        "threshold_factor": 1.421,
+        "pixel_samples": 100000,
+        "map_downscale": 0,
+        "closing_radius": 0,
+    },
+}
+# Checkpoints written before the paper options were added used anomalib's behavior.
+LEGACY_CHECKPOINT_CONFIG = {"blur_sigma": 4.0, "closing_radius": 0, "map_size": None}
 
 
 def list_images(folder: Path) -> list[Path]:
@@ -58,8 +98,9 @@ def fit(
     transform: v2.Compose,
     batch_size: int,
     device: torch.device,
+    map_size: tuple[int, int] | None,
 ) -> None:
-    """Build the memory bank from training images, then calibrate the post-processor on validation images."""
+    """Build the memory bank from training images, then calibrate the post-processor on held-out normal images."""
     # 1) Training: collect features of normal images, then build the memory bank.
     model.train()
     for _, images in batches(train_paths, train_transform, batch_size):
@@ -67,30 +108,78 @@ def fit(
     model.subsample_embedding()
     model.eval()
 
-    # 2) Calibration on normal validation images: thresholds and normalization statistics.
+    # 2) Calibration on held-out normal images: thresholds and normalization statistics.
     for _, images in batches(val_paths, transform, batch_size):
-        post_processor.update(model(images.to(device)))
+        post_processor.update(model(images.to(device), output_size=map_size))
     post_processor.compute()
 
 
 def main() -> None:
     """Train, calibrate, predict, visualize, evaluate and save the results."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--preset",
+        choices=sorted(PRESETS),
+        default="paper",
+        help="Defaults of the options below that are not given: the paper's settings or anomalib's.",
+    )
     parser.add_argument("--train-dir", type=Path, help="Normal (good) training images. Not used with --checkpoint.")
-    parser.add_argument("--val-dir", type=Path, help="Normal validation images for calibration. Defaults to train.")
+    parser.add_argument(
+        "--threshold-split",
+        type=int,
+        default=5,
+        metavar="S",
+        help="Reserve every S-th training image (1/S of them) for the threshold and normalization statistics; the "
+        "rest builds the memory bank (paper, section 2.1.3; the paper does not give S, try e.g. 4, 5, 8 or 10). "
+        "Not used with --val-dir. Default: 5.",
+    )
+    parser.add_argument(
+        "--val-dir",
+        type=Path,
+        help="Instead of --threshold-split: separate normal images for the threshold (e.g. MVTec AD 2 "
+        "validation/good); all training images then build the memory bank.",
+    )
     parser.add_argument("--test-dir", type=Path, required=True, help="Test images (MVTec AD layout).")
     parser.add_argument("--mask-dir", type=Path, help="Ground-truth masks; enables pixel metrics.")
     parser.add_argument("--output", type=Path, default=Path("results"))
     parser.add_argument("--backbone", default="vit_huge_plus_patch16_dinov3")
-    parser.add_argument("--image-size", type=int, nargs=2, default=[448, 448], metavar=("H", "W"))
+    parser.add_argument(
+        "--image-size", type=int, nargs=2, metavar=("H", "W"), help="Resize to this size. anomalib: 448 448."
+    )
     parser.add_argument(
         "--scale",
         type=float,
         help="Instead of --image-size: resize by this factor, keeping the aspect ratio of the first training "
-        "image (rounded to a multiple of the backbone patch size). The paper uses 0.625 on MVTec AD 2.",
+        "image (rounded to a multiple of the backbone patch size). Paper: 0.625.",
     )
-    parser.add_argument("--patch-size", type=int, default=448)
-    parser.add_argument("--patch-overlap", type=int, default=16)
+    parser.add_argument("--patch-size", type=int, help="Paper: 640, anomalib: 448.")
+    parser.add_argument("--patch-overlap", type=int, help="Minimum patch overlap. Paper: 128, anomalib: 16.")
+    parser.add_argument(
+        "--subsampling",
+        choices=["paper", "anomalib"],
+        help="Memory bank subsampling: the paper's (section 2.1.3) or anomalib's probabilistic one.",
+    )
+    parser.add_argument(
+        "--blur-sigma", type=float, help="Gaussian blur of the anomaly map (not in the paper). Paper: 0, anomalib: 4."
+    )
+    parser.add_argument(
+        "--threshold-factor",
+        type=float,
+        help="Gain on the 95th percentile. Paper: 1.3 to 1.5 (here 1.4), anomalib: 1.421.",
+    )
+    parser.add_argument(
+        "--map-downscale",
+        type=int,
+        metavar="D",
+        help="Anomaly maps at 1/D of the original image resolution; 0: at the model input resolution. "
+        "Paper: 4, anomalib: 0.",
+    )
+    parser.add_argument(
+        "--closing-radius",
+        type=int,
+        help="Mask post-processing of the paper (section 2.1.5) with line elements of this half-length in pixels "
+        "of the anomaly map; 0: plain thresholding. Paper: 26, anomalib: 0.",
+    )
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument(
         "--fp16-features",
@@ -99,24 +188,43 @@ def main() -> None:
     )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument(
+        "--intensity-scale",
+        type=float,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Scale the normalized training images by a random factor in [LOW, HIGH] (paper, section 2.1.3: "
+        "0.8 1.2; 1 1 turns it off). Held-out and test images are not augmented.",
+    )
+    parser.add_argument(
         "--brightness",
         type=float,
         default=0.0,
-        help="Random brightness augmentation of the training images by a factor in [1 - b, 1 + b], as anomalib's "
-        "SuperADD README recommends (paper: 0.2). Validation and test images are not augmented.",
+        help="anomalib's brightness augmentation: scale the [0, 1] training images by a factor in [1 - b, 1 + b] "
+        "before normalization, as anomalib's SuperADD README recommends. Default: 0 (off).",
     )
     parser.add_argument("--seed", type=int, help="Seed for reproducible subsampling, sampling and augmentation.")
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        help="superadd_checkpoint.pt of an earlier run: skip training and calibration and only test. The backbone, "
-        "patch and image size settings stored in it replace the command-line values.",
+        help="superadd_checkpoint.pt of an earlier run: skip training and calibration and only test. The settings "
+        "stored in it (backbone, patch, image and map size, blur, closing) replace the command-line values.",
     )
     args = parser.parse_args()
+    if args.image_size is not None and args.scale is not None:
+        parser.error("give either --image-size or --scale, not both.")
+    preset = dict(PRESETS[args.preset])
+    if args.image_size is not None or args.scale is not None:
+        del preset["image_size"], preset["scale"]
+    for key, value in preset.items():
+        if getattr(args, key, None) is None:
+            setattr(args, key, value)
+    if args.threshold_split < 2:
+        parser.error("--threshold-split must be at least 2.")
+
     checkpoint = None
     if args.checkpoint is not None:
         checkpoint = torch.load(args.checkpoint, map_location="cpu")
-        for key, value in checkpoint["config"].items():
+        for key, value in {**LEGACY_CHECKPOINT_CONFIG, **checkpoint["config"]}.items():
             setattr(args, key, value)
         args.scale = None  # image_size in the checkpoint already has the scale applied
     elif args.train_dir is None:
@@ -135,23 +243,34 @@ def main() -> None:
         backbone=args.backbone,
         patch_size=args.patch_size,
         patch_overlap=args.patch_overlap,
+        subsampling=args.subsampling,
+        gaussian_blur_sigma=args.blur_sigma,
         fp16_embedding_store=args.fp16_features,
     ).to(device)
 
-    image_size = tuple(args.image_size)
-    if args.scale is not None:
-        step = model.backbone.model_patch_size
+    if checkpoint is None:
         width, height = Image.open(train_paths[0]).size
-        image_size = tuple(max(step, round(side * args.scale / step) * step) for side in (height, width))
+        image_size = tuple(args.image_size) if args.image_size is not None else None
+        if args.scale is not None:
+            step = model.backbone.model_patch_size
+            image_size = tuple(max(step, round(side * args.scale / step) * step) for side in (height, width))
+        map_size = None if args.map_downscale == 0 else (height // args.map_downscale, width // args.map_downscale)
+    else:
+        image_size = tuple(args.image_size)
+        map_size = None if args.map_size is None else tuple(args.map_size)
     if min(image_size) < args.patch_size:
         parser.error(f"image size {image_size} must be at least --patch-size {args.patch_size} on each side.")
-    print(f"image_size (H, W) = {image_size}")
+    print(f"image_size (H, W) = {image_size}, anomaly map size (H, W) = {map_size or image_size}")
     transform = build_transform(image_size)
-    train_transform = transform
+    augmentations = None
     if args.brightness > 0:
-        brightness = (1 - args.brightness, 1 + args.brightness)
-        train_transform = build_transform(image_size, augmentations=v2.ColorJitter(brightness=brightness))
-    post_processor = SuperADDPostProcessor().to(device)
+        augmentations = v2.ColorJitter(brightness=(1 - args.brightness, 1 + args.brightness))
+    train_transform = build_transform(image_size, augmentations=augmentations, intensity_scale=args.intensity_scale)
+    post_processor = SuperADDPostProcessor(
+        pixel_threshold_factor=args.threshold_factor,
+        samples_per_batch=args.pixel_samples,
+        closing_radius=args.closing_radius or None,
+    ).to(device)
     evaluator = Evaluator()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -161,13 +280,31 @@ def main() -> None:
             model.eval()
             post_processor.load_state_dict(checkpoint["post_processor"])
         else:
-            val_paths = list_images(args.val_dir or args.train_dir)
-            fit(model, post_processor, train_paths, val_paths, train_transform, transform, args.batch_size, device)
+            if args.val_dir is not None:
+                val_paths = list_images(args.val_dir)
+            else:
+                val_paths = train_paths[:: args.threshold_split]
+                train_paths = [p for i, p in enumerate(train_paths) if i % args.threshold_split != 0]
+            print(f"{len(train_paths)} images for the memory bank, {len(val_paths)} for the threshold")
+            fit(
+                model,
+                post_processor,
+                train_paths,
+                val_paths,
+                train_transform,
+                transform,
+                args.batch_size,
+                device,
+                map_size,
+            )
             config = {
                 "backbone": args.backbone,
                 "patch_size": args.patch_size,
                 "patch_overlap": args.patch_overlap,
                 "image_size": list(image_size),
+                "map_size": None if map_size is None else list(map_size),
+                "blur_sigma": args.blur_sigma,
+                "closing_radius": args.closing_radius,
             }
             torch.save(
                 {
@@ -183,12 +320,14 @@ def main() -> None:
             writer = csv.writer(f)
             writer.writerow(["image", "pred_score", "pred_label", "gt_label"])
             for paths, images in batches(test_paths, transform, args.batch_size):
-                result = post_processor(model(images.to(device)))
+                raw = model(images.to(device), output_size=map_size)
+                result = post_processor(raw)
                 gt_label = torch.tensor([int(p.relative_to(args.test_dir).parts[0] != "good") for p in paths])
                 gt_mask = None
                 if args.mask_dir is not None:
-                    gt_mask = torch.stack([load_gt_mask(p, args.test_dir, args.mask_dir, image_size) for p in paths])
-                evaluator.update(result, gt_label, gt_mask)
+                    mask_size = map_size or image_size
+                    gt_mask = torch.stack([load_gt_mask(p, args.test_dir, args.mask_dir, mask_size) for p in paths])
+                evaluator.update(result, gt_label, gt_mask, raw_anomaly_map=raw.anomaly_map)
 
                 for i, path in enumerate(paths):
                     score, label = result.pred_score[i].item(), int(result.pred_label[i])
