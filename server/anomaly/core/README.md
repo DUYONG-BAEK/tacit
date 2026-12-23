@@ -58,8 +58,8 @@ normal background then gets the highest anomaly scores. On MVTec AD 2 `vial`
 
 | Subsampling                 | image AUROC | pixel AUROC | pixel F1 | pixel AUROC_0.05 |
 | --------------------------- | ----------- | ----------- | -------- | ---------------- |
-| Paper, as written (removed) | 0.645       | 0.414       | 0.000    | 0.021            |
-| anomalib (used)             | 0.992       | 0.976       | 0.609    | 0.653            |
+| Paper, as written (removed) | 0.645       | 0.414       | 0.000    | 0.498            |
+| anomalib (used)             | 0.992       | 0.976       | 0.609    | 0.822            |
 
 anomalib keeps each feature with probability `1 / (neighbors within r + 1)`
 and grows `r` until at most n remain, so every region keeps prototypes in
@@ -73,8 +73,11 @@ Not given in the paper, chosen here:
 - Gain: 1.4, the middle of the paper's range.
 - Line elements: 1 px thick, half-length 26 px from the center.
 - Filling: holes of the mask (background regions not connected to the border).
-- AU-ROC_0.05: area under the pixel ROC curve up to FPR 0.05, divided by 0.05,
-  on the raw (not normalized) anomaly maps.
+- AU-ROC_0.05: standardized partial area under the pixel ROC curve up to FPR
+  0.05 (McClish correction, as `sklearn.metrics.roc_auc_score(max_fpr=0.05)`:
+  random = 0.5, perfect = 1), on the raw (not normalized) anomaly maps. With
+  it, the large-backbone results on MVTec AD 2 `test_public` are within 4
+  points of the paper's Table 1 in every category (mean 83.7 vs. 83.9).
 - The image-level score, image threshold and min-max normalization are
   anomalib's; the paper has no image-level output.
 

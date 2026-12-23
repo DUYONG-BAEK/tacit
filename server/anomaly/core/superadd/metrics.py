@@ -16,8 +16,8 @@ on the *post-processed* predictions. ``AUROC`` is copied from
 
 Added for the paper (arXiv:2605.14808, section 2.2.2):
 
-- ``pixel_AUROC_0.05``: area under the pixel ROC curve up to a false positive
-  rate of 0.05, divided by 0.05 (:class:`PartialAUROC`). Computed on the raw
+- ``pixel_AUROC_0.05``: standardized partial area under the pixel ROC curve up
+  to a false positive rate of 0.05 (:class:`PartialAUROC`). Computed on the raw
   anomaly maps when they are passed to :meth:`Evaluator.update`.
 """
 
@@ -43,10 +43,15 @@ class AUROC(BinaryROC):
 
 
 class PartialAUROC(BinaryROC):
-    """Area under the ROC curve for ``fpr <= max_fpr``, divided by ``max_fpr``.
+    """Standardized partial area under the ROC curve for ``fpr <= max_fpr``.
 
-    The curve is cut at ``max_fpr`` with linear interpolation, so a perfect
-    detector scores ``1`` and a random one ``max_fpr / 2``.
+    The curve is cut at ``max_fpr`` with linear interpolation and the partial
+    area ``A`` is standardized (McClish correction, as ``sklearn.metrics.
+    roc_auc_score(max_fpr=...)``)::
+
+        0.5 * (1 + (A - max_fpr**2 / 2) / (max_fpr - max_fpr**2 / 2))
+
+    A perfect detector scores ``1`` and a random one ``0.5``.
 
     Args:
         max_fpr (float): Largest false positive rate. Defaults to ``0.05``.
@@ -57,7 +62,7 @@ class PartialAUROC(BinaryROC):
         self.max_fpr = max_fpr
 
     def compute(self) -> torch.Tensor:
-        """Compute the ROC curve, cut it at ``max_fpr`` and integrate."""
+        """Compute the ROC curve, cut it at ``max_fpr``, integrate and standardize."""
         fpr, tpr, _thresholds = super().compute()
         stop = int(torch.searchsorted(fpr, torch.tensor(self.max_fpr, dtype=fpr.dtype), right=True))
         # fpr starts at 0 and ends at 1, so 0 < stop < len(fpr) and fpr[stop - 1] <= max_fpr < fpr[stop].
@@ -65,7 +70,9 @@ class PartialAUROC(BinaryROC):
         tpr_cut = tpr[stop - 1] + weight * (tpr[stop] - tpr[stop - 1])
         x = torch.cat([fpr[:stop], fpr.new_tensor([self.max_fpr])])
         y = torch.cat([tpr[:stop], tpr_cut.reshape(1)])
-        return torch.trapezoid(y, x) / self.max_fpr
+        partial_area = torch.trapezoid(y, x)
+        min_area = self.max_fpr**2 / 2  # random detector (diagonal)
+        return 0.5 * (1 + (partial_area - min_area) / (self.max_fpr - min_area))
 
     def update(self, preds: torch.Tensor, target: torch.Tensor) -> None:
         """Update state with flattened predictions and targets."""
