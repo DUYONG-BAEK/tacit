@@ -13,10 +13,28 @@ The model stores representative patch features from normal training images and
 detects anomalies by comparing test image patches against this memory bank using
 nearest neighbor search.
 
-Copied from ``anomalib.models.image.super_add.torch_model``. Changes: the
+Based on ``anomalib.models.image.super_add.torch_model``. Changes: the
 anomalib imports are replaced by the local :mod:`superadd.components` module,
-and the optional ``fp16_embedding_store`` was added. With it off (default) the
-model behaves exactly like anomalib's.
+the optional ``fp16_embedding_store`` was added, and the defaults follow the
+paper (arXiv:2605.14808): no Gaussian blur, 640 px patches with 128 px overlap,
+and an optional output size for the anomaly map (section 2.1.4).
+
+The memory bank subsampling is anomalib's (:meth:`subsampling_distance_based_fast`).
+The procedure described in section 2.1.3 of the paper (keep the ``n`` features
+with the fewest neighbors closer than the mean k-NN distance) was tried and
+removed: it drops dense regions of the normal data, such as a uniform
+background, from the memory bank entirely, so that normal background scores
+as anomalous (MVTec AD 2 ``vial``: pixel AUROC 0.41 instead of 0.98).
+
+Added for speed and memory, off by default: ``backbone_bf16`` runs the backbone
+in bfloat16 autocast (distances stay float32), and
+:meth:`reserve_embedding_store` collects the training features in one
+pre-allocated buffer per layer instead of a list that is concatenated before
+subsampling (same result, without the extra copy of one layer).
+
+anomalib's behavior: ``gaussian_blur_sigma=4.0``, ``patch_size=448``,
+``patch_overlap=16``, ``fp16_embedding_store=False``, ``backbone_bf16=False``,
+no ``output_size`` and no :meth:`reserve_embedding_store`.
 """
 
 import gc
@@ -44,6 +62,18 @@ DINO_TARGET_LAYERS = {
 }
 
 
+def _available_memory_bytes() -> int | None:
+    """``MemAvailable`` from ``/proc/meminfo`` (Linux), or ``None`` if unknown."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except OSError:
+        return None
+    return None
+
+
 class DinoV3Backbone(nn.Module):
     """DINOv3 Vision Transformer feature extractor.
 
@@ -55,6 +85,8 @@ class DinoV3Backbone(nn.Module):
         backbone (str): Name of the timm DINOv3 model to instantiate.
         layers (list[int]): Indices of the intermediate transformer blocks whose
             token features should be returned.
+        bf16 (bool): Run the model in bfloat16 autocast and return float32
+            features. Defaults to ``False`` (float32).
 
     Attributes:
         dino (nn.Module): The underlying pretrained timm model.
@@ -62,11 +94,12 @@ class DinoV3Backbone(nn.Module):
         model_patch_size (int): Patch size of the ViT (pixels per token).
     """
 
-    def __init__(self, backbone: str, layers: list[int]) -> None:
+    def __init__(self, backbone: str, layers: list[int], bf16: bool = False) -> None:
         super().__init__()
 
         self.dino = timm.create_model(backbone, pretrained=True, num_classes=0).eval()
         self.layers = layers
+        self.bf16 = bf16
         self.model_patch_size = self.dino.patch_embed.patch_size[0]
 
     def forward(self, x: torch.Tensor) -> list[torch.Tensor]:
@@ -79,14 +112,15 @@ class DinoV3Backbone(nn.Module):
             list[torch.Tensor]: One tensor per requested layer, each in ``NLC``
                 format (batch, tokens, channels).
         """
-        with torch.inference_mode():
-            return self.dino.forward_intermediates(
+        with torch.inference_mode(), torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=self.bf16):
+            features = self.dino.forward_intermediates(
                 x,
                 indices=self.layers,
                 norm=False,
                 output_fmt="NLC",
                 intermediates_only=True,
             )
+        return [f.float() for f in features] if self.bf16 else features
 
 
 class PatchedExecution(nn.Module):
@@ -252,21 +286,20 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
 
     Args:
         backbone (str): Name of the timm DINOv3 backbone used for feature
-            extraction. Defaults to ``"vit_small_patch16_dinov3"``.
+            extraction. Defaults to ``"vit_huge_plus_patch16_dinov3"`` (paper).
         patch_size (int): Side length (in pixels) of the overlapping patches the
-            input image is split into. Defaults to ``448``.
-        patch_overlap (int): Overlap (in pixels) between neighboring patches.
-            Defaults to ``16``.
+            input image is split into. Defaults to ``640`` (paper; anomalib: ``448``).
+        patch_overlap (int): Minimum overlap (in pixels) between neighboring
+            patches. Defaults to ``128`` (paper; anomalib: ``16``).
         layers (list[int] | None): List of encoder layer indices to extract features from.
             If None, DINO_TARGET_LAYERS of the respective model size.
         max_database_size (int): Target number of features retained per layer
             after coreset subsampling. Defaults to ``100000``.
         subsampling_iterations (int): Number of random-subset iterations used by
             the fast subsampling routine. Defaults to ``100``.
-        gaussian_blur_sigma (float): Standard deviation of the Gaussian filter
-            applied to the anomaly map before scoring. Suppresses single-token
-            outliers that would otherwise dominate the image score and the
-            adaptive threshold. Set to ``0`` to disable. Defaults to ``4.0``.
+        gaussian_blur_sigma (float): Standard deviation of a Gaussian filter
+            applied to the anomaly map before scoring. Not part of the paper.
+            Set to ``0`` to disable. Defaults to ``0.0`` (anomalib: ``4.0``).
         score_quantile (float): Fraction of the highest anomaly map pixels
             averaged into the image-level score. Using a small quantile instead
             of the single maximum keeps the score independent of the input
@@ -276,6 +309,10 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
             memory bank is built. Distances and the memory bank stay float32.
             Raises an error if a feature value exceeds the float16 range.
             Defaults to ``False``.
+        backbone_bf16 (bool): Run the backbone in bfloat16 autocast (faster on
+            GPUs with bfloat16 tensor cores). The features are cast back to
+            float32, so distances and the memory bank stay float32. Changes the
+            features slightly. Defaults to ``False``.
 
     Attributes:
         backbone (DinoV3Backbone): DINOv3 feature extractor.
@@ -292,13 +329,14 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         self,
         backbone: str = "vit_huge_plus_patch16_dinov3",
         layers: list[int] | None = None,
-        patch_size: int = 448,
-        patch_overlap: int = 16,
+        patch_size: int = 640,
+        patch_overlap: int = 128,
         max_database_size: int = 100000,
         subsampling_iterations: int = 100,
-        gaussian_blur_sigma: float = 4.0,
+        gaussian_blur_sigma: float = 0.0,
         score_quantile: float = 1e-3,
         fp16_embedding_store: bool = False,
+        backbone_bf16: bool = False,
     ) -> None:
         super().__init__()
         self.backbone_name = backbone
@@ -321,7 +359,7 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
                 raise ValueError(msg)
             self.layers = layers
 
-        self.backbone = DinoV3Backbone(backbone, self.layers)
+        self.backbone = DinoV3Backbone(backbone, self.layers, bf16=backbone_bf16)
         self.patch_exec = PatchedExecution(self.backbone, patch_size, patch_overlap, self.backbone.model_patch_size)
         self.max_database_size = max_database_size
         self.subsampling_iterations = subsampling_iterations
@@ -339,6 +377,9 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         self.threshold = 0
 
         self.embedding_store: dict[int, list[torch.Tensor]] = defaultdict(list)
+        self.reserved_images = 0  # set by reserve_embedding_store()
+        self.embedding_buffers: list[torch.Tensor] | None = None
+        self.embedding_rows = 0  # rows of embedding_buffers filled so far
         self.memory_bank: torch.Tensor
 
         self.register_buffer("memory_bank", torch.empty(0))
@@ -350,6 +391,51 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
 
     def _compute_device(self) -> torch.device:
         return next(self.backbone.parameters()).device
+
+    def reserve_embedding_store(self, num_images: int) -> None:
+        """Collect the training features in one pre-allocated CPU buffer per layer.
+
+        The buffers are allocated on the first training batch, when the number
+        of tokens per image and the feature size are known from the backbone
+        output: ``num_images x tokens per image`` rows per layer, in float16
+        with ``fp16_embedding_store``, else float32. The size is logged, with a
+        warning if it exceeds the available memory (Linux ``/proc/meminfo``).
+        All training images must have the same size. :meth:`subsample_embedding`
+        then reads the buffers directly instead of concatenating a list, which
+        saves one layer's worth of memory and gives the same result.
+
+        Args:
+            num_images (int): Number of training images that will be passed.
+        """
+        if num_images <= 0:
+            msg = f"`num_images` must be positive, got {num_images}."
+            raise ValueError(msg)
+        self.reserved_images = num_images
+
+    def _allocate_embedding_buffers(self, prediction: list[torch.Tensor]) -> None:
+        tokens_per_image = prediction[0].shape[1] * prediction[0].shape[2]
+        rows = self.reserved_images * tokens_per_image
+        dtype = torch.float16 if self.fp16_embedding_store else torch.float32
+        element_size = torch.empty(0, dtype=dtype).element_size()
+        total_bytes = sum(rows * p.shape[-1] * element_size for p in prediction)
+        logger.info(
+            "Reserving %.1f GB for the training features: %d images x %d tokens x %d layers",
+            total_bytes / 1e9,
+            self.reserved_images,
+            tokens_per_image,
+            len(prediction),
+        )
+        available = _available_memory_bytes()
+        if available is not None and total_bytes > available:
+            logger.warning(
+                "The training features need %.1f GB but only %.1f GB of memory is available: expect swapping "
+                "or an out-of-memory error (use fewer images, a smaller image size or backbone, or "
+                "fp16_embedding_store).",
+                total_bytes / 1e9,
+                available / 1e9,
+            )
+        self.embedding_buffers = [torch.empty(rows, p.shape[-1], dtype=dtype) for p in prediction]
+        self.embedding_rows = 0
 
     def subsample_embedding(self) -> None:
         """Build the memory bank by coreset-subsampling the stored embeddings.
@@ -364,7 +450,10 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         for layer_idx, _ in enumerate(self.layers):
             # Embeddings live on CPU (offloaded during training); concatenate and
             # subsample there, then move the (small) coreset to the compute device.
-            embeddings = torch.cat(self.embedding_store[layer_idx], dim=0)
+            if self.embedding_buffers is not None:
+                embeddings = self.embedding_buffers[layer_idx][: self.embedding_rows]  # view, no copy
+            else:
+                embeddings = torch.cat(self.embedding_store[layer_idx], dim=0)
 
             embeddings = self.subsampling_distance_based_fast(
                 embeddings,
@@ -385,24 +474,35 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
 
             self.memory_bank[layer_idx] = embeddings
             self.embedding_store[layer_idx] = []
+            if self.embedding_buffers is not None:
+                self.embedding_buffers[layer_idx] = torch.empty(0)
             del embeddings
         del self.embedding_store
+        self.embedding_buffers = None
         self.__clear_cache()
 
-    def forward(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
+    def forward(
+        self,
+        input_tensor: torch.Tensor,
+        output_size: tuple[int, int] | None = None,
+    ) -> torch.Tensor | InferenceBatch:
         """Extract features during training or compute anomaly scores at test time.
 
         During training, multi-layer patch features are extracted and appended to
         the per-layer embedding store (on CPU) for later coreset construction. At
         inference time, the per-layer features are compared against the memory
         bank using chunked nearest-neighbor search; the resulting per-layer
-        distance maps are normalized, interpolated to the input resolution,
-        averaged into a single anomaly map and smoothed with a Gaussian filter.
-        The mean of the top-quantile pixels is used as the image-level score.
+        distance maps are normalized, interpolated to ``output_size`` (default:
+        the input resolution), averaged into a single anomaly map and, if
+        ``gaussian_blur_sigma > 0``, smoothed with a Gaussian filter. The mean
+        of the top-quantile pixels is used as the image-level score.
 
         Args:
             input_tensor (torch.Tensor): Input image batch of shape
                 ``(b, c, h, w)``.
+            output_size (tuple[int, int] | None): ``(height, width)`` of the
+                anomaly map. The paper uses 1/4 of the original (not downscaled)
+                image resolution. Defaults to the input resolution ``(h, w)``.
 
         Returns:
             torch.Tensor | InferenceBatch: During training, the last layer's
@@ -412,6 +512,9 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
         input_tensor = input_tensor.type(self.memory_bank.dtype)
         if self.training:
             prediction = self.patch_exec(input_tensor)
+            if self.reserved_images and self.embedding_buffers is None:
+                self._allocate_embedding_buffers(prediction)
+            start = self.embedding_rows
             for layer_idx, (_, embedding) in enumerate(zip(self.layers, prediction, strict=False)):
                 embedding_reshaped = embedding.reshape(-1, embedding.shape[-1])
                 # Synchronous copy: subsample_embedding() reads embedding_store without a
@@ -421,7 +524,19 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
                     if torch.isinf(embedding_reshaped).any():
                         msg = "A feature value exceeds the float16 range; disable fp16_embedding_store."
                         raise ValueError(msg)
-                self.embedding_store[layer_idx].append(embedding_reshaped.to("cpu"))
+                if self.embedding_buffers is not None:
+                    buffer = self.embedding_buffers[layer_idx]
+                    end = start + embedding_reshaped.shape[0]
+                    if end > buffer.shape[0] or embedding_reshaped.shape[1] != buffer.shape[1]:
+                        msg = (
+                            "More training features than reserved by reserve_embedding_store(): "
+                            "more images than reserved, or images of different sizes."
+                        )
+                        raise ValueError(msg)
+                    buffer[start:end].copy_(embedding_reshaped)
+                    self.embedding_rows = end
+                else:
+                    self.embedding_store[layer_idx].append(embedding_reshaped.to("cpu"))
 
             return embedding_reshaped  # Return the embedding for the training step (not used for loss computation)
 
@@ -442,9 +557,11 @@ class SuperADDModel(DynamicBufferMixin, nn.Module):
             dists = dists.reshape(b, h, w) / c  # normalize distance by dimsize to account for different dimsizes
             layer_distances.append(dists)
         layer_distances = torch.stack(layer_distances, dim=1)
+        if output_size is None:
+            output_size = (input_shape[-2], input_shape[-1])
         layer_distances = torch.nn.functional.interpolate(
             layer_distances,
-            size=(input_shape[-2], input_shape[-1]),
+            size=tuple(output_size),
             mode="bilinear",
             align_corners=False,
         )
