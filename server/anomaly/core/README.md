@@ -154,12 +154,44 @@ with its defaults (bfloat16 backbone, 50,000 features, float16 pixel curves,
   peaked at 257 MB, GPU memory at 8.8 GB. The before run logged only vmstat's
   `free` (0.3 GB at the lowest), which leaves out reclaimable cache, so the two
   RAM figures are not directly comparable.
-- Metrics: the settings that change results (bfloat16, 50,000 features,
-  float16 curves) and the augmentation random numbers, now drawn in the
-  workers, all changed between the two runs, so their single effects are not
-  separated. One category, one seed. Separate them with
-  `--no-backbone-bf16`, `--memory-bank-size 100000` and
-  `--workers 0 --no-backbone-bf16 --memory-bank-size 100000 --exact-metrics`.
+- Metrics: several settings changed between the two runs; their single
+  effects are in the next table.
+
+Single settings, same commit (`c3594ef`) and command, one run after another
+with the options below added (the after run above is `new`):
+
+| Run        | Options added                                                                  | Backbone | Memory bank | Total   | Feature extraction | Test inference | pixel F1 | pixel AUROC | pixel AUROC_0.05 | image AUROC | Min. available RAM |
+| ---------- | ------------------------------------------------------------------------------ | -------- | ----------- | ------- | ------------------ | -------------- | -------- | ----------- | ---------------- | ----------- | ------------------ |
+| `old`      | `--workers 0 --no-backbone-bf16 --memory-bank-size 100000 --exact-metrics`     | float32  | 100,000     | 832.6 s | 852 ms             | 1351 ms        | 0.7631   | 0.9784      | 0.9153           | 0.9013      | 6.5 GB             |
+| `new_fp32` | `--no-backbone-bf16`                                                           | float32  | 50,000      | 620.2 s | 855 ms             | 1102 ms        | 0.7673   | 0.9775      | 0.9105           | 0.9139      | 6.5 GB             |
+| `new_100k` | `--memory-bank-size 100000`                                                    | bfloat16 | 100,000     | 360.9 s | 304 ms             | 795 ms         | 0.7646   | 0.9785      | 0.9130           | 0.9104      | 6.3 GB             |
+| `new`      | (none)                                                                         | bfloat16 | 50,000      | 301.6 s | 304 ms             | 544 ms         | 0.7675   | 0.9767      | 0.9105           | 0.9187      | 6.3 GB             |
+
+- `old` gives the before run's metrics exactly: the pre-allocated buffers
+  change nothing, and the before run's pixel AUROC_0.05 was not affected by
+  the sigmoid that `PartialAUROC` now avoids.
+- Time saved from `old` to `new` (531 s): bfloat16 319 s (`new_fp32` to
+  `new`), the workers and float16 curves about 153 s (image loading 69 s,
+  post-processing and saving 81 s, metric computation 7 s), the smaller memory
+  bank 59 s (`new_100k` to `new`). The nearest-neighbor search against 100,000
+  features per layer takes about 500 ms per test image.
+- bfloat16 (`new` vs. `new_fp32`): no change beyond the fourth decimal in the
+  pixel metrics (pixel F1 +0.0002, pixel AUROC_0.05 0.0000, pixel AUROC
+  -0.0008).
+- 50,000 instead of 100,000 features (`new` vs. `new_100k`): pixel
+  AUROC_0.05 -0.0025, pixel AUROC -0.0018, pixel F1 +0.0029. Keep 100,000 if
+  the paper's metric matters more than 59 s here.
+- image AUROC varies by about 0.01 between runs (150 test images). One
+  category, one seed: differences below about 0.003 are not established.
+- RAM: in every run the lowest available RAM came at the end of feature
+  extraction, not during subsampling (no concatenation copy). The workers
+  added no measurable RAM (`old` and `new_fp32` both 6.5 GB); shared memory
+  rose from 32 MB to 257 MB. Swap did not grow (about 1440 MB throughout).
+- GPU: the machine has two GPUs and these runs logged both (`nvidia-smi`
+  without `--id`), so the per-run mean utilization from the logs (38, 48 and
+  46 %) includes the idle GPU; on the GPU used it was about twice that
+  (about 76 % for `old`, 96 % for `new_fp32`, 92 % for `new_100k`). The 30 s
+  rows (every 6th line) show only GPU 0. The commands below log only GPU 0.
 
 Commands of the after run, from the folder with `mvtec_ad_2/`. Monitoring,
 every 5 s (GPU utilization and memory; CPU; available RAM, swap used and shared
@@ -170,7 +202,7 @@ mkdir -p ~/results/profile/new
 ```
 
 ```bash
-nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used --format=csv,noheader,nounits -l 5 > ~/results/profile/new/gpu.csv & echo $! > ~/results/profile/gpu.pid
+nvidia-smi --id=0 --query-gpu=timestamp,utilization.gpu,memory.used --format=csv,noheader,nounits -l 5 > ~/results/profile/new/gpu.csv & echo $! > ~/results/profile/gpu.pid
 ```
 
 ```bash
@@ -220,7 +252,24 @@ awk '$1 ~ /^[0-9]+$/ {n++; s += $13 + $14; if (n % 6 == 1) print $NF, "cpu=" $13
 
 The before run used the same `nvidia-smi` and `vmstat` monitoring (no
 `mem.log`), and the same `docker run` without `--shm-size 2g -e
-PYTHONUNBUFFERED=1`.
+PYTHONUNBUFFERED=1`. The recorded runs used `nvidia-smi` without `--id=0`.
+
+For the single-setting runs, the monitoring ran once into
+`~/results/profile/monitor/` for all three, each `docker run` wrote to
+`~/results/profile/<run>` with the options of the table added after
+`--backbone vit_large_patch16_dinov3`, and the logs were cut per run by the
+first and last time stamp of its `log.txt`:
+
+```bash
+for N in old new_fp32 new_100k; do
+  L=~/results/profile/$N/log.txt; M=~/results/profile/monitor
+  s=$(head -1 $L | cut -c1-8); e=$(tail -1 $L | cut -c1-8)
+  echo "===== $N ($s - $e)"
+  awk -F', ' -v s=$s -v e=$e '{t = substr($1, 12, 8)} t >= s && t <= e {n++; u += $2; if ($3 > m) m = $3} END {printf "GPU: mean utilization %.0f%%, max memory %d MiB\n", u / n, m}' $M/gpu.csv
+  awk -v s=$s -v e=$e '$1 >= s && $1 <= e {split($2, a, "="); split($3, w, "="); split($4, h, "="); if (!n++ || a[2] < mn) {mn = a[2]; mt = $1}; if (w[2] > mw) mw = w[2]; if (h[2] > mh) mh = h[2]} END {print "RAM: min available", mn, "MB at", mt, "| max swap used", mw, "MB | max shmem", mh, "MB"}' $M/mem.log
+  awk -v s=$s -v e=$e '$1 ~ /^[0-9]+$/ && $NF >= s && $NF <= e {n++; c += $13 + $14; si += $7; so += $8} END {printf "CPU: mean %.0f%% | swap in/out samples summed: %d / %d\n", c / n, si, so}' $M/vmstat.log
+done
+```
 
 ### Scope
 
