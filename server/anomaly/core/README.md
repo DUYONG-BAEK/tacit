@@ -13,7 +13,7 @@ Paper: [SuperADD](https://arxiv.org/abs/2605.14808). Original code:
 
 | File                         | Taken from (anomalib)                                                                                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `superadd/torch_model.py`    | `models/image/super_add/torch_model.py`; imports changed, `fp16_embedding_store`, the paper's subsampling and `output_size` added, paper defaults                              |
+| `superadd/torch_model.py`    | `models/image/super_add/torch_model.py`; imports changed, `fp16_embedding_store` and `output_size` added, paper defaults                                                         |
 | `superadd/components.py`     | `InferenceBatch` (`data/dataclasses/torch/base.py`), `DynamicBufferMixin` (`models/components/base/dynamic_buffer.py`), `GaussianBlur2d` (`models/components/filters/blur.py`) |
 | `superadd/post_processor.py` | `models/image/super_add/post_processor.py` plus the normalization of `post_processing/post_processor.py`, without the Lightning hooks; the paper's mask post-processing added |
 | `superadd/metrics.py`        | The default evaluator: `AUROC` (`metrics/auroc.py`) and `F1Score` (torchmetrics `BinaryF1Score`), image and pixel level; the paper's `pixel_AUROC_0.05` added                 |
@@ -39,7 +39,6 @@ behavior; `--preset anomalib` sets all of them.
 | Images downscaled by 0.625 (2.1.3)                                                                                      | `--scale 0.625`                | `build_transform(image_size)`                                    | `--image-size 448 448`    |
 | Patches of 640 px with a minimum overlap of 128 px (2.1.2)                                                              | `--patch-size 640 --patch-overlap 128` | `SuperADDModel(patch_size=640, patch_overlap=128)`       | `448`, `16`               |
 | Normalized pixel values scaled by a random factor in [0.8, 1.2] (2.1.3)                                                 | `--intensity-scale 0.8 1.2`    | `build_transform(..., intensity_scale=(0.8, 1.2))`               | off (`--brightness` instead) |
-| Subsampling: k = 100 neighbors, tau = mean k-NN distance, score = neighbors closer than tau, keep the lowest scores, on random subsets (2.1.3) | `--subsampling paper` | `SuperADDModel(subsampling="paper")`                    | `anomalib`                |
 | No Gaussian blur of the anomaly map (2.1.4: distance maps averaged, nothing else)                                       | `--blur-sigma 0`               | `SuperADDModel(gaussian_blur_sigma=0.0)`                         | `4`                       |
 | Anomaly map upscaled to 1/4 of the original resolution (2.1.4)                                                          | `--map-downscale 4`            | `model(images, output_size=(H // 4, W // 4))`                    | `0` (input resolution)    |
 | Threshold from 1/s of the training images, not used for the memory bank (2.1.3)                                        | `--threshold-split S`          | (data split, `example.py`)                                       | `--val-dir`               |
@@ -47,14 +46,31 @@ behavior; `--preset anomalib` sets all of them.
 | Threshold, closing with 16 line elements of radius 26 px at 0-180 deg combined by OR, zero padding 26 + 1, AND with the map at 0.8 x threshold, filling of closed regions (2.1.5) | `--closing-radius 26` | `SuperADDPostProcessor(closing_radius=26, closing_angles=16, closing_lower_factor=0.8)` | `0` (`None`) |
 | Pixel F1 and AU-ROC_0.05 (2.2.2)                                                                                        | in `metrics.json`              | `Evaluator`: `pixel_F1Score`, `pixel_AUROC_0.05`                 | `pixel_AUROC_0.05` added  |
 
+Exception: the memory bank subsampling is anomalib's, not the procedure of
+section 2.1.3. The paper describes: compute the distances to the k = 100
+nearest neighbors, set tau to the mean of all these distances, score each
+feature by the number of neighbors closer than tau, sort ascending and keep
+the first n, on random subsets. Implemented as written, this keeps the sparse
+features first, and in a dense region (such as a uniform background) every
+feature has the maximum score, so the region can lose all its prototypes; the
+normal background then gets the highest anomaly scores. On MVTec AD 2 `vial`
+(huge_plus, all other paper settings, seed 0):
+
+| Subsampling                 | image AUROC | pixel AUROC | pixel F1 | pixel AUROC_0.05 |
+| --------------------------- | ----------- | ----------- | -------- | ---------------- |
+| Paper, as written (removed) | 0.645       | 0.414       | 0.000    | 0.021            |
+| anomalib (used)             | 0.992       | 0.976       | 0.609    | 0.653            |
+
+anomalib keeps each feature with probability `1 / (neighbors within r + 1)`
+and grows `r` until at most n remain, so every region keeps prototypes in
+proportion to its extent. Turning off the intensity scaling instead did not
+change the paper-subsampling result (pixel AUROC 0.414).
+
 Not given in the paper, chosen here:
 
 - `S` of the threshold split: default 5 (every 5th training image, sorted by
   file name); try others with `--threshold-split`.
 - Gain: 1.4, the middle of the paper's range.
-- Subsampling: the feature itself is not counted among its k neighbors; ties
-  of the score keep the random subset order; the target `n` is spread evenly
-  over the subsets; the number of subsets is `subsampling_iterations` (100).
 - Line elements: 1 px thick, half-length 26 px from the center.
 - Filling: holes of the mask (background regions not connected to the border).
 - AU-ROC_0.05: area under the pixel ROC curve up to FPR 0.05, divided by 0.05,

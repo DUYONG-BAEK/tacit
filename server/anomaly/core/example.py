@@ -11,11 +11,11 @@ the test folder (as ``test_public/ground_truth`` does in MVTec AD 2).
 
 The defaults follow the paper (arXiv:2605.14808, ``--preset paper``): images
 scaled by 0.625, 640 px patches with 128 px overlap, intensity scaling of the
-normalized training images in [0.8, 1.2], the memory bank subsampling of
-section 2.1.3, the threshold from 1/S of the training images (95th percentile
-x 1.4), anomaly maps at 1/4 of the original resolution and the mask
-post-processing of section 2.1.5. ``--preset anomalib`` restores anomalib's
-settings; single options override either preset.
+normalized training images in [0.8, 1.2], the threshold from 1/S of the
+training images (95th percentile x 1.4), anomaly maps at 1/4 of the original
+resolution and the mask post-processing of section 2.1.5. The memory bank
+subsampling is anomalib's. ``--preset anomalib`` restores anomalib's settings;
+single options override either preset.
 
 Example (one MVTec AD 2 category):
     python example.py --train-dir can/train/good \
@@ -42,7 +42,6 @@ PRESETS = {
         "patch_size": 640,
         "patch_overlap": 128,
         "intensity_scale": [0.8, 1.2],
-        "subsampling": "paper",
         "blur_sigma": 0.0,
         "threshold_factor": 1.4,
         "pixel_samples": None,
@@ -55,7 +54,6 @@ PRESETS = {
         "patch_size": 448,
         "patch_overlap": 16,
         "intensity_scale": None,
-        "subsampling": "anomalib",
         "blur_sigma": 4.0,
         "threshold_factor": 1.421,
         "pixel_samples": 100000,
@@ -155,11 +153,6 @@ def main() -> None:
     parser.add_argument("--patch-size", type=int, help="Paper: 640, anomalib: 448.")
     parser.add_argument("--patch-overlap", type=int, help="Minimum patch overlap. Paper: 128, anomalib: 16.")
     parser.add_argument(
-        "--subsampling",
-        choices=["paper", "anomalib"],
-        help="Memory bank subsampling: the paper's (section 2.1.3) or anomalib's probabilistic one.",
-    )
-    parser.add_argument(
         "--blur-sigma", type=float, help="Gaussian blur of the anomaly map (not in the paper). Paper: 0, anomalib: 4."
     )
     parser.add_argument(
@@ -243,7 +236,6 @@ def main() -> None:
         backbone=args.backbone,
         patch_size=args.patch_size,
         patch_overlap=args.patch_overlap,
-        subsampling=args.subsampling,
         gaussian_blur_sigma=args.blur_sigma,
         fp16_embedding_store=args.fp16_features,
     ).to(device)
