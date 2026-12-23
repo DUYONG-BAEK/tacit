@@ -33,11 +33,15 @@ import java.util.concurrent.TimeUnit
  *
  *  - 연결 성공: 서버가 연결 직후 보내는 첫 `searching`(§6.1). `onOpen` 만으로 보지 않는다(거절도 open 뒤 close 로 온다).
  *  - 거절: close 4403(미등록 스테이션)·4422(모드 값) → 설정 오류(다시 시도하지 않음), 4503·그 밖의 끊김 → 재연결(1→2→4→5초).
+ *    close 4409 → 다른 폰이 검사를 시작함(새 연결 우선, 2026-12-23). 다시 연결하지 않고 [onReplaced] — 서비스가 검사를 마감한다.
  *    핸드셰이크가 HTTP 403·404 면 `/ws` 가 없는 주소 → 주소를 고치라는 설정 오류([AiServer]).
  *  - 살아 있는지: 5초마다 ping([PING_S]). 판정 서버는 제품이 안 보이면 메시지를 보내지 않아서 조용함과 끊김을 가를 수 없다.
  *  - 보내기: 최신 1장만. 앞 장이 아직 나가지 않았으면(OkHttp 큐가 비지 않음) 새 장을 버린다(§6.1 "밀린 프레임은 버린다").
  *    초당 [MAX_FPS]장 이하(HMD 가 초당 10장).
  *  - 지연: TCP 라 서버 seq 가 보낸 순서와 정확히 맞는다([LatencyMeter]).
+ *  - 폰 상태(2026-12-23): [updateStatus] 로 받은 [PhoneStatus] 를 글자 메시지로 — 바뀌면 다음 tick(0.5초 안), 안 바뀌어도
+ *    [STATUS_MS]마다, 연결 직후. 보내는 순간 OkHttp 큐가 잠깐 차서 영상 한 장이 버려질 수 있다(5초에 한 번, 1KB 남짓).
+ *  - 피드백 바뀜(서버 `feedback` 메시지, 2026-12-23): [onFeedback] 으로 넘긴다(M-07 최근 검사 카드).
  */
 class AiDirectLink(
     /** AI 서버 주소 — 예: http://<서버>:8000 (엣지 서버 프록시) */
@@ -50,6 +54,8 @@ class AiDirectLink(
     onLive: (LiveMark) -> Unit = {},
     onProduct: (AiProduct) -> Unit = {},
     private val onAlert: (String) -> Unit = {},
+    private val onFeedback: (AiMsg.Feedback) -> Unit = {},
+    private val onReplaced: () -> Unit = {},
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)                  // 살아 있는지는 ping 으로 본다
@@ -82,6 +88,9 @@ class AiDirectLink(
     private var statsFrames = 0L
     private var statsDropped = 0L
     private var nextSendAt = 0L                               // 다음 보낼 수 있는 시각 — 보내기 스레드에서만
+    @Volatile private var phoneStatus: PhoneStatus? = null   // 보낼 폰 상태 (서비스가 넣는다)
+    private var statusSent: PhoneStatus? = null               // 마지막으로 보낸 것 — 연결 스레드에서만
+    private var statusSentAt = 0L
 
     private val _status = MutableStateFlow(StreamRelay.Status())
     override val status: StateFlow<StreamRelay.Status> = _status
@@ -92,6 +101,8 @@ class AiDirectLink(
         log.onHmdFrame(hmdSeq)
         if (codec == "jpeg") latest.trySend(Incoming(data, capturedAt, System.currentTimeMillis()))
     }
+
+    override fun updateStatus(status: PhoneStatus) { phoneStatus = status }
 
     override suspend fun run() {
         CommLog.i(AI, TAG, "JPEG — ${AiServer.wsUrl(baseUrl, stationId, feedbackMode)}")
@@ -117,6 +128,7 @@ class AiDirectLink(
             lost("연결 시간 초과")
         }
         if (policy.due(now)) connect(now)
+        if (connected) sendStatus(now)
         if (connected && now - lastStats >= LinkLog.STATS_MS) {
             val secs = (now - lastStats) / 1000.0
             lastStats = now
@@ -165,6 +177,7 @@ class AiDirectLink(
                 }
                 log.onMessage(msg, text)
                 if (msg is AiMsg.Inspect) latency.onInspect(msg.seq, System.currentTimeMillis())
+                if (msg is AiMsg.Feedback) onFeedback(msg)
                 flow.onMessage(msg)
             }
         }
@@ -201,11 +214,15 @@ class AiDirectLink(
         }
     }
 
-    /** 서버가 닫음 — 4403·4422 는 설정 오류, 4503·그 밖은 다시 연결 */
+    /** 서버가 닫음 — 4403·4422 는 설정 오류, 4409 는 다른 폰에 밀려남(검사 마감), 4503·그 밖은 다시 연결 */
     private fun onClosedBy(code: Int, reason: String) {
         if (ws == null) return                                    // 이미 처리함(onClosing 다음 onClosed)
         val error = AiServer.wsCloseError(code)
-        if (error != null) { configError(error, "close $code"); return }
+        if (error != null) {
+            configError(error, "close $code")
+            if (code == AiServer.REPLACED) onReplaced()
+            return
+        }
         CommLog.w(AI, TAG, "서버가 연결을 닫음 close $code${if (reason.isNotBlank()) " $reason" else ""}" +
             if (code == 4503) " — 판정 서버 장애(다시 연결)" else "")
         closeSocket()
@@ -222,6 +239,8 @@ class AiDirectLink(
         CommLog.i(AI, TAG, "연결됨 — 첫 searching 받음, JPEG 전송 시작 ($baseUrl)")
         policy.onConnected()
         flow.onConnected()
+        statusSent = null                                        // 새 연결 — 서버는 아직 이 폰의 상태를 모른다
+        sendStatus(lastStats)
         if (unreachable) { unreachable = false; emit(Event.EdgeRecovered) }
     }
 
@@ -250,6 +269,14 @@ class AiDirectLink(
         connected = false
     }
 
+    /** 폰 상태 — 바뀌었거나 [STATUS_MS] 가 지났으면 보낸다(연결 스레드) */
+    private fun sendStatus(now: Long) {
+        val s = phoneStatus ?: return
+        if (s == statusSent && now - statusSentAt < STATUS_MS) return
+        val socket = ws ?: return
+        if (socket.send(s.json(received, sent))) { statusSent = s; statusSentAt = now }
+    }
+
     // ── 영상 ─────────────────────────────────────────────
 
     /**
@@ -275,6 +302,7 @@ class AiDirectLink(
         private const val TAG = "TacitQ.AiDirect"
         const val TICK_MS = 500L
         const val PING_S = 5L
+        const val STATUS_MS = 5_000L
         const val MAX_FPS = 10
         private const val FRAME_MS = 1000L / MAX_FPS
     }

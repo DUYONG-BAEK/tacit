@@ -101,6 +101,9 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS face text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS best_seq int;
 -- 2026-12-03: 결함 프레임 seq 전부 (seq 순) — 앱이 결함 사진을 가로로 늘어놓는다. 옛 행은 NULL
 ALTER TABLE products ADD COLUMN IF NOT EXISTS defect_seqs jsonb;
+-- 2026-12-23: 검사한 HMD의 고유 값 (HMD HELLO의 hmd_id = HMD의 ANDROID_ID, 폰이 /ws 상태로 알려 준다).
+-- 폰·HMD는 충전된 것을 골라 쓰므로 어느 장비로 검사했는지 남긴다. 옛 행·상태를 보내지 않는 옛 앱이면 NULL
+ALTER TABLE products ADD COLUMN IF NOT EXISTS hmd_id text;
 CREATE INDEX IF NOT EXISTS products_station_started ON products (station_id, started_at DESC, product_id DESC);
 CREATE INDEX IF NOT EXISTS products_started ON products (started_at DESC, product_id DESC);
 CREATE TABLE IF NOT EXISTS frames (
@@ -238,15 +241,16 @@ def _iso(value) -> str | None:
 FEEDBACK_VALUES = ("CORRECT", "WRONG", "UNSURE")  # 사람이 넣는 값. NOT_ENTERED·NONE은 서버만 정한다
 FEEDBACK_STATES = (*FEEDBACK_VALUES, "NOT_ENTERED", "NONE")  # 목록 필터·요약에 쓰는 값 전부
 _PRODUCT_LIST_COLUMNS = ("product_id, station_id, face, started_at, ended_at, decision, ai_decision, defect_label,"
-                         " frames, defect_frames, complete, best_seq, defect_seqs, best_result_id, feedback_mode, feedback, feedback_at")
+                         " frames, defect_frames, complete, best_seq, defect_seqs, best_result_id, feedback_mode, feedback, feedback_at,"
+                         " hmd_id")
 
 
 def insert_product(product_id: str, session_id: str, station_id: str | None, feedback_mode: str, face: str,
-                   started_at: str, feedback: str, checkpoint: str) -> None:
+                   started_at: str, feedback: str, checkpoint: str, hmd_id: str | None = None) -> None:
     with pool.connection() as conn:
         conn.execute("INSERT INTO products (product_id, session_id, station_id, feedback_mode, face, started_at,"
-                     " feedback, checkpoint) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                     (product_id, session_id, station_id, feedback_mode, face, started_at, feedback, checkpoint))
+                     " feedback, checkpoint, hmd_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (product_id, session_id, station_id, feedback_mode, face, started_at, feedback, checkpoint, hmd_id))
 
 
 def insert_frame(session_id: str, message: dict, ts: str, file: str | None) -> None:
@@ -438,4 +442,4 @@ def _product_item(row: dict) -> dict:
             "complete": row["complete"], "best_seq": row["best_seq"], "defect_seqs": row["defect_seqs"] or [],
             "best_result_id": row["best_result_id"],
             "feedback_mode": row["feedback_mode"],
-            "feedback": row["feedback"], "feedback_at": _iso(row["feedback_at"])}
+            "feedback": row["feedback"], "feedback_at": _iso(row["feedback_at"]), "hmd_id": row["hmd_id"]}

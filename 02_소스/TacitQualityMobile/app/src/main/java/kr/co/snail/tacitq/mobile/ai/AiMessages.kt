@@ -44,6 +44,9 @@ sealed interface AiMsg {
     /** 면 검사 하나가 완료됨 — 서버가 정한 판정(§3.3) */
     data class ProductEnd(val product: AiProduct) : AiMsg
 
+    /** 다른 곳(웹·이력·다른 화면)에서 피드백이 바뀜 (2026-12-23, server/API.md §3.6) — M-07 최근 검사 카드에 반영한다 */
+    data class Feedback(val productId: String, val feedback: String, val feedbackAt: String?) : AiMsg
+
     data class Unknown(val raw: String) : AiMsg
 }
 
@@ -167,6 +170,7 @@ object AiMessages {
             "searching" -> AiMsg.Searching(o.str("reason"))
             "inspect" -> inspect(o)
             "product_end" -> AiMsg.ProductEnd(product(o))
+            "feedback" -> AiMsg.Feedback(o.str("product_id")!!, o.str("feedback")!!, o.str("feedback_at"))
             else -> AiMsg.Unknown(text)
         }
     } catch (e: Exception) {

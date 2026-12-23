@@ -11,6 +11,8 @@
 | `searching` | 제품이 안 보임 · 검수 장면이 아님 | 바뀔 때만 |
 | `inspect` | 제품이 보이는 프레임의 판정·제품 위치·결함 위치·면 | 제품이 보이는 동안 프레임마다 |
 | `product_end` | 끝난 면 검사의 판정(합격/불합격)·결함 종류·면 | 면 검사마다 한 번 |
+| `feedback` | 다른 곳(웹·이력)에서 바뀐 피드백 (§3.6) | 바뀔 때마다 |
+| 폰 상태 (앱 → 서버) | HMD 정보·연결·HMD 화면·설정 — 웹 화면용, HMD 고유 값은 기록에 (§5.3) | 바뀔 때와 5초마다 |
 | 피드백 (HTTP) | 맞음·틀림·확인필요 | 수동 모드에서 검사마다, 이력에서 언제든 (§4.4) |
 | 조회 (HTTP) | 결함 오버레이, 이력·사진, 요약·통계, 디스크 사용량 | 화면에 쓸 때 (§4) |
 
@@ -24,7 +26,8 @@
 
 | 메서드 | 경로 | 용도 | 답하는 서버 |
 |---|---|---|---|
-| `WebSocket` | `/ws?station=<station_id>&mode=<manual\|auto>` | 앱 → 서버 JPEG 프레임, 서버 → 앱 메시지 (§5) | detect |
+| `WebSocket` | `/ws?station=<station_id>&mode=<manual\|auto>` | 앱 → 서버 JPEG 프레임·폰 상태, 서버 → 앱 메시지 (§5) | detect |
+| `WebSocket` | `/watch` | 웹 화면 — 지금 폰의 상태·메시지·프레임 (§5.4, 보기 전용) | detect |
 | `POST` | `/predict` | 사진 한 장 판정 (확인용, 기록 없음 — `DEPLOY.md` §3.6) | detect |
 | `GET` | `/docs`, `/openapi.json` | 판정 서버 API 문서 | detect |
 | `GET` | `/results/{result_id}` | 저장된 결함 프레임의 판정 (§4.1) | dashboard |
@@ -214,6 +217,15 @@
 - 판정 규칙(서버): 8장 중 결함(NG) 프레임이 **2장 이상**이면 FAIL, 아니면 PASS.
 - **수동 모드**면 결과와 함께 피드백 버튼 3개(맞음·틀림·확인필요)를 띄운다 (§4.4). 누르기 전에 다음 `product_end`가 와도 이전 검사는 서버에 미입력으로 남고 이력에서 고친다.
 
+### 3.6 `feedback` — 다른 곳에서 바뀐 피드백 (2026-12-23)
+
+```json
+{ "state": "feedback", "product_id": "direct_c739fabd2f77-p0004", "feedback": "WRONG", "feedback_at": "2026-12-23T10:12:09.512+09:00" }
+```
+
+- 누가 바꾸든(웹 화면·이력·이 폰) `PUT /products/{id}/feedback`(§4.4)이 저장되면 지금 연결된 폰에 온다. 이 폰이 보낸 것도 다시 온다 — 같은 값이다.
+- 앱은 최근 검사 카드에 그 `product_id`가 있으면 피드백을 이 값으로 바꾼다. 없으면 무시한다.
+
 ---
 
 ## 4. 조회·피드백 (HTTP)
@@ -290,6 +302,7 @@
 - 응답 `200`: 바뀐 검사 (§4.6과 같은 모양, 변경 기록 포함). 같은 값을 다시 보내도 `200`이고 변경 기록은 늘지 않는다.
 - 처음 입력과 수정을 구분하지 않는다. 모드와 상관없이 **누구나 어느 검사든** 바꿀 수 있다 (인증 없음). 바꿀 때마다 서버가 변경 기록을 남긴다.
 - 피드백 값 5가지: `CORRECT`·`WRONG`·`UNSURE`(사람이 넣음), `NOT_ENTERED`(수동 모드 초기값 — 미입력), `NONE`(자동 모드 초기값 — 피드백 없음). 학습 라벨은 맞음 → 판정 그대로, 틀림 → 반대, 나머지 → 제외.
+- 저장되면 지금 폰(`feedback` 메시지, §3.6)과 웹 화면(§5.4)에 바로 알린다 (2026-12-23 — dashboard가 detect의 compose 내부 경로 `POST /internal/feedback`을 부른다. 밖에서는 열리지 않는다).
 
 ### 4.5 `GET /products` — 이력 목록
 
@@ -319,7 +332,7 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
       "started_at": "…", "ended_at": "…", "decision": "FAIL", "ai_decision": "NG", "defect_label": "칩찍힘",
       "frames": 8, "defect_frames": 2, "complete": false, "best_seq": 30, "defect_seqs": [30, 31],
       "best_result_id": "direct_c739fabd2f77-000030", "feedback_mode": "manual",
-      "feedback": "NOT_ENTERED", "feedback_at": null }
+      "feedback": "NOT_ENTERED", "feedback_at": null, "hmd_id": "a1b2c3d4e5f60718" }
   ],
   "next_before": "direct_c739fabd2f77-p0003"
 }
@@ -327,6 +340,7 @@ GET /products?station=ST-02&feedback=NOT_ENTERED,UNSURE&decision=FAIL&from=2026-
 
 - 최신 순. `next_before`가 `null`이면 마지막 페이지다.
 - `complete`는 면 검사 이전 기록에만 쓰인 필드다 — 지금 검사는 항상 `false`. 읽지 않는다.
+- `hmd_id`(2026-12-23)는 그 검사를 한 HMD의 고유 값 — 검사를 시작할 때 폰이 마지막으로 알려 준 폰 상태(§5.3)의 `hmd.id`(HMD HELLO의 `hmd_id`, HMD의 ANDROID_ID). 상태를 보내지 않는 옛 앱이거나 HMD를 아직 모르면 `null`. 시리얼 번호가 아니다 — HMD를 공장 초기화하면 바뀐다.
 - `incomplete=1`일 때 `ended_at`이 `null`인 항목은 진행 중이거나 서버가 기록 중 멈춘 검사다.
 
 ### 4.6 `GET /products/{product_id}` — 상세
@@ -441,10 +455,65 @@ ws://<서버>:8000/ws?station=ST-02&mode=manual
 | `4403` | `station`이 미등록이거나 빈 값 | 설정 오류 — 재시도하지 않는다 |
 | `4422` | `mode`가 manual·auto가 아님 | 설정 오류 — 재시도하지 않는다 |
 | `4503` | 서버 DB 장애 | 재연결 |
+| `4409` | 다른 폰이 `/ws`에 붙음 — **새 연결 우선** (2026-12-23, 폰·HMD는 한 쌍만 쓴다) | 재시도하지 않는다. 알리고 검사를 마감한다 (다시 붙으면 그 폰이 밀려난다) |
 | 연결 실패 `404` | 주소가 이 서버가 아님 (포트·경로 확인) | 설정 오류 — 재시도하지 않는다 |
 | 연결 실패 `502` · 그 밖의 끊김 | 판정 서버 재시작, 네트워크 단절 | 재연결 (새 세션) |
 
 - **재연결 간격**: 첫 재시도는 1초 뒤. 연속으로 실패하면 1초 → 2초 → 4초 → 5초로 늘리고 이후 5초마다 재시도한다. 연결에 성공하면 1초로 되돌린다.
+- 같은 폰이 다시 연결해도 새 연결이 앞 연결(서버에 아직 남아 있던 것)을 4409로 닫는다. 앱은 이미 버린 소켓이라 영향이 없다.
+
+### 5.3 폰 상태 — 앱 → 서버 글자 메시지 (2026-12-23)
+
+프레임(바이너리) 사이에 **글자(JSON) 메시지**로 보낸다. 값이 바뀌면 바로(0.5초 안), 안 바뀌어도 5초마다, 연결 직후에 보낸다. 서버는 웹 화면(§5.4)에 그대로 넘기고, `hmd.id`를 그 뒤 시작하는 면 검사 기록(`hmd_id`, §4.5)에 남긴다. 판정에는 쓰지 않는다.
+
+```json
+{
+  "type": "status", "v": 1,
+  "phone": { "app": "0.3.0(4)", "device": "SM-S931N-1a2b3c" },
+  "settings": { "station": "ST-02", "mode": "manual", "live_marks": true },
+  "hmd": { "ble": "HMD 연결됨", "connected": true, "peer": "HMD-1(AA:BB:CC:DD:EE:FF)", "video": true,
+           "name": "HMD-1", "id": "a1b2c3d4e5f60718", "proto": 2, "app": "0.3.0(3)", "camera": "정상",
+           "battery": 87, "charging": false, "battery_low": false, "video_url": "http://172.20.10.3:8080",
+           "protocol_mismatch": null },
+  "hud": { "screen": "H-01", "fields": { "part_no": "ST-02" }, "hint": { "text": "상면 검사 중", "tone": "INFO" },
+           "overlay": null, "result": { "decision": "FAIL", "label": "칩찍힘", "face": "상면" } },
+  "link": { "received": 1203, "sent": 1187 },
+  "alerts": []
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `v` | 메시지 모양 번호 (지금 1). 받는 쪽은 모르는 필드를 무시한다 |
+| `phone` | 폰 앱 버전 · 기기 이름(피드백 `device`와 같은 값) |
+| `settings` | M-01 입력값 — 스테이션 · 모드 · HMD 결함 원 |
+| `hmd` | BLE 연결 문구·연결 여부·붙은 HMD, HMD 영상 받는 중, HMD HELLO(이름·고유 값·쪽지 규격·앱 버전·카메라·배터리·충전·영상 주소 — 폰이 30초마다 다시 읽는다. 모르면 `null`), 규격 불일치 문구 |
+| `hud` | HMD에 보낸 마지막 화면 지시 · 진행 안내 · 예외 띠 · 직전 검사 결과 칸 (앱 M-07 따라 그리기와 같은 값). 결함 원은 `inspect`(§3.3)로 그린다 |
+| `link` | 이번 교대에 HMD에서 받은 장수 · 서버로 보낸 장수 (두 번 받아 빼면 초당 장수) |
+| `alerts` | 폰에서 확인을 기다리는 알림 창 문구 |
+
+- 64KB를 넘거나 깨졌거나 `type`이 `status`가 아닌 글자 메시지는 서버가 로그만 남기고 무시한다. 연결은 유지된다.
+
+### 5.4 `/watch` — 웹 화면 (2026-12-23)
+
+```
+ws://<서버>:8000/watch
+```
+
+지금 폰(§5.2 새 연결 우선 — 언제나 하나)의 상태·메시지·프레임을 보낸다. **보기 전용**이다 — 브라우저가 보내는 것은 읽고 버린다. 여러 브라우저가 함께 붙을 수 있다.
+
+| 메시지 (모두 JSON, `frame` 뒤에만 바이너리) | 내용 |
+|---|---|
+| `{"type": "hello", "phone", "status", "status_at", "recent"}` | 붙자마자 한 번. `phone`: 지금 폰 `{session_id, station, mode, opened_at}` 또는 `null`, `status`: 그 폰의 마지막 상태(§5.3) 또는 `null`, `recent`: 최근 면 검사 `product_end` 5건(새 것이 앞, 피드백 반영) |
+| `{"type": "phone", "phone"}` | 폰이 붙음(`phone` 객체) · 끊김(`null`) |
+| `{"type": "status", "status", "at"}` | 폰 상태가 옴 (§5.3) |
+| `{"type": "message", "message"}` | 폰에 보낸 `searching`·`inspect`·`product_end` 그대로 (§3) |
+| `{"type": "frame", "seq"}` + 바이너리 JPEG | 서버가 처리한 프레임. `seq`는 `inspect.seq`와 같다 — 같은 `seq`의 `inspect`가 먼저 온다 (결함 상자를 그 프레임 위에 그린다) |
+| `{"type": "feedback", "product_id", "feedback", "feedback_at"}` | 피드백이 바뀜 (§3.6) |
+
+- 메시지는 빠짐없이 차례대로 보내고, **프레임은 최신 1장만** 남긴다 — 느린 브라우저는 프레임을 건너뛴다. 메시지가 300개 넘게 밀리면 서버가 close `1013`으로 닫는다 — 다시 붙으면 `hello`부터 받는다.
+- 웹 영상의 초당 장수는 서버가 처리한 속도다 (폰 화면은 HMD가 보낸 장수 그대로라 더 많을 수 있다).
+- 인증이 없다 (§8) — 사내망에서만 연다.
 
 ---
 
@@ -484,6 +553,9 @@ ws://<서버>:8000/ws?station=ST-02&mode=manual
 - [ ] `station`·`mode`를 쿼리로 보내고, 첫 `searching`을 연결 성공으로 본다 (§5.1)
 - [ ] 프레임은 JPEG 바이너리, 초당 10장 이하, 앞 장이 나가는 중이면 새 장을 버린다 (§5.1)
 - [ ] `4403`·`4422`·`404`는 설정 오류로 표시하고 재시도하지 않는다. 그 밖의 끊김은 1→2→4→5초 간격으로 재연결 (§5.2)
+- [ ] `4409`(다른 폰이 붙음)는 재시도하지 않고 알린 뒤 검사를 마감한다 (§5.2)
+- [ ] 폰 상태를 글자 메시지로 — 바뀌면 바로, 5초마다, 연결 직후 (§5.3)
+- [ ] `feedback` 메시지로 최근 검사 카드의 피드백을 바꾼다 (§3.6)
 - [ ] `inspect`의 `detections`를 크게 표시하고 0.5초 유지, `searching`이면 지운다 (§3.4)
 - [ ] `product_end`의 `decision`(PASS/FAIL)으로 결과를 보여 주고, 수동 모드면 맞음·틀림·확인필요 → `PUT /products/{id}/feedback` (`source: live`) (§3.5·§4.4)
 - [ ] 이력·요약·통계: `GET /products`·`/summary`·`/stats`, 면·결함 이름은 `GET /classes` — 이름을 하드코딩하지 않는다 (§4.5~§4.11)

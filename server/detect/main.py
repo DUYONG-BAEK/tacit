@@ -29,6 +29,13 @@ WebSocket /ws — 앱이 프레임(JPEG 등 이미지 바이너리)을 계속 �
 /ws?mode=manual|auto — 피드백 모드 (없으면 auto). 다른 값이면 close 4422.
 /ws?station=<station_id> — 값이 있으면(빈 값 포함) DB stations에 등록됐는지 검증한다. 미등록이면 close 4403,
 DB 장애면 4503.
+폰 → 서버 글자 메시지 {"type": "status", …} (2026-12-23) — 폰 상태(HMD HELLO·연결·HMD 화면·설정). 웹에 보이고,
+hmd.id는 그 뒤 시작하는 면 검사 기록(products.hmd_id)에 남긴다. 모르는 글자 메시지는 로그만 남기고 무시한다.
+새 연결 우선 (2026-12-23): 폰·HMD는 한 쌍만 쓰므로 새 /ws가 붙으면 앞 연결을 close 4409로 닫는다 (live.py).
+서버 → 폰 {"state": "feedback", "product_id", "feedback", "feedback_at"} — 다른 곳(웹·이력)에서 피드백이 바뀜.
+
+WebSocket /watch (2026-12-23) — 웹 화면. 지금 폰의 상태·/ws 메시지·처리한 프레임을 보낸다 (보기 전용, live.py · API.md §5.4).
+POST /internal/feedback — dashboard가 피드백 저장 뒤 알린다 (compose 내부 전용, 프록시가 밖으로 열지 않는다).
 
 로그 (DEPLOY.md §4.1): 요청·결과를 logs/<날짜>.jsonl에 한 줄씩 남긴다 (stdout에도 같은 줄, common/eventlog.py).
 /ws 연결은 ws_open, ws_stats(5초 — ws_stats.py), ws_message(OK inspect가 아닌 메시지), ws_close(누적·끊긴 이유)를 남긴다.
@@ -40,19 +47,22 @@ import asyncio
 import base64
 import datetime
 import io
+import json
 import threading
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from PIL import Image
+from pydantic import BaseModel
 from ultralytics import YOLO, settings
 
 import db
 import detect
+import live as live_mod
 import stream
 import ws_stats
 from eventlog import log_event, now_iso
@@ -72,6 +82,11 @@ pd_lock = threading.Lock()
 qi_lock = threading.Lock()
 
 SAVE_INTERVAL_S = 1.0  # 결함 프레임 저장 간격 (연결마다). API.md
+REPLACED_CODE = 4409  # 새 /ws가 붙어 밀려난 연결 (새 연결 우선, 2026-12-23). 앱은 다시 연결하지 않고 검사를 마감한다
+STATUS_MAX_CHARS = 65536  # 폰 상태 메시지 길이 상한 — 넘으면 무시
+
+# 지금 폰 · 웹 화면 (live.py). 이벤트 루프 하나에서만 쓴다
+live = live_mod.Live()
 
 FRAME_JPEG_QUALITY = 90  # 제품 프레임 사진 (받은 프레임이 JPEG가 아닐 때)
 
@@ -256,11 +271,11 @@ def save_frame(fields: dict, data: bytes, image: np.ndarray, message: dict, wall
         log_event("db_error", where="insert_frame", error=f"{type(e).__name__}: {e}")
 
 
-def start_product(fields: dict, product_id: str, face: str, wall: str) -> None:
-    """면 검사 행을 넣는다 (그 검사의 첫 프레임 기록보다 먼저, 같은 writer에서)."""
+def start_product(fields: dict, product_id: str, face: str, wall: str, hmd_id: str | None) -> None:
+    """면 검사 행을 넣는다 (그 검사의 첫 프레임 기록보다 먼저, 같은 writer에서). hmd_id는 검사를 시작할 때 폰이 알려 준 HMD."""
     try:
         db.insert_product(product_id, fields["session"], fields["station"], fields["mode"], face, wall,
-                          initial_feedback(fields["mode"]), MODEL_ID)
+                          initial_feedback(fields["mode"]), MODEL_ID, hmd_id)
     except Exception as e:
         log_event("db_error", where="insert_product", error=f"{type(e).__name__}: {e}")
 
@@ -317,6 +332,11 @@ async def stream_endpoint(ws: WebSocket) -> None:
     # products = 시작한 면 검사 수 = done(완료) + incomplete(끊김, 연결 종료 포함)
     counts = {"saved": 0, "products": 0, "done": 0, "incomplete": 0}
     log_event("ws_open", **log_fields, peer=ws.client.host if ws.client else None)
+    # 새 연결 우선 — 앞 폰의 연결은 그 처리 루프가 깨어나 close 4409로 닫는다 (live.py)
+    phone = live_mod.Phone(session_id, station, mode, now_iso())
+    old = live.claim(phone)
+    if old is not None:
+        log_event("ws_replace", **log_fields, replaced=old.session_id)
     # sessions.source·client는 지난 기록과 같은 값으로 채운다 (지금은 연결 방식이 하나다)
     await db_call(db.open_session, session_id, station, "direct", None, mode, CONFIG)
 
@@ -349,14 +369,34 @@ async def stream_endpoint(ws: WebSocket) -> None:
     latest_rx: tuple[float, int] = (0.0, 0)
     arrived = asyncio.Event()
 
+    def on_text(text: str) -> None:
+        """폰 → 서버 글자 메시지 (2026-12-23). 지금은 폰 상태 {"type": "status", …} 하나. 깨진 것·모르는 것은 로그만."""
+        try:
+            body = json.loads(text) if len(text) <= STATUS_MAX_CHARS else None
+        except ValueError:
+            body = None
+        if not (isinstance(body, dict) and body.get("type") == "status"):
+            log_event("ws_text_ignored", **log_fields, chars=len(text), text=text[:200])
+            return
+        before = (phone.status is None, phone.hmd_id())
+        live.set_status(phone, body, now_iso())
+        if before != (False, phone.hmd_id()):  # 첫 상태·HMD가 바뀔 때만 (상태는 5초마다 온다)
+            log_event("phone_status", **log_fields, hmd_id=phone.hmd_id(), status=body)
+
     async def receive() -> None:
         nonlocal latest, latest_seq, latest_rx
         while True:
-            latest = await ws.receive_bytes()
-            latest_seq += 1
-            latest_rx = (time.monotonic(), round(time.time() * 1000))
-            stats.on_receive(len(latest), latest_rx[0])
-            arrived.set()
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
+            if message.get("bytes") is not None:  # 프레임
+                latest = message["bytes"]
+                latest_seq += 1
+                latest_rx = (time.monotonic(), round(time.time() * 1000))
+                stats.on_receive(len(latest), latest_rx[0])
+                arrived.set()
+            elif message.get("text") is not None:
+                on_text(message["text"])
 
     async def report() -> None:
         """STATS_S초마다 ws_stats 한 줄 (연결이 끝나면 취소된다)."""
@@ -374,10 +414,19 @@ async def stream_endpoint(ws: WebSocket) -> None:
     try:
         while True:
             waiter = asyncio.create_task(arrived.wait())
-            await asyncio.wait({receiver, waiter}, return_when=asyncio.FIRST_COMPLETED)
+            kicker = asyncio.create_task(phone.wake.wait())  # 밀려남 · 폰에 보낼 메시지 (live.py)
+            await asyncio.wait({receiver, waiter, kicker}, return_when=asyncio.FIRST_COMPLETED)
             waiter.cancel()
+            kicker.cancel()
             if receiver.done():  # 앱이 연결을 끊음
                 break
+            if phone.replaced:  # 다른 폰이 붙음 — 새 연결 우선
+                with suppress(Exception):
+                    await ws.close(code=REPLACED_CODE)
+                break
+            phone.wake.clear()
+            pushed = list(phone.outbox)  # 피드백 변경 등 — 프레임과 상관없는 메시지
+            phone.outbox.clear()
             messages = []
             rx_mono = None
             if arrived.is_set():
@@ -419,7 +468,7 @@ async def stream_endpoint(ws: WebSocket) -> None:
                         if started:
                             counts["products"] += 1
                             writes.put_nowait((start_product, log_fields, inspection.product_id, inspection.face,
-                                               inspection.started_at))
+                                               inspection.started_at, phone.hmd_id()))
                         # inspect를 먼저 보내고 기록은 뒤에서 한다 — 오버레이 인코딩(4K 약 90ms)·사진 압축이 전송을 늦추지 않게.
                         # 이 뒤로 message를 바꾸지 않는다 (기록 스레드와 전송이 같은 dict를 읽는다)
                         writes.put_nowait((save_frame, log_fields, data, image, message, wall, timing))
@@ -427,7 +476,12 @@ async def stream_endpoint(ws: WebSocket) -> None:
                         if done:  # 같은 면 INSPECT_FRAMES장 — 판정을 앱에 보낸다
                             finish(done)
                             messages.append(done)
+                    live.publish(phone, seq, data, messages)  # 웹 화면 (/watch) — 처리한 프레임과 그 메시지
             try:
+                for message in pushed:
+                    await ws.send_json(message)
+                    stats.on_sent(message["state"], None, time.monotonic())
+                    log_event("ws_message", **log_fields, message=message)
                 for message in messages:
                     await ws.send_json(message)
                     stats.on_sent(message["state"], rx_mono, time.monotonic())
@@ -442,6 +496,7 @@ async def stream_endpoint(ws: WebSocket) -> None:
         error = e
         raise
     finally:
+        live.release(phone)
         reporter.cancel()
         if not receiver.done():
             receiver.cancel()
@@ -453,6 +508,8 @@ async def stream_endpoint(ws: WebSocket) -> None:
                 close = {"by": "client", "error": f"{type(gone).__name__}: {gone}"}
         if close is None and error is not None:
             close = {"by": "server", "error": f"{type(error).__name__}: {error}"}
+        if phone.replaced:  # 새 연결에 밀려남 (close 4409)
+            close = {"by": "replaced", "code": REPLACED_CODE}
         end = inspections.close(now_iso())  # 진행 중인 검사는 disconnect로 끝낸다 (앱에는 못 보낸다)
         if end:
             finish(end)
@@ -465,3 +522,49 @@ async def stream_endpoint(ws: WebSocket) -> None:
                    **counts, "error": f"{type(error).__name__}: {error}" if error else None, "close": close}
         await db_call(db.close_session, session_id, summary)  # 연결 통계를 DB sessions.stats에도 (2026-11-09)
         log_event("ws_close", **log_fields, **summary)
+
+
+@app.websocket("/watch")
+async def watch_endpoint(ws: WebSocket) -> None:
+    """웹 화면 (2026-12-23) — 지금 폰의 상태·/ws 메시지·처리한 프레임 (live.py, API.md §5.4). 보기 전용:
+    브라우저가 보내는 것은 읽고 버린다 (끊김을 알려고 읽는다). 너무 밀린 웹은 close 1013 — 다시 붙으면 hello부터 받는다."""
+    await ws.accept()
+    watcher = live.watch()
+    peer = ws.client.host if ws.client else None
+    log_event("watch_open", peer=peer, watchers=len(live.watchers))
+
+    async def drain() -> None:
+        while (await ws.receive())["type"] != "websocket.disconnect":
+            pass
+
+    reader = asyncio.create_task(drain())
+    sender = asyncio.create_task(watcher.run(ws))
+    reason = "client"
+    try:
+        done, _ = await asyncio.wait({reader, sender}, return_when=asyncio.FIRST_COMPLETED)
+        if sender in done:
+            if sender.exception() is not None:  # 보내기 실패 — 브라우저가 끊음
+                reason = f"send_failed: {type(sender.exception()).__name__}"
+            else:
+                reason = sender.result()
+                with suppress(Exception):
+                    await ws.close(code=1013)
+    finally:
+        for t in (reader, sender):
+            t.cancel()
+        live.unwatch(watcher)
+        log_event("watch_close", peer=peer, reason=reason, watchers=len(live.watchers))
+
+
+class FeedbackChange(BaseModel):
+    product_id: str
+    feedback: str
+    feedback_at: str | None = None
+
+
+@app.post("/internal/feedback")
+async def internal_feedback_endpoint(body: FeedbackChange) -> dict:
+    """dashboard가 피드백을 저장한 뒤 부른다 — 지금 폰(/ws)과 웹(/watch)에 알린다. compose 내부 전용
+    (프록시가 /internal을 밖으로 넘기지 않는다). async: live는 이벤트 루프에서만 쓴다."""
+    live.feedback(body.model_dump())
+    return {"ok": True}

@@ -10,6 +10,11 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
    AI 서버 주소는 프록시 주소 하나(포트 8000) — 영상·이력·통계 모두 이 주소. 스테이션 ST-02
    HMD 프레임을 받는 대로 보냄(앞 장이 나가는 중이면 버림)
    서버 규격: server/API.md (searching / inspect / product_end, 피드백·이력·요약·통계 API)
+   폰 상태(2026-12-23): 폰이 /ws 로 HMD 정보(HELLO)·연결·HMD 화면·설정을 글자 메시지로 함께 보낸다(5초마다·바뀔 때).
+   서버는 웹 화면에 넘기고 HMD 고유 값(hmd_id)을 검사 기록에 남긴다. 폰·HMD 는 한 쌍만 쓰므로 새 연결 우선 —
+   다른 폰이 붙으면 앞 폰은 close 4409 로 닫히고 검사를 마감한다. 피드백은 어디서 바꾸든 폰·웹에 바로 반영
+ - 웹(2026-12-23 계획, web/PLAN.md): 앱과 동시에 쓰는 보기 화면 — 실시간(영상·판정·HMD 상태) · 이력 · 통계.
+   AI 서버의 /watch(실시간)와 조회 API 를 쓴다. 엣지 서버에 따로 띄우는 compose(:80)
  - 모바일에서 HMD: BLE 쪽지 규격 2 (화면 지시 SHOW, 살아 있음 PING, 진행 안내 HINT, 실시간 결함 LIVE, 직전 검사 결과 RESULT,
    HMD → 폰: 수신 확인 ACK, HELLO(쪽지 규격 번호·HMD 앱 버전·영상 주소·카메라 상태·배터리·HMD 이름·고유 값 — 폰이 30초마다 다시 읽음))
    규격 번호가 다르면(한쪽 앱만 업데이트) 폰이 알림 창으로 알린다. 규격표: 설계서 3장 "BLE 쪽지 규격"
@@ -45,9 +50,11 @@ HMD(RealWear Navigator 520) 카메라 영상을 모바일(Android)이 받아 AI 
    (만드는 스크립트: 02_소스/TacitQualityMobile/doc/ppt/2612_월례회의_만들기.py, 화면 재현: img_src/2612_화면재현.html)
    두 html 은 02_소스/TacitQualityMobile/doc 의 build.py 로 만든 사본입니다 (sections/*.html 을 고친 뒤 build)
 
+web (웹 화면 — 2026-12-23 지금은 계획서 web/PLAN.md 만. React + Vite + TypeScript, 따로 띄우는 docker compose, nginx :80)
+
 server (엣지 서버 — docker compose 로 컨테이너 4개. 구성·배포는 DEPLOY.md(업데이트 §5.1), 앱 연동 규격은 API.md)
  - proxy/: 리버스 프록시 설정(nginx) — 앱이 들어오는 유일한 입구 :8000, 경로별로 detect·dashboard 에 넘김
- - detect/: 판정 서버 (LD·PD·QI, /ws, /predict, 면 검사 판정, 사진 저장, GPU)
+ - detect/: 판정 서버 (LD·PD·QI, /ws, /predict, 면 검사 판정, 사진 저장, GPU, 지금 폰·웹 화면 /watch — live.py)
  - dashboard/: 조회 서버 (피드백·이력·요약·통계·사진·디스크 API)
  - common/: detect·dashboard 공용 코드 (DB, 로그, 이미지, 모델 파일명)
  - anomaly/, agent/: 이상탐지 · LLM 에이전트 (추가 예정, 지금은 빈 폴더)

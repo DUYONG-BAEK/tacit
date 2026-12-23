@@ -9,6 +9,7 @@
     GET  /results/<result_id>/overlay       오버레이 이미지 (results/<날짜>/<result_id>/overlay.jpg)
 제품·피드백·통계·저장소:
     PUT  /products/<id>/feedback            피드백 입력·수정 {"value", "source", "device"}
+                                            저장 뒤 detect(/internal/feedback)에 알린다 — 지금 폰·웹 화면에 바로 보인다 (2026-12-23)
     GET  /products                          이력 목록 (station, from, to, feedback, decision, limit, before, incomplete)
     GET  /products/<id>                     제품 상세 (변경 기록 포함)
     GET  /products/<id>/frames              제품의 프레임 목록 (offset, limit)
@@ -30,6 +31,7 @@ import re
 import shutil
 import threading
 import time
+import urllib.request
 from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,6 +49,8 @@ from image import draw, read_image
 from model_files import PD_MODEL, QI_MODEL
 
 STORAGE_SCAN_S = 300  # /storage 용량 계산 간격
+DETECT_URL = os.environ.get("DETECT_URL", "http://detect:8000")  # 피드백 변경 알림 (compose 내부 주소)
+NOTIFY_TIMEOUT_S = 1.0
 
 PRODUCT_FRAME_DIR = Path("product_frames")  # 제품 프레임 사진 (detect가 쓴다)
 RESULT_DIR = Path("results")  # 결과 오버레이 (detect가 쓴다)
@@ -104,7 +108,21 @@ def feedback_endpoint(product_id: str, body: FeedbackIn) -> dict:
     if product is None:
         raise HTTPException(status_code=404, detail="제품이 없습니다.")
     log_event("feedback", product_id=product_id, value=body.value, source=body.source, device=body.device)
+    notify_feedback(product)
     return product
+
+
+def notify_feedback(product: dict) -> None:
+    """피드백 변경을 detect에 알린다 → 지금 폰(/ws)과 웹(/watch). 실패해도 저장은 끝났다 — 로그만 남긴다
+    (detect가 다시 뜨는 중이면 폰·웹은 다음 조회 때 새 값을 본다)."""
+    body = json.dumps({"product_id": product["product_id"], "feedback": product["feedback"],
+                       "feedback_at": product["feedback_at"]}).encode()
+    req = urllib.request.Request(DETECT_URL + "/internal/feedback", data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=NOTIFY_TIMEOUT_S).close()
+    except Exception as e:
+        log_event("feedback_notify_error", product_id=product["product_id"], error=f"{type(e).__name__}: {e}")
 
 
 def _range(from_, to, from_hour, to_hour):

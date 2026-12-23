@@ -160,4 +160,11 @@ class AiMessagesTest {
         val c = AiMessages.parseClasses("""{"faces":["엣지","상면","하면비닐"],"defects":["칩찍힘","크랙"]}""")
         assertEquals(listOf("엣지", "상면", "하면비닐"), c.faces); assertEquals(listOf("칩찍힘", "크랙"), c.defects)
     }
+
+    @Test fun 다른_화면에서_바뀐_피드백() {
+        assertEquals(AiMsg.Feedback("abc-p0002", "WRONG", "2026-12-23T10:00:00.000+09:00"),
+            AiMessages.parse("""{"state":"feedback","product_id":"abc-p0002","feedback":"WRONG","feedback_at":"2026-12-23T10:00:00.000+09:00"}"""))
+        assertEquals(AiMsg.Feedback("p", "CORRECT", null), AiMessages.parse("""{"state":"feedback","product_id":"p","feedback":"CORRECT","feedback_at":null}"""))
+        assertTrue("필수 값이 없으면 모르는 메시지", AiMessages.parse("""{"state":"feedback","product_id":"p"}""") is AiMsg.Unknown)
+    }
 }

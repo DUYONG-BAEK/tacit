@@ -56,6 +56,7 @@ internal class LinkLog(private val tag: String) {
                 CommLog.i(AI, tag, "면 검사 ${p.productId} ${p.face ?: "-"} ${p.decision}(${p.aiDecision}${p.defectLabel?.let { " $it" } ?: ""}) · " +
                     "프레임 ${p.frames}장(결함 ${p.defectFrames}) · ${p.endReason}")
             }
+            is AiMsg.Feedback -> CommLog.i(AI, tag, "피드백 바뀜(다른 화면) ${msg.productId} → ${msg.feedback}")
             is AiMsg.Unknown -> { nUnknown.incrementAndGet(); lastUnknown = text.take(200) }
         }
     }

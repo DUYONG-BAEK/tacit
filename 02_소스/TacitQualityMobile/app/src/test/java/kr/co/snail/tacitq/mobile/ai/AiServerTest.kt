@@ -14,6 +14,8 @@ class AiServerTest {
         assertNull(AiServer.wsHandshakeError(500, "http://x:8000"))
         assertTrue(AiServer.wsCloseError(4403)!!.contains("스테이션"))
         assertTrue(AiServer.wsCloseError(4422) != null)
+        assertTrue("다른 폰에 밀려남 — 다시 연결하지 않는다", AiServer.wsCloseError(AiServer.REPLACED)!!.contains("다른 폰"))
+        assertEquals(4409, AiServer.REPLACED)
         assertNull("4503 은 다시 연결", AiServer.wsCloseError(4503))
         assertNull(AiServer.wsCloseError(1000))
     }

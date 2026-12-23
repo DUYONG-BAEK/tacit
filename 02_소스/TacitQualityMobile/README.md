@@ -29,6 +29,9 @@ AiFlow ─┬─ 진행 안내 → BLE HINT · 결함 프레임 → BLE LIVE →
 | 서버 주소 | 엣지 서버 프록시 주소 하나(포트 8000, `AiServer.PORT`). 영상 `/ws`, 이력·통계 등 HTTP 도 같은 주소 — 프록시가 경로로 나눈다 (`server/proxy/nginx.conf`) |
 | HMD 쪽지 규격 | 2 (`hmd/HmdProtocol.kt` = HMD `protocol/Wire.kt` PROTOCOL). 연결마다 HELLO 로 비교, 다르면 알림 창 · 견본 시험 `ProtocolSamplesTest` |
 | 재연결 | 1 → 2 → 4 → 5초, 시도 마감 10초 (`ai/Reconnect.kt`) |
+| 폰 상태 (2026-12-23) | `/ws` 글자 메시지 `{"type":"status"}` — HMD HELLO(고유 값·배터리·카메라·규격)·연결·HMD 화면·설정·알림. 바뀌면 0.5초 안, 아니면 5초마다, 연결 직후 (`ai/PhoneStatus.kt` · `AiDirectLink`). 서버가 웹 화면에 넘기고 HMD 고유 값을 검사 기록(`products.hmd_id`)에 남긴다 — `server/API.md` §5.3 |
+| 새 연결 우선 (2026-12-23) | 다른 폰이 서버에 붙으면 서버가 이 폰을 close 4409 로 닫는다 → 다시 연결하지 않고 알림 창 + 검사 마감(`AiServer.REPLACED`) |
+| 피드백 동기화 (2026-12-23) | 웹·이력 등 다른 곳에서 피드백이 바뀌면 서버가 `{"state":"feedback"}` 을 보낸다 → M-07 최근 검사 카드에 반영(`InspectionService.applyFeedback`) |
 | 판정 | 서버 `product_end.decision` 그대로 (PASS 합격 · FAIL 불합격, 원판정 `ai_decision` 따로) |
 
 ## 구조
@@ -46,6 +49,7 @@ app/src/main/java/kr/co/snail/tacitq/mobile/
 │   ├── LinkLog.kt               통신 로그 5초 요약
 │   ├── LatencyMeter.kt          구간 지연 (순수)
 │   ├── AiResultsApi.kt          GET /results/{id} · 오버레이 · 피드백 · 이력 · 요약 · 통계 · 프레임 사진 · 저장소
+│   ├── PhoneStatus.kt           폰 상태 메시지 (웹 화면용 — HMD 정보·연결·HMD 화면·설정, 2026-12-23)
 │   └── DefectCrop.kt · DefectLoader.kt   결함 확대 영역 · 이미지 불러오기
 ├── core/                        상태기계 (안드로이드 모름) — Event · Effect · Sampler · Screens · State · StateMachine
 ├── hmd/

@@ -28,15 +28,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kr.co.snail.tacitq.mobile.BuildConfig
 import kr.co.snail.tacitq.mobile.R
 import kr.co.snail.tacitq.mobile.core.Profile
 import kr.co.snail.tacitq.mobile.core.Screens
 import kr.co.snail.tacitq.mobile.ai.AiBox
 import kr.co.snail.tacitq.mobile.ai.AiDirectLink
 import kr.co.snail.tacitq.mobile.ai.AiLink
+import kr.co.snail.tacitq.mobile.ai.AiMsg
 import kr.co.snail.tacitq.mobile.ai.AiProduct
 import kr.co.snail.tacitq.mobile.ai.LiveMark
+import kr.co.snail.tacitq.mobile.ai.PhoneStatus
 import kr.co.snail.tacitq.mobile.relay.DevSettings
 import kr.co.snail.tacitq.mobile.relay.HmdVideoSource
 import kr.co.snail.tacitq.mobile.relay.StreamRelay
@@ -197,12 +201,25 @@ class InspectionService : LifecycleService() {
         val onProduct: (AiProduct) -> Unit = { p -> showProduct(p, settings.feedbackMode) }
         // 설정 오류(주소·스테이션)·응답 없음 — 알림 창(확인을 누를 때까지)
         val onAlert: (String) -> Unit = { alert(it) }
-        val ai: AiLink =
-            AiDirectLink(settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode, onHint, onLive, onProduct, onAlert)
+        // 다른 곳(웹·이력)에서 피드백이 바뀜 — 최근 검사 카드에 반영(2026-12-23)
+        val onFeedback: (AiMsg.Feedback) -> Unit = ::applyFeedback
+        // 다른 폰이 검사를 시작함(새 연결 우선) — 알림 창은 AiDirectLink 가 띄운다. 검사를 마감해 앱이 다시 떠도 이어 가지 않게(shiftActive)
+        val onReplaced: () -> Unit = {
+            CommLog.w(CommLog.Ch.AI, TAG, "다른 폰이 검사를 시작함(close 4409) — 이 폰의 검사를 마감합니다")
+            stop(this)                                            // 마감은 메인 스레드(onStartCommand)에서
+        }
+        val ai: AiLink = AiDirectLink(settings.aiUrl, settings.stationId, toEngine, profile, settings.feedbackMode,
+            onHint, onLive, onProduct, onAlert, onFeedback, onReplaced)
+        // 폰 상태 — 웹 화면용으로 서버에 보낸다(2026-12-23). 바뀜 비교·보내는 때는 AiDirectLink. 검사 중에 바뀌지 않는 값은 한 번만 읽는다
+        val fixed = PhoneStatusFixed(
+            phoneApp = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})", device = settings.deviceLabel,
+            station = settings.stationId, mode = settings.feedbackMode, liveMarks = settings.liveMarks,
+        )
         CommLog.i(CommLog.Ch.AI, TAG, "교대 시작 $sessionId · AI 서버 ${settings.aiUrl} · 스테이션 ${settings.stationId}")
         CommLog.i(CommLog.Ch.HMD, TAG, "교대 시작 $sessionId · HMD 영상 주소 ${this.hmdUrl.ifBlank { "(없음 — BLE 로 HMD 가 알려 줄 때까지 대기)" }}")
         relayJob = ioScope.launch {
             launch { ai.run() }
+            launch { while (isActive) { ai.updateStatus(phoneStatus(fixed)); delay(STATUS_POLL_MS) } }
             launch {
                 HmdVideoSource({ this@InspectionService.hmdUrl }, { seq, at, data, codec, key ->
                     ai.offer(seq, at, data, codec, key)
@@ -241,6 +258,34 @@ class InspectionService : LifecycleService() {
     private fun sendHint(text: String, tone: String) {
         hudHint.value = text to tone
         hintOut.trySend(HintWire.encode(text, tone))
+    }
+
+    /** 서버가 알린 피드백 변경(웹·이력 등) — 최근 검사 카드의 값을 바꾼다. 이 폰이 보낸 것도 다시 오지만 같은 값이라 그대로다 */
+    private fun applyFeedback(f: AiMsg.Feedback) {
+        recentProducts.update { list ->
+            list.map { c ->
+                if (c.product.productId != f.productId) c
+                else c.copy(product = c.product.copy(feedback = f.feedback, feedbackAt = f.feedbackAt), sent = f.feedback, error = null)
+            }
+        }
+    }
+
+    /** 검사 중에 바뀌지 않는 폰 상태 값 (M-01 입력칸은 검사 중 잠긴다) */
+    private class PhoneStatusFixed(val phoneApp: String, val device: String, val station: String, val mode: String, val liveMarks: Boolean)
+
+    /** 지금 폰 상태 — M-01·M-07 이 보는 값과 같다 */
+    private fun phoneStatus(f: PhoneStatusFixed): PhoneStatus {
+        val hello = hmdInfo.value
+        val screen = hudScreen.value
+        return PhoneStatus(
+            phoneApp = f.phoneApp, device = f.device, station = f.station, mode = f.mode, liveMarks = f.liveMarks,
+            hmdBle = hmdBle.value, hmdConnected = hmdBle.value == HMD_BLE_OK, hmdPeer = hmdPeer.value, hmdVideo = hmdVideo.value,
+            hmd = hello, protocolMismatch = hello?.let { HmdProtocol.mismatch(it) },
+            hudScreen = screen?.screen, hudFields = screen?.fields ?: emptyMap(),
+            hint = hudHint.value, overlay = hudOverlay.value,
+            result = hudResult.value?.let { PhoneStatus.Result(it.decision, it.label, it.face) },
+            alerts = alerts.value,
+        )
     }
 
     /** HMD 직전 검사 결과 칸 — 다음 결과까지 유지. M-07 따라 그리기에도 */
@@ -498,6 +543,8 @@ class InspectionService : LifecycleService() {
         /** 최근 면 검사 — 새 것이 앞, 최대 [RECENT]건. 더 오래된 것은 M-05 이력(서버) */
         val recentProducts = MutableStateFlow<List<ProductCard>>(emptyList())
         const val RECENT = 5
+        /** 폰 상태를 다시 만드는 간격 — 바뀌었으면 AiDirectLink 가 다음 tick 에 보낸다 */
+        private const val STATUS_POLL_MS = 500L
 
         fun start(ctx: Context, hmdUrl: String) {
             ctx.startForegroundService(

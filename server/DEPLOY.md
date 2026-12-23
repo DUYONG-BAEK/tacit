@@ -21,13 +21,15 @@ LD(검수장면 판정) → PD(제품 탐지) → QI(불량 탐지) 세 YOLO 모
 ## 1. 구성
 
 ```
-헤드마운트 카메라 → 앱 ── JPEG(WebSocket) · HTTP ──▶ proxy :8000 ─┬─ /ws, /predict, /docs ─────────────▶ detect (GPU)
+헤드마운트 카메라 → 앱 ── JPEG(WebSocket) · HTTP ──▶ proxy :8000 ─┬─ /ws, /watch, /predict, /docs ─────▶ detect (GPU)
                                                                    ├─ /results, /products, /summary,
                                                                    │  /stats, /classes, /storage ─────▶ dashboard
                                                                    └─ /health (프록시가 직접 답한다)
 detect: 프레임마다 LD ─(검수장면)─▶ PD ─(제품 있음)─▶ QI ─▶ inspect (프레임마다) ─▶ 면 검사 (같은 면 연속 8장) ─▶ product_end
         제품 프레임은 전부 사진 저장, 결함 프레임은 1초에 1장 오버레이 ─▶ db 기록
 dashboard: db·저장 파일을 읽어 이력·사진·요약·통계·디스크 사용량을 답한다. 피드백(PUT)도 받는다
+           피드백을 저장하면 detect에 알린다 (compose 내부 POST /internal/feedback → 지금 폰·웹 화면)
+웹 화면(2026-12-23, 저장소 web/ — 따로 띄우는 compose, :80): /watch(지금 폰의 상태·메시지·프레임)와 조회 API를 이 :8000으로 쓴다
 ```
 
 앱은 주소 하나(`http://<서버>:8000`)만 쓴다. 외부에 여는 포트는 프록시의 8000 하나다. 나머지 컨테이너는 compose 내부 네트워크로만 서로 붙는다.
@@ -35,8 +37,8 @@ dashboard: db·저장 파일을 읽어 이력·사진·요약·통계·디스크
 | 컨테이너 (compose 서비스) | 이미지 | 역할 | GPU |
 |---|---|---|---|
 | `proxy` | `nginx:1.27-alpine` + `proxy/nginx.conf` | 유일한 입구 :8000. 경로별로 detect·dashboard에 넘긴다 | — |
-| `detect` | `edge-detect` (`detect/Dockerfile`) | LD·PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, 사진·오버레이 저장, DB 기록, DB 스키마 생성 | 1장 (0번) |
-| `dashboard` | `edge-dashboard` (`dashboard/Dockerfile`) | 조회 `/results*`·`/products*`·`/summary`·`/stats`·`/classes`·`/storage`, 피드백 기록 | — |
+| `detect` | `edge-detect` (`detect/Dockerfile`) | LD·PD·QI 추론, 면 검사 판정, `/ws`, `/predict`, 사진·오버레이 저장, DB 기록, DB 스키마 생성. 지금 폰(새 연결 우선 — 4409)·폰 상태·웹 화면 `/watch` (`detect/live.py`, 2026-12-23) | 1장 (0번) |
+| `dashboard` | `edge-dashboard` (`dashboard/Dockerfile`) | 조회 `/results*`·`/products*`·`/summary`·`/stats`·`/classes`·`/storage`, 피드백 기록 → detect에 알림(`DETECT_URL`, 기본 `http://detect:8000`) | — |
 | `db` | `postgres:17` | 검사·프레임·결함 프레임·피드백 기록 (§4.3) | — |
 
 - compose 프로젝트 이름은 `edge`다 (`compose.yaml`). 이미지 이름이 `edge-detect`·`edge-dashboard`가 된다.
@@ -215,6 +217,10 @@ stream_out/                       시험 클라이언트 출력 (지워도 된�
 | `predict` | detect | `/predict` 요청마다 | req, client, filename, bytes, image_size, status(200/400/422), error(`unreadable_image`/`too_large`/`not_inspect_scene`/`product_not_found`), 200이면 products(개수), defects(결함 개수), score, decision, threshold, checkpoint, ms(decode/ld/pd/qi/encode — 돌린 단계까지) |
 | `ws_rejected` | detect | `/ws` 스테이션 미등록 (4403)·잘못된 mode (4422) | station 또는 mode, reason(`unregistered`/`bad_mode`) |
 | `ws_open` | detect | `/ws` 연결 | session, station, mode, peer(앱 IP — 프록시가 넘긴 X-Forwarded-For) |
+| `ws_replace` | detect | 새 `/ws`가 붙어 앞 연결을 닫음 (새 연결 우선, 4409 — 2026-12-23). 앞 연결의 `ws_close`는 `close: {"by": "replaced"}` | session(새 연결), station, mode, replaced(밀려난 세션) |
+| `phone_status` | detect | 폰 상태(API.md §5.3)를 처음 받거나 HMD가 바뀜 (5초마다 오는 같은 상태는 남기지 않는다) | session, station, mode, hmd_id, status(받은 그대로) |
+| `ws_text_ignored` | detect | 깨졌거나 모르는 글자 메시지 | session, station, mode, chars, text(앞 200자) |
+| `watch_open`, `watch_close` | detect | 웹 화면 `/watch` 연결·끊김 | peer, watchers(지금 붙은 웹 수), reason(닫을 때 — `client`/`send_failed: …`/`overflow`) |
 | `inspect_saved` | detect | 결함 프레임을 저장한 뒤 (연결마다 1초에 최대 1건) | result_id, session, station, mode, seq, decision, defect_label, score, detections, products(개수), frame_size, threshold, checkpoint, file(사진 경로, 실패면 null), ms(decode/ld/pd/qi) |
 | `frame_save_error` | detect | 제품 프레임 사진 저장 실패 (디스크 등) | session, seq, error |
 | `result_save_error` | detect | 오버레이 저장 실패 | result_id, error |
@@ -224,6 +230,7 @@ stream_out/                       시험 클라이언트 출력 (지워도 된�
 | `ws_message` | detect | 앱에 보낸 메시지 중 OK `inspect`가 아닌 것 | session, station, mode, message(보낸 메시지 그대로 — `searching`, NG `inspect`, `product_end`) |
 | `ws_close` | detect | 연결 종료 | session, station, mode, duration_s, frames, processed, not_scene, skipped_frames, product_frames, defect_frames, ms_avg(decode/ld/pd/qi), bytes, gap_max_ms, decisions, rx_to_send_ms, sent, send_failed, saved, products, done, incomplete, error, close — duration_s부터 close까지는 DB `sessions.stats`에도 같은 값 |
 | `feedback` | dashboard | `PUT /products/{id}/feedback` 성공 | product_id, value, source(`live`/`history`), device |
+| `feedback_notify_error` | dashboard | 피드백 변경을 detect에 못 알림 (detect 재시작 중 등 — 저장은 끝났다. 폰·웹은 다음 조회 때 새 값을 본다) | product_id, error |
 | `storage_scan`, `storage_scan_error` | dashboard | `/storage` 용량 계산 (`STORAGE_SCAN_S`마다) | ms, data_bytes / error |
 
 **`ws_close` 숫자** (연결 하나):
@@ -245,7 +252,7 @@ stream_out/                       시험 클라이언트 출력 (지워도 된�
 | `decisions` | 보낸 `inspect`의 판정별 수 {OK, NG} — 합 = `product_frames`, NG = `defect_frames` |
 | `rx_to_send_ms` | {avg, max} 프레임을 받은 때부터 그 프레임의 메시지를 보낸 때까지 — detect 안의 지연(처리가 밀린 대기 + 디코딩·LD·PD·QI) |
 | `sent`, `send_failed` | 보낸 메시지 수 {searching, inspect, product_end} (연결 직후의 첫 `searching`은 빼고) · 보내기 실패 수 |
-| `close` | 끊긴 이유 — `{"by": "client", "code", "reason"}` 앱이 닫음(1000 정상 종료, 1001 떠남, 1005·1006 닫는 코드 없이 끊김 — 네트워크 끊김·강제 종료) · `{"by": "send_failed", "error"}` 메시지를 보내다 실패 · `{"by": "server", "error"}` 처리 중 예외(`error`와 같다) |
+| `close` | 끊긴 이유 — `{"by": "client", "code", "reason"}` 앱이 닫음(1000 정상 종료, 1001 떠남, 1005·1006 닫는 코드 없이 끊김 — 네트워크 끊김·강제 종료) · `{"by": "send_failed", "error"}` 메시지를 보내다 실패 · `{"by": "server", "error"}` 처리 중 예외(`error`와 같다) · `{"by": "replaced", "code": 4409}` 다른 폰(또는 같은 폰의 새 연결)이 붙어 서버가 닫음 |
 
 **`ws_stats`** (5초마다): `ws_close`와 같은 이름의 **5초 증가분**이다. 더해 `kb_avg`(한 장 평균 KB), `mbps`(받은 속도), `lagged`(처리가 밀려 건너뛴 수 = frames − processed − broken, 처리 중인 장 때문에 ±1), `broken`(= skipped_frames), `total_frames`·`total_processed`(누적). 앱 통신 로그의 5초 요약과 같은 간격이라 같은 시각끼리 맞춰 본다 — 받은 수가 줄고 `gap_max_ms`가 크면 네트워크, 받은 수는 그대로인데 `lagged`·`rx_to_send_ms`가 크면 서버 처리, `send_failed`면 서버 → 앱 구간.
 
@@ -273,7 +280,7 @@ DB 이름·사용자는 `inspection`, 비밀번호는 `.env`의 `DB_PASSWORD`다
 |---|---|
 | `stations` | 등록된 스테이션. SQL로 추가한다 (§5.2 ④) |
 | `sessions` | `/ws` 연결 하나. `source`(지금은 항상 `direct`), `feedback_mode`(manual/auto), `config`(연결할 때의 판정 설정값·모델 — `main.CONFIG`: `checkpoint`, `ld_conf`, `pd_conf`, `qi_conf`, `inspect_frames`, `defect_min_frames` 등), `stats`(닫을 때의 연결 통계 — `ws_close` 로그와 같은 값, §4.1) |
-| `products` | **면 검사 1건**: 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`, `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`. `ended_at`이 NULL이면 진행 중이거나 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 |
+| `products` | **면 검사 1건**: 시작 때 넣고 끝날 때 채운다. `face`, `decision`(PASS/FAIL, 미완료는 NULL), `ai_decision`(OK/NG), `defect_label`, `frames`, `defect_frames`, `best_seq`, `defect_seqs`, `best_result_id`, `result_ids`, `threshold`, `checkpoint`, `end_reason`(`done`/`incomplete`/`disconnect`), `feedback`(CORRECT/WRONG/UNSURE/NOT_ENTERED/NONE), `feedback_at`, `hmd_id`(검사한 HMD의 고유 값 — 폰 상태의 `hmd.id`, 모르면 NULL, 2026-12-23). `ended_at`이 NULL이면 진행 중이거나 서버가 기록 중 멈춘 검사다. `GET /products`는 기본으로 `decision`이 있는 행만 준다 |
 | `frames` | **제품 프레임 하나**: (`session_id`, `seq`), `product_id`, `ts`, `decision`, `score`, `defect_label`, `products`(PD 상자), `detections`, `frame_size`, `file`(사진 경로), `result_id`. 스테이션 하나당 초당 약 10행 |
 | `feedback_log` | 피드백 변경 한 줄: `product_id`, `before`, `after`, `source`(live/history), `device`, `changed_at` |
 | `results` | **저장한 결함 프레임 하나** (1초에 1장): `status`(`done`), `decision`(NG), `defect_label`, `score`, `scores`(`[score]`), `threshold`, `detections`, `frame_size`, `checkpoint`, `frames_dir`(사진 경로), `overlay_path`, `attempt`(그 연결의 `seq`), `captured_at` = `result_at` |
@@ -520,6 +527,8 @@ docker image prune -f   # 태그가 떨어진 옛 이미지 정리
 - `docker compose up -d`는 이미지나 `compose.yaml` 설정이 바뀐 컨테이너만 새로 만든다. dashboard만 바뀌었으면 판정은 끊기지 않는다.
 - `--no-cache`는 쓰지 않는다. Dockerfile이 패키지(apt·pip)를 먼저 깔고 코드(`*.py`)를 마지막에 복사하므로, 코드만 바뀌면 패키지 층은 캐시를 쓴다. `Dockerfile`·`requirements.txt`가 바뀌면 바뀐 층부터 알아서 다시 만든다.
 - 서버와 함께 바뀐 앱(모바일·HMD)은 따로 새로 설치한다. 동작 확인이 필요하면 §5.2 ⑥에서 필요한 부분만 돌린다.
+- **2026-12-23 업데이트(폰 상태·새 연결 우선·`/watch`)는 서버를 먼저, 모바일 앱을 나중에** 바꾼다. 새 앱은 `/ws`로 글자 메시지(폰 상태)를 보내는데, 옛 서버는 바이너리만 받아 그 연결을 끊는다. 새 서버는 상태를 보내지 않는 옛 앱과도 그대로 돈다(`hmd_id`만 NULL). `proxy/nginx.conf`도 바뀌었으므로 §6.4까지 한다.
+- 새 열(`products.hmd_id` 등)은 detect가 기동할 때 더한다. detect가 모델을 읽는 동안(수십 초) 먼저 뜬 dashboard의 `/products`가 500을 낼 수 있다 — detect의 `db_ready` 뒤에는 정상이다.
 
 ### 5.2 처음 설치 (①~⑥)
 
@@ -780,9 +789,11 @@ GPU·이미지 없이 개발 PC에서 돌린다 (Python 3.12, `pip install pytes
 ```bash
 cd server/detect && python -m pytest -q
 cd server/dashboard && python -m pytest -q
-#   test_summary.py·test_stats.py 는 시험용 PostgreSQL이 있어야 돈다 (없으면 건너뜀):
+#   test_summary.py·test_stats.py·test_hmd_feedback.py(hmd_id) 는 시험용 PostgreSQL이 있어야 돈다 (없으면 건너뜀):
 #   TEST_DATABASE_URL="postgresql://<사용자>@<호스트>:<포트>/<시험용 DB>" python -m pytest -q
 ```
+
+- `detect/test_main_ws.py`(2026-12-23)는 `/ws`·`/watch`·`/internal/feedback`을 모델·GPU·DB 없이 돌린다 — ultralytics·detect·db를 가짜 모듈로 바꿔 `main`을 불러온다. `pip install fastapi httpx python-multipart numpy pillow`가 필요하다 (httpx가 없으면 건너뜀).
 
 - `conftest.py`가 `common/`을 import 경로에 넣는다. 이미지 안에서는 `common/*.py`가 `/app`에 같이 복사되어 그대로 import된다.
 

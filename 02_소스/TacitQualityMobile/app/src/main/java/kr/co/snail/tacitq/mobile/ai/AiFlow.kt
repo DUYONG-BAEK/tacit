@@ -86,6 +86,7 @@ class AiFlow(
                 }
             }
             is AiMsg.ProductEnd -> product(m.product)
+            is AiMsg.Feedback -> Unit                                        // 판정 흐름과 상관없음 — AiDirectLink 가 넘긴다
             is AiMsg.Unknown -> Unit
         }
     }
