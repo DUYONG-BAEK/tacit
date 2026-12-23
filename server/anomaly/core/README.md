@@ -238,22 +238,6 @@ The Hugging Face cache mount keeps the downloaded weights between runs; if the
 download is refused (401/403), add `-e HF_TOKEN=<token>`.
 `test_private` and `test_private_mixed` have no masks and are not used.
 
-#### Profiling
-
-`tools/profile.sh` runs one category in Docker like the command above and logs
-GPU utilization and memory, available RAM, swap, shared memory and CPU every
-5 s. It also writes the date, Docker image id, data folder and options to
-`command.txt`. `tools/profile_summary.sh` prints the step times, metrics and the
-logs every 30 s:
-
-```bash
-tools/profile.sh mvtec_ad_2/walnuts ~/results/profile/new --seed 0 --fp16-features --backbone vit_large_patch16_dinov3
-```
-
-```bash
-tools/profile_summary.sh ~/results/profile/new
-```
-
 #### Memory
 
 The CPU RAM needed while building the memory bank is the limit: all training
