@@ -22,7 +22,9 @@ Paper: [SuperADD](https://arxiv.org/abs/2605.14808). Original code:
 | `example.py`                 | The training, calibration, test loop that Lightning and `Engine` run, with `--preset paper` (default) and `--preset anomalib`                                                  |
 
 With `--preset anomalib --val-dir ...`, the same backbone weights and seed (and
-without `--fp16-features`), these give exactly the same results as anomalib:
+without `--fp16-features`; with `--brightness`, also `--workers 0`, since worker
+processes draw the augmentation from their own generators), these give exactly
+the same results as anomalib:
 pre-processed images and masks (also with brightness augmentation), memory
 bank, raw and normalized scores and anomaly maps, thresholds, labels and masks,
 metric values (plus `pixel_AUROC_0.05`) and visualization images. In your own
@@ -75,11 +77,37 @@ Not given in the paper, chosen here:
 - Filling: holes of the mask (background regions not connected to the border).
 - AU-ROC_0.05: standardized partial area under the pixel ROC curve up to FPR
   0.05 (McClish correction, as `sklearn.metrics.roc_auc_score(max_fpr=0.05)`:
-  random = 0.5, perfect = 1), on the raw (not normalized) anomaly maps. With
+  random = 0.5, perfect = 1), on the raw (not normalized) anomaly maps, used
+  as they are: torchmetrics' `BinaryROC` would apply a sigmoid to each batch
+  with a value outside [0, 1], so `PartialAUROC` stores the scores itself. With
   it, the large-backbone results on MVTec AD 2 `test_public` are within 4
   points of the paper's Table 1 in every category (mean 83.7 vs. 83.9).
 - The image-level score, image threshold and min-max normalization are
   anomalib's; the paper has no image-level output.
+
+### Speed and memory (not in the paper)
+
+Set by `--preset paper`; `--preset anomalib` keeps anomalib's behavior. Check
+the first three against your own results: they change the numbers slightly.
+
+| Setting                                                                                                                                        | Option (`example.py`)                    | Library                                          | anomalib preset         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------ | ----------------------- |
+| Backbone in bfloat16 autocast; features cast back to float32, distances stay float32. Faster on GPUs with bfloat16 tensor cores (Ampere or newer) | `--backbone-bf16`                        | `SuperADDModel(backbone_bf16=True)`              | `--no-backbone-bf16`    |
+| 50,000 features per layer in the memory bank (the paper gives no value): half the nearest-neighbor search at test time                        | `--memory-bank-size 50000`               | `SuperADDModel(max_database_size=50000)`         | `100000`                |
+| Pixel ROC curves from counts per float16 value: constant memory instead of every pixel score; scores equal at float16 precision become ties     | `--no-exact-metrics`                     | `Evaluator(exact_pixel_curves=False)`            | `--exact-metrics`       |
+| Images read by worker processes, test predictions post-processed, visualized and saved by worker processes while the GPU runs (same results)   | `--workers 4` (default for both presets) | -                                                | same                    |
+| Training features in one buffer per layer, reserved before the first batch is stored (same results, no concatenation copy)                     | always                                   | `model.reserve_embedding_store(num_images)`      | same                    |
+
+The buffer size comes from the data at run time: the number of training images
+times the tokens per image and the feature size of the first batch's backbone
+output. It is printed (`Reserving ... GB for the training features`), with a
+warning if it exceeds the available memory.
+
+On the synthetic test set (small backbone, random weights) the float16 pixel
+curves differ from the exact ones by less than 1e-6 on raw maps. With
+`--workers`, the summed post-processing and visualization times in
+`timings.json` overlap with inference; `test: waiting for workers` is the time
+the main process waited for them.
 
 ### Scope
 
@@ -94,6 +122,7 @@ framework features are left out.
 | Seed (`--seed`)                                                                                                                       | included | Subsampling, pixel sampling and augmentation are random; anomalib seeds them via `seed_everything`                                                                        |
 | Model settings in the checkpoint, testing from a checkpoint without training (`--checkpoint`)                                         | included | anomalib stores the model's hyperparameters in its checkpoints and predicts from one with `Engine.predict(ckpt_path=...)`                                                 |
 | `--scale`, `--fp16-features`, skipping `--mask-dir` in the test list, `Dockerfile`                                                    | added    | Not in anomalib; off by default or only replace what anomalib's dataset classes and README do by hand                                                                     |
+| `--backbone-bf16`, `--memory-bank-size`, `--no-exact-metrics`, `--workers`, pre-allocated feature buffers                             | added    | Speed and memory; see [Speed and memory](#speed-and-memory-not-in-the-paper)                                                                                              |
 | Post-processor switches (`enable_normalization`, `enable_thresholding`, `enable_threshold_matching`)                                  | left out | With normalization off, anomalib compares raw scores with the normalized threshold 0.5; threshold matching never applies to SuperADD. Use the model output for raw scores |
 | Whole model in float16 (`precision="float16"`)                                                                                        | left out | Squared feature norms overflow float16 (see Experiments)                                                                                                                  |
 | Other metrics (AUPRO, AUPR, PIMO, ...), logging, dataset classes, general augmentation pipeline, ONNX/OpenVINO export, `anomalib` CLI | left out | General anomalib framework, not specific to SuperADD                                                                                                                      |
@@ -190,7 +219,7 @@ Run one category (`can`, `fabric`, `fruit_jelly`, `rice`, `sheet_metal`, `vial`,
 holds `train/`, `validation/` and `test_public/`:
 
 ```bash
-docker run --rm --gpus all \
+docker run --rm --gpus all --shm-size 2g \
   -v ~/datasets/mvtec_ad_2/can:/data:ro \
   -v ~/.cache/huggingface:/root/.cache/huggingface \
   -v ~/results/can:/results \
@@ -201,7 +230,9 @@ docker run --rm --gpus all \
 ```
 
 This first run uses a small backbone to check the setup; all other settings
-are the paper's. For the paper's backbone, drop `--backbone` (default
+are the paper's. `--shm-size 2g` is needed for `--workers`: the image batches
+pass from the worker processes through shared memory, and Docker gives 64 MB by
+default. For the paper's backbone, drop `--backbone` (default
 `vit_huge_plus_patch16_dinov3`).
 The Hugging Face cache mount keeps the downloaded weights between runs; if the
 download is refused (401/403), add `-e HF_TOKEN=<token>`.
@@ -212,7 +243,10 @@ download is refused (401/403), add `-e HF_TOKEN=<token>`.
 The CPU RAM needed while building the memory bank is the limit: all training
 features are kept until they are subsampled. Estimate:
 `train images x tokens per image x 4 layers x feature dim x 4 bytes`
-(2 bytes with `--fp16-features`), plus one layer's worth while subsampling.
+(2 bytes with `--fp16-features`), plus the working memory of the subsampling.
+`example.py` prints this size before storing the first features. Before the
+features were kept in pre-allocated buffers, one more layer's worth was needed
+for concatenating them; the figures below include it.
 Tokens per image = (H / 16) x (W / 16); feature dim = 384 (small), 768 (base),
 1024 (large), 1280 (huge_plus).
 

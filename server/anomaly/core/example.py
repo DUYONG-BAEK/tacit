@@ -17,6 +17,12 @@ resolution and the mask post-processing of section 2.1.5. The memory bank
 subsampling is anomalib's. ``--preset anomalib`` restores anomalib's settings;
 single options override either preset.
 
+For speed and memory, ``--preset paper`` also runs the backbone in bfloat16,
+keeps 50,000 features per layer in the memory bank (anomalib: 100,000; the paper
+gives no value) and counts pixel scores per float16 value for the pixel ROC
+curves. Images are read and test predictions post-processed and saved by
+``--workers`` processes, alongside the GPU.
+
 Example (one MVTec AD 2 category):
     python example.py --train-dir can/train/good \
         --test-dir can/test_public --mask-dir can/test_public/ground_truth --output results
@@ -25,14 +31,26 @@ Example (one MVTec AD 2 category):
 import argparse
 import csv
 import json
+import logging
+import multiprocessing
 import time
+from collections import deque
 from collections.abc import Iterator
+from concurrent.futures import Future, ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+import numpy as np
 import torch
 from PIL import Image
-from superadd import Evaluator, SuperADDModel, SuperADDPostProcessor, build_transform, visualize_prediction
+from superadd import (
+    Evaluator,
+    InferenceBatch,
+    SuperADDModel,
+    SuperADDPostProcessor,
+    build_transform,
+    visualize_prediction,
+)
 from torchvision.transforms import v2
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
@@ -50,6 +68,9 @@ PRESETS = {
         "pixel_samples": None,
         "map_downscale": 4,
         "closing_radius": 26,
+        "backbone_bf16": True,
+        "memory_bank_size": 50000,
+        "exact_metrics": False,
     },
     "anomalib": {
         "image_size": [448, 448],
@@ -62,10 +83,13 @@ PRESETS = {
         "pixel_samples": 100000,
         "map_downscale": 0,
         "closing_radius": 0,
+        "backbone_bf16": False,
+        "memory_bank_size": 100000,
+        "exact_metrics": True,
     },
 }
 # Checkpoints written before the paper options were added used anomalib's behavior.
-LEGACY_CHECKPOINT_CONFIG = {"blur_sigma": 4.0, "closing_radius": 0, "map_size": None}
+LEGACY_CHECKPOINT_CONFIG = {"blur_sigma": 4.0, "closing_radius": 0, "map_size": None, "backbone_bf16": False}
 
 
 class Timer:
@@ -104,8 +128,8 @@ class Timer:
     def log(self, name: str) -> None:
         """Print the accumulated time of step ``name``."""
         seconds, images = self.steps[name]
-        per_image = f", {seconds / images * 1000:.0f} ms/image" if images else ""
-        print(f"[time] {name}: {seconds:.1f} s ({images} images{per_image})")
+        per_image = f" ({images} images, {seconds / images * 1000:.0f} ms/image)" if images else ""
+        print(f"[time] {name}: {seconds:.1f} s{per_image}")
 
     def summary(self) -> dict[str, dict[str, float]]:
         """Return ``{step: {"seconds", "images", "ms_per_image"}}`` and print it as a table."""
@@ -124,14 +148,97 @@ def list_images(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.suffix.lower() in IMAGE_SUFFIXES)
 
 
-def batches(paths: list[Path], transform, batch_size: int, timer: Timer, step: str):  # noqa: ANN001, ANN201
-    """Yield ``(paths, image_batch)`` tuples; reading and pre-processing is timed as ``step``."""
+class ImageDataset(torch.utils.data.Dataset):
+    """Images read from ``paths`` and pre-processed with ``transform``."""
+
+    def __init__(self, paths: list[Path], transform) -> None:
+        self.paths = paths
+        self.transform = transform
+
+    def __len__(self) -> int:
+        return len(self.paths)
+
+    def __getitem__(self, index: int) -> torch.Tensor:
+        return self.transform(Image.open(self.paths[index]).convert("RGB"))
+
+
+def batches(paths: list[Path], transform, batch_size: int, timer: Timer, step: str, workers: int, seed: int | None):  # noqa: ANN001, ANN201
+    """Yield ``(paths, image_batch)`` tuples; the time spent waiting for images is timed as ``step``.
+
+    With ``workers > 0``, ``workers`` processes read and pre-process the next
+    images while the current batch runs on the GPU. Random augmentations then
+    draw from per-process generators seeded from ``seed`` (other random
+    numbers are not affected); with ``workers = 0`` they draw from torch's
+    global generator.
+    """
+    if workers == 0:
+        for i in range(0, len(paths), batch_size):
+            start = time.perf_counter()
+            chunk = paths[i : i + batch_size]
+            images = torch.stack([transform(Image.open(p).convert("RGB")) for p in chunk])
+            timer.add(step, time.perf_counter() - start, len(chunk))
+            yield chunk, images
+        return
+    generator = torch.Generator()
+    if seed is not None:
+        generator.manual_seed(seed)
+    else:
+        generator.seed()
+    loader = torch.utils.data.DataLoader(
+        ImageDataset(paths, transform), batch_size=batch_size, num_workers=workers, generator=generator
+    )
+    iterator = iter(loader)
     for i in range(0, len(paths), batch_size):
         start = time.perf_counter()
+        images = next(iterator)
         chunk = paths[i : i + batch_size]
-        images = torch.stack([transform(Image.open(p).convert("RGB")) for p in chunk])
         timer.add(step, time.perf_counter() - start, len(chunk))
         yield chunk, images
+
+
+# Post-processor of a worker process, set by _init_worker.
+_worker_post_processor: SuperADDPostProcessor | None = None
+
+
+def _init_worker(post_processor: SuperADDPostProcessor) -> None:
+    global _worker_post_processor
+    torch.set_num_threads(1)  # the workers already run in parallel
+    _worker_post_processor = post_processor
+
+
+def finish_item(
+    raw_score: float,
+    raw_map: np.ndarray,
+    path: Path,
+    gt_mask: np.ndarray | None,
+    out_path: Path,
+    post_processor: SuperADDPostProcessor | None = None,
+) -> tuple[float, bool, np.ndarray, np.ndarray, float, float]:
+    """Post-process one raw prediction, then save its visualization to ``out_path``.
+
+    Runs in a worker process (with its own post-processor copy) or, when
+    ``post_processor`` is given, in the calling process. Arrays are NumPy so
+    that they pass between processes by pipe, not by shared memory.
+
+    Returns:
+        ``(pred_score, pred_label, anomaly_map, pred_mask, post-processing
+        seconds, visualization and saving seconds)``.
+    """
+    post_processor = post_processor or _worker_post_processor
+    start = time.perf_counter()
+    result = post_processor(
+        InferenceBatch(pred_score=torch.tensor([raw_score]), anomaly_map=torch.from_numpy(raw_map)[None])
+    )
+    post_seconds = time.perf_counter() - start
+    start = time.perf_counter()
+    image = visualize_prediction(
+        path, result.anomaly_map[0], result.pred_mask[0], None if gt_mask is None else torch.from_numpy(gt_mask)
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out_path)
+    save_seconds = time.perf_counter() - start
+    anomaly_map, pred_mask = result.anomaly_map[0].numpy(), result.pred_mask[0].numpy()
+    return result.pred_score.item(), bool(result.pred_label.item()), anomaly_map, pred_mask, post_seconds, save_seconds
 
 
 def load_gt_mask(path: Path, test_dir: Path, mask_dir: Path, size: tuple[int, int]) -> torch.Tensor:
@@ -155,11 +262,15 @@ def fit(
     device: torch.device,
     map_size: tuple[int, int] | None,
     timer: Timer,
+    workers: int,
+    seed: int | None,
 ) -> None:
     """Build the memory bank from training images, then calibrate the post-processor on held-out normal images."""
     # 1) Training: collect features of normal images, then build the memory bank.
     model.train()
-    for paths, images in batches(train_paths, train_transform, batch_size, timer, "train: image loading"):
+    # One buffer per layer, sized from len(train_paths) and the first batch's features (no concatenation copy).
+    model.reserve_embedding_store(len(train_paths))
+    for paths, images in batches(train_paths, train_transform, batch_size, timer, "train: image loading", workers, seed):
         with timer("train: feature extraction", len(paths)):
             model(images.to(device))
     timer.log("train: image loading")
@@ -169,7 +280,7 @@ def fit(
     model.eval()
 
     # 2) Calibration on held-out normal images: thresholds and normalization statistics.
-    for paths, images in batches(val_paths, transform, batch_size, timer, "threshold: image loading"):
+    for paths, images in batches(val_paths, transform, batch_size, timer, "threshold: image loading", workers, seed):
         with timer("threshold: inference", len(paths)):
             post_processor.update(model(images.to(device), output_size=map_size))
     with timer("threshold: compute"):
@@ -239,6 +350,33 @@ def main() -> None:
         help="Mask post-processing of the paper (section 2.1.5) with line elements of this half-length in pixels "
         "of the anomaly map; 0: plain thresholding. Paper: 26, anomalib: 0.",
     )
+    parser.add_argument(
+        "--backbone-bf16",
+        action=argparse.BooleanOptionalAction,
+        help="Run the backbone in bfloat16 (distances stay float32; not in the paper). Paper preset: on, anomalib: "
+        "off. Needs a GPU with bfloat16 support (NVIDIA Ampere or newer) to be faster.",
+    )
+    parser.add_argument(
+        "--memory-bank-size",
+        type=int,
+        help="Features kept per layer in the memory bank (the paper gives no value). Paper preset: 50000, "
+        "anomalib: 100000.",
+    )
+    parser.add_argument(
+        "--exact-metrics",
+        action=argparse.BooleanOptionalAction,
+        help="Store every pixel score for the pixel ROC curves (anomalib). --no-exact-metrics counts scores per "
+        "float16 value: constant memory, scores equal at float16 precision are ties. Paper preset: off, "
+        "anomalib: on.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Processes that read images and post-process, visualize and save test predictions while the GPU "
+        "runs; 0: all in the main process, one after another. Default: 4. In Docker, give the container "
+        "--shm-size 2g (image batches pass through shared memory).",
+    )
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument(
         "--fp16-features",
@@ -269,6 +407,7 @@ def main() -> None:
         "stored in it (backbone, patch, image and map size, blur, closing) replace the command-line values.",
     )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")  # e.g. the memory reserved for training features
     timer = Timer(torch.device(args.device))
     total_start = time.perf_counter()
     if args.image_size is not None and args.scale is not None:
@@ -308,6 +447,8 @@ def main() -> None:
             patch_overlap=args.patch_overlap,
             gaussian_blur_sigma=args.blur_sigma,
             fp16_embedding_store=args.fp16_features,
+            backbone_bf16=args.backbone_bf16,
+            max_database_size=args.memory_bank_size,
         ).to(device)
 
     if checkpoint is None:
@@ -333,7 +474,7 @@ def main() -> None:
         samples_per_batch=args.pixel_samples,
         closing_radius=args.closing_radius or None,
     ).to(device)
-    evaluator = Evaluator()
+    evaluator = Evaluator(exact_pixel_curves=args.exact_metrics)
 
     args.output.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
@@ -359,6 +500,8 @@ def main() -> None:
                 device,
                 map_size,
                 timer,
+                args.workers,
+                args.seed,
             )
             config = {
                 "backbone": args.backbone,
@@ -368,6 +511,7 @@ def main() -> None:
                 "map_size": None if map_size is None else list(map_size),
                 "blur_sigma": args.blur_sigma,
                 "closing_radius": args.closing_radius,
+                "backbone_bf16": args.backbone_bf16,
             }
             with timer("checkpoint save", log=True):
                 torch.save(
@@ -379,40 +523,85 @@ def main() -> None:
                     args.output / "superadd_checkpoint.pt",
                 )
 
-        # 3) Test: post-process, visualize and evaluate each image.
+        # 3) Test: post-process, visualize and evaluate each image. With --workers, post-processing,
+        # visualization and saving run in worker processes while the GPU predicts the next images.
+        post_processor.cpu()
+        pool = None
+        if args.workers > 0:
+            pool = ProcessPoolExecutor(
+                args.workers,
+                mp_context=multiprocessing.get_context("spawn"),  # no fork of a process that uses CUDA
+                initializer=_init_worker,
+                initargs=(post_processor,),
+            )
+        pending: deque[tuple[Path, int, np.ndarray | None, Future | tuple]] = deque()
+
+        def handle(path: Path, gt_label: int, gt_mask: np.ndarray | None, output: tuple) -> None:
+            score, label, anomaly_map, pred_mask, post_seconds, save_seconds = output
+            timer.add("test: post-processing", post_seconds, 1)
+            timer.add("test: visualization and saving", save_seconds, 1)
+            writer.writerow([str(path), f"{score:.6f}", int(label), gt_label])
+            with timer("test: evaluation update", 1):
+                result = InferenceBatch(
+                    pred_score=torch.tensor([score]),
+                    pred_label=torch.tensor([label]),
+                    anomaly_map=torch.from_numpy(anomaly_map)[None],
+                    pred_mask=torch.from_numpy(pred_mask)[None],
+                )
+                evaluator.update(
+                    result,
+                    torch.tensor([gt_label]),
+                    None if gt_mask is None else torch.from_numpy(gt_mask)[None],
+                    raw_anomaly_map=raw_maps.pop(path),
+                )
+
+        def drain(limit: int) -> None:
+            """Handle finished items in order until at most ``limit`` are pending."""
+            while pending and (len(pending) > limit or not isinstance(pending[0][3], Future) or pending[0][3].done()):
+                path, gt_label, gt_mask, output = pending.popleft()
+                if isinstance(output, Future):
+                    start = time.perf_counter()
+                    output = output.result()
+                    timer.add("test: waiting for workers", time.perf_counter() - start)
+                handle(path, gt_label, gt_mask, output)
+
+        raw_maps: dict[Path, torch.Tensor] = {}  # raw maps for pixel_AUROC_0.05 until the item is handled
         with (args.output / "scores.csv").open("w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["image", "pred_score", "pred_label", "gt_label"])
-            for paths, images in batches(test_paths, transform, args.batch_size, timer, "test: image loading"):
+            test_batches = batches(
+                test_paths, transform, args.batch_size, timer, "test: image loading", args.workers, args.seed
+            )
+            for paths, images in test_batches:
                 with timer("test: inference", len(paths)):
                     raw = model(images.to(device), output_size=map_size)
-                with timer("test: post-processing", len(paths)):
-                    result = post_processor(raw)
-                gt_label = torch.tensor([int(p.relative_to(args.test_dir).parts[0] != "good") for p in paths])
+                    raw_scores, raw_anomaly_maps = raw.pred_score.float().cpu(), raw.anomaly_map.float().cpu()
                 gt_mask = None
                 if args.mask_dir is not None:
                     mask_size = map_size or image_size
                     with timer("test: mask loading", len(paths)):
                         gt_mask = torch.stack([load_gt_mask(p, args.test_dir, args.mask_dir, mask_size) for p in paths])
-                with timer("test: evaluation update", len(paths)):
-                    evaluator.update(result, gt_label, gt_mask, raw_anomaly_map=raw.anomaly_map)
-
-                saving_start = time.perf_counter()
                 for i, path in enumerate(paths):
-                    score, label = result.pred_score[i].item(), int(result.pred_label[i])
-                    writer.writerow([str(path), f"{score:.6f}", label, int(gt_label[i])])
-                    image = visualize_prediction(
-                        path,
-                        result.anomaly_map[i],
-                        result.pred_mask[i],
-                        None if gt_mask is None else gt_mask[i],
-                    )
-                    out_path = args.output / "images" / path.relative_to(args.test_dir)
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    image.save(out_path.with_suffix(".png"))
-                timer.add("test: visualization and saving", time.perf_counter() - saving_start, len(paths))
-    for step in ("test: image loading", "test: inference", "test: post-processing"):
-        timer.log(step)
+                    gt_label = int(path.relative_to(args.test_dir).parts[0] != "good")
+                    item_mask = None if gt_mask is None else gt_mask[i].numpy()
+                    out_path = (args.output / "images" / path.relative_to(args.test_dir)).with_suffix(".png")
+                    raw_maps[path] = raw_anomaly_maps[i : i + 1]
+                    item = (raw_scores[i].item(), raw_anomaly_maps[i].numpy(), path, item_mask, out_path)
+                    if pool is None:
+                        output = finish_item(*item, post_processor=post_processor)
+                    else:
+                        output = pool.submit(finish_item, *item)
+                    pending.append((path, gt_label, item_mask, output))
+                drain(limit=2 * args.workers)  # bounds the number of maps held in memory
+            drain(limit=0)
+        if pool is not None:
+            pool.shutdown()
+    for step in ("test: image loading", "test: inference", "test: post-processing", "test: waiting for workers"):
+        if step in timer.steps:
+            timer.log(step)
+    if args.workers > 0:
+        print("(post-processing and visualization times are summed over the worker processes, which run in parallel "
+              "with inference)")
 
     with timer("test: metric computation", log=True):
         metrics = evaluator.compute()
