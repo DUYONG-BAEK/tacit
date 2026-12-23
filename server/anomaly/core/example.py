@@ -25,6 +25,9 @@ Example (one MVTec AD 2 category):
 import argparse
 import csv
 import json
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import torch
@@ -65,16 +68,70 @@ PRESETS = {
 LEGACY_CHECKPOINT_CONFIG = {"blur_sigma": 4.0, "closing_radius": 0, "map_size": None}
 
 
+class Timer:
+    """Wall-clock time per step, accumulated over calls.
+
+    CUDA work runs asynchronously, so the device is synchronized at the start
+    and end of each timed step: GPU time is counted in the step that queued it.
+    """
+
+    def __init__(self, device: torch.device) -> None:
+        self.device = device
+        self.steps: dict[str, list[float]] = {}  # name -> [seconds, images]
+
+    def add(self, name: str, seconds: float, images: int = 0) -> None:
+        """Add ``seconds`` (and the number of images processed) to step ``name``."""
+        step = self.steps.setdefault(name, [0.0, 0])
+        step[0] += seconds
+        step[1] += images
+
+    def _sync(self) -> None:
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+
+    @contextmanager
+    def __call__(self, name: str, images: int = 0, log: bool = False) -> Iterator[None]:
+        """Time the enclosed block as (part of) step ``name``; print it if ``log``."""
+        self._sync()
+        start = time.perf_counter()
+        yield
+        self._sync()
+        seconds = time.perf_counter() - start
+        self.add(name, seconds, images)
+        if log:
+            print(f"[time] {name}: {seconds:.1f} s")
+
+    def log(self, name: str) -> None:
+        """Print the accumulated time of step ``name``."""
+        seconds, images = self.steps[name]
+        per_image = f", {seconds / images * 1000:.0f} ms/image" if images else ""
+        print(f"[time] {name}: {seconds:.1f} s ({images} images{per_image})")
+
+    def summary(self) -> dict[str, dict[str, float]]:
+        """Return ``{step: {"seconds", "images", "ms_per_image"}}`` and print it as a table."""
+        result = {}
+        print(f"{'step':40s}{'seconds':>10s}{'images':>8s}{'ms/image':>10s}")
+        for name, (seconds, images) in self.steps.items():
+            ms_per_image = round(seconds / images * 1000, 1) if images else None
+            result[name] = {"seconds": round(seconds, 3), "images": images, "ms_per_image": ms_per_image}
+            per_image = f"{ms_per_image:10.0f}" if images else " " * 10
+            print(f"{name:40s}{seconds:10.1f}{images or '':>8}{per_image}")
+        return result
+
+
 def list_images(folder: Path) -> list[Path]:
     """Return all image files below ``folder``, sorted."""
     return sorted(p for p in folder.rglob("*") if p.suffix.lower() in IMAGE_SUFFIXES)
 
 
-def batches(paths: list[Path], transform, batch_size: int):  # noqa: ANN001, ANN201
-    """Yield ``(paths, image_batch)`` tuples."""
+def batches(paths: list[Path], transform, batch_size: int, timer: Timer, step: str):  # noqa: ANN001, ANN201
+    """Yield ``(paths, image_batch)`` tuples; reading and pre-processing is timed as ``step``."""
     for i in range(0, len(paths), batch_size):
+        start = time.perf_counter()
         chunk = paths[i : i + batch_size]
-        yield chunk, torch.stack([transform(Image.open(p).convert("RGB")) for p in chunk])
+        images = torch.stack([transform(Image.open(p).convert("RGB")) for p in chunk])
+        timer.add(step, time.perf_counter() - start, len(chunk))
+        yield chunk, images
 
 
 def load_gt_mask(path: Path, test_dir: Path, mask_dir: Path, size: tuple[int, int]) -> torch.Tensor:
@@ -97,19 +154,28 @@ def fit(
     batch_size: int,
     device: torch.device,
     map_size: tuple[int, int] | None,
+    timer: Timer,
 ) -> None:
     """Build the memory bank from training images, then calibrate the post-processor on held-out normal images."""
     # 1) Training: collect features of normal images, then build the memory bank.
     model.train()
-    for _, images in batches(train_paths, train_transform, batch_size):
-        model(images.to(device))
-    model.subsample_embedding()
+    for paths, images in batches(train_paths, train_transform, batch_size, timer, "train: image loading"):
+        with timer("train: feature extraction", len(paths)):
+            model(images.to(device))
+    timer.log("train: image loading")
+    timer.log("train: feature extraction")
+    with timer("train: memory bank subsampling", log=True):
+        model.subsample_embedding()
     model.eval()
 
     # 2) Calibration on held-out normal images: thresholds and normalization statistics.
-    for _, images in batches(val_paths, transform, batch_size):
-        post_processor.update(model(images.to(device), output_size=map_size))
-    post_processor.compute()
+    for paths, images in batches(val_paths, transform, batch_size, timer, "threshold: image loading"):
+        with timer("threshold: inference", len(paths)):
+            post_processor.update(model(images.to(device), output_size=map_size))
+    with timer("threshold: compute"):
+        post_processor.compute()
+    timer.log("threshold: image loading")
+    timer.log("threshold: inference")
 
 
 def main() -> None:
@@ -203,6 +269,8 @@ def main() -> None:
         "stored in it (backbone, patch, image and map size, blur, closing) replace the command-line values.",
     )
     args = parser.parse_args()
+    timer = Timer(torch.device(args.device))
+    total_start = time.perf_counter()
     if args.image_size is not None and args.scale is not None:
         parser.error("give either --image-size or --scale, not both.")
     preset = dict(PRESETS[args.preset])
@@ -216,7 +284,8 @@ def main() -> None:
 
     checkpoint = None
     if args.checkpoint is not None:
-        checkpoint = torch.load(args.checkpoint, map_location="cpu")
+        with timer("checkpoint load", log=True):
+            checkpoint = torch.load(args.checkpoint, map_location="cpu")
         for key, value in {**LEGACY_CHECKPOINT_CONFIG, **checkpoint["config"]}.items():
             setattr(args, key, value)
         args.scale = None  # image_size in the checkpoint already has the scale applied
@@ -232,13 +301,14 @@ def main() -> None:
         test_paths = [p for p in test_paths if not p.resolve().is_relative_to(mask_dir)]
 
     device = torch.device(args.device)
-    model = SuperADDModel(
-        backbone=args.backbone,
-        patch_size=args.patch_size,
-        patch_overlap=args.patch_overlap,
-        gaussian_blur_sigma=args.blur_sigma,
-        fp16_embedding_store=args.fp16_features,
-    ).to(device)
+    with timer("model load", log=True):  # includes the weight download on the first run
+        model = SuperADDModel(
+            backbone=args.backbone,
+            patch_size=args.patch_size,
+            patch_overlap=args.patch_overlap,
+            gaussian_blur_sigma=args.blur_sigma,
+            fp16_embedding_store=args.fp16_features,
+        ).to(device)
 
     if checkpoint is None:
         width, height = Image.open(train_paths[0]).size
@@ -288,6 +358,7 @@ def main() -> None:
                 args.batch_size,
                 device,
                 map_size,
+                timer,
             )
             config = {
                 "backbone": args.backbone,
@@ -298,29 +369,35 @@ def main() -> None:
                 "blur_sigma": args.blur_sigma,
                 "closing_radius": args.closing_radius,
             }
-            torch.save(
-                {
-                    "model": {"memory_bank": model.memory_bank.cpu()},
-                    "post_processor": post_processor.state_dict(),
-                    "config": config,
-                },
-                args.output / "superadd_checkpoint.pt",
-            )
+            with timer("checkpoint save", log=True):
+                torch.save(
+                    {
+                        "model": {"memory_bank": model.memory_bank.cpu()},
+                        "post_processor": post_processor.state_dict(),
+                        "config": config,
+                    },
+                    args.output / "superadd_checkpoint.pt",
+                )
 
         # 3) Test: post-process, visualize and evaluate each image.
         with (args.output / "scores.csv").open("w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["image", "pred_score", "pred_label", "gt_label"])
-            for paths, images in batches(test_paths, transform, args.batch_size):
-                raw = model(images.to(device), output_size=map_size)
-                result = post_processor(raw)
+            for paths, images in batches(test_paths, transform, args.batch_size, timer, "test: image loading"):
+                with timer("test: inference", len(paths)):
+                    raw = model(images.to(device), output_size=map_size)
+                with timer("test: post-processing", len(paths)):
+                    result = post_processor(raw)
                 gt_label = torch.tensor([int(p.relative_to(args.test_dir).parts[0] != "good") for p in paths])
                 gt_mask = None
                 if args.mask_dir is not None:
                     mask_size = map_size or image_size
-                    gt_mask = torch.stack([load_gt_mask(p, args.test_dir, args.mask_dir, mask_size) for p in paths])
-                evaluator.update(result, gt_label, gt_mask, raw_anomaly_map=raw.anomaly_map)
+                    with timer("test: mask loading", len(paths)):
+                        gt_mask = torch.stack([load_gt_mask(p, args.test_dir, args.mask_dir, mask_size) for p in paths])
+                with timer("test: evaluation update", len(paths)):
+                    evaluator.update(result, gt_label, gt_mask, raw_anomaly_map=raw.anomaly_map)
 
+                saving_start = time.perf_counter()
                 for i, path in enumerate(paths):
                     score, label = result.pred_score[i].item(), int(result.pred_label[i])
                     writer.writerow([str(path), f"{score:.6f}", label, int(gt_label[i])])
@@ -333,11 +410,19 @@ def main() -> None:
                     out_path = args.output / "images" / path.relative_to(args.test_dir)
                     out_path.parent.mkdir(parents=True, exist_ok=True)
                     image.save(out_path.with_suffix(".png"))
+                timer.add("test: visualization and saving", time.perf_counter() - saving_start, len(paths))
+    for step in ("test: image loading", "test: inference", "test: post-processing"):
+        timer.log(step)
 
-    metrics = evaluator.compute()
+    with timer("test: metric computation", log=True):
+        metrics = evaluator.compute()
     (args.output / "metrics.json").write_text(json.dumps(metrics, indent=2))
     for name, value in metrics.items():
         print(f"{name}: {value:.4f}")
+
+    timer.add("total", time.perf_counter() - total_start)
+    timings = timer.summary()
+    (args.output / "timings.json").write_text(json.dumps(timings, indent=2))
     print(f"Saved results to {args.output}")
 
 

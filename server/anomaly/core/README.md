@@ -163,6 +163,7 @@ Outputs in `results/`:
 - `scores.csv`: normalized score (`0`-`1`, threshold `0.5`), predicted and true label per image
 - `images/`: visualizations (image, ground-truth mask, anomaly heatmap, predicted mask contour)
 - `metrics.json`: `image_AUROC`, `image_F1Score`, `pixel_AUROC`, `pixel_F1Score`, `pixel_AUROC_0.05`; the pixel metrics at the anomaly map size
+- `timings.json`: wall-clock time per step (model and checkpoint load, image loading, feature extraction, memory bank subsampling, threshold, inference, post-processing, mask loading, evaluation, visualization and saving, metric computation, total) with the number of images and ms per image; the same table is printed at the end, and each main step prints a `[time]` line when it ends. On CUDA the device is synchronized around each step. The first model load includes the weight download, and the first inference batch includes CUDA warm-up
 - `superadd_checkpoint.pt`: memory bank, post-processor statistics and settings (`config`: backbone, patch size and overlap, image size, map size, blur, closing radius)
 
 Run `python example.py --help` for the backbone, image size and patch options.
