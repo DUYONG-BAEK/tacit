@@ -216,7 +216,7 @@ while true; do awk -v t="$(date +%T)" '/^MemAvailable:/ {a = $2} /^SwapTotal:/ {
 Run (each output line timestamped):
 
 ```bash
-docker run --rm --gpus all --shm-size 2g -e PYTHONUNBUFFERED=1 \
+docker run --rm --gpus '"device=0"' --shm-size 2g -e PYTHONUNBUFFERED=1 \
   -v ./mvtec_ad_2/walnuts:/data:ro \
   -v ~/.cache/huggingface:/root/.cache/huggingface \
   -v ~/results/profile/new:/results \
@@ -369,7 +369,7 @@ docker build -t superadd .
 ```
 
 ```bash
-docker run --rm --gpus all superadd python -c "import torch; print(torch.cuda.is_available())"
+docker run --rm --gpus '"device=0"' superadd python -c "import torch; print(torch.cuda.is_available())"
 ```
 
 If this prints `False`, the host driver is probably older than the CUDA version
@@ -381,7 +381,7 @@ Run one category (`can`, `fabric`, `fruit_jelly`, `rice`, `sheet_metal`, `vial`,
 holds `train/`, `validation/` and `test_public/`:
 
 ```bash
-docker run --rm --gpus all --shm-size 2g \
+docker run --rm --gpus '"device=0"' --shm-size 2g \
   -v ~/datasets/mvtec_ad_2/can:/data:ro \
   -v ~/.cache/huggingface:/root/.cache/huggingface \
   -v ~/results/can:/results \
