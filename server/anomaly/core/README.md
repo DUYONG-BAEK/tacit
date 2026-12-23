@@ -109,6 +109,119 @@ curves differ from the exact ones by less than 1e-6 on raw maps. With
 `timings.json` overlap with inference; `test: waiting for workers` is the time
 the main process waited for them.
 
+#### Measured on MVTec AD 2 `walnuts`
+
+Same machine as in [Experiments](#experiments-mvtec-ad-2) (RTX 5070 Ti 16 GB,
+30 GB RAM + 15 GB swap). `--preset paper` with the large backbone, `--seed 0`,
+`--fp16-features`; 345 training images for the memory bank, 87 for the
+threshold, 150 test images; images 1280 x 1536, anomaly maps 512 x 612.
+Before: commit `85a98fa` (backbone in float32, 100,000 features per layer,
+exact pixel curves, everything in the main process). After: commit `c3594ef`
+with its defaults (bfloat16 backbone, 50,000 features, float16 pixel curves,
+`--workers 4`).
+
+| Step (ms/image unless noted)                   | Before  | After                                |
+| ---------------------------------------------- | ------- | ------------------------------------ |
+| Train: image loading                           | 128     | 1 (read ahead by the workers)        |
+| Train: feature extraction                      | 852     | 304                                  |
+| Train: memory bank subsampling                 | 61.7 s  | 59.0 s                               |
+| Threshold: inference                           | 1353    | 543                                  |
+| Test: inference                                | 1352    | 544                                  |
+| Test: post-processing                          | 380     | 381 in the workers                   |
+| Test: visualization and saving                 | 162     | 163 in the workers                   |
+| Test: waiting for the workers                  | -       | 0.5 s in total                       |
+| Test: metric computation                       | 6.7 s   | 0.0 s                                |
+| **Total**                                      | 843.8 s | **301.6 s**                          |
+
+| Metric           | Before | After  |
+| ---------------- | ------ | ------ |
+| image AUROC      | 0.9013 | 0.9187 |
+| image F1         | 0.8316 | 0.8541 |
+| pixel AUROC      | 0.9784 | 0.9767 |
+| pixel F1         | 0.7631 | 0.7675 |
+| pixel AUROC_0.05 | 0.9153 | 0.9105 |
+
+- Speed: the backbone in bfloat16 is about 2.8 times faster
+  (feature extraction), test inference about 2.5 times (backbone and the
+  smaller memory bank). Image loading, post-processing and saving now overlap
+  with the GPU, which stayed at 100 % for almost the whole run; before, its
+  utilization dropped to 0-30 % while the CPU loaded or post-processed.
+- Memory (after): 21.7 GB reserved for the training features; available RAM
+  went from 28.6 GB at the start to a minimum of 6.3 GB at the end of feature
+  extraction (about 22.3 GB used), and stayed above that while subsampling
+  (16.6 GB available 30 s later), with no swapping (swap used 1442 to 1443 MB).
+  Without the buffer, this run needed an estimated 27.1 GB. Shared memory
+  peaked at 257 MB, GPU memory at 8.8 GB. The before run logged only vmstat's
+  `free` (0.3 GB at the lowest), which leaves out reclaimable cache, so the two
+  RAM figures are not directly comparable.
+- Metrics: the settings that change results (bfloat16, 50,000 features,
+  float16 curves) and the augmentation random numbers, now drawn in the
+  workers, all changed between the two runs, so their single effects are not
+  separated. One category, one seed. Separate them with
+  `--no-backbone-bf16`, `--memory-bank-size 100000` and
+  `--workers 0 --no-backbone-bf16 --memory-bank-size 100000 --exact-metrics`.
+
+Commands of the after run, from the folder with `mvtec_ad_2/`. Monitoring,
+every 5 s (GPU utilization and memory; CPU; available RAM, swap used and shared
+memory in MB):
+
+```bash
+mkdir -p ~/results/profile/new
+```
+
+```bash
+nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used --format=csv,noheader,nounits -l 5 > ~/results/profile/new/gpu.csv & echo $! > ~/results/profile/gpu.pid
+```
+
+```bash
+vmstat -t 5 > ~/results/profile/new/vmstat.log & echo $! > ~/results/profile/vmstat.pid
+```
+
+```bash
+while true; do awk -v t="$(date +%T)" '/^MemAvailable:/ {a = $2} /^SwapTotal:/ {st = $2} /^SwapFree:/ {sf = $2} /^Shmem:/ {sh = $2} END {printf "%s avail=%d swap_used=%d shmem=%d\n", t, a / 1024, (st - sf) / 1024, sh / 1024}' /proc/meminfo; sleep 5; done > ~/results/profile/new/mem.log & echo $! > ~/results/profile/mem.pid
+```
+
+Run (each output line timestamped):
+
+```bash
+docker run --rm --gpus all --shm-size 2g -e PYTHONUNBUFFERED=1 \
+  -v ./mvtec_ad_2/walnuts:/data:ro \
+  -v ~/.cache/huggingface:/root/.cache/huggingface \
+  -v ~/results/profile/new:/results \
+  superadd python example.py \
+    --train-dir /data/train/good \
+    --test-dir /data/test_public --mask-dir /data/test_public/ground_truth \
+    --output /results --seed 0 --fp16-features --backbone vit_large_patch16_dinov3 \
+  2>&1 | while IFS= read -r line; do echo "$(date +%T) $line"; done | tee ~/results/profile/new/log.txt
+```
+
+```bash
+kill $(cat ~/results/profile/gpu.pid) $(cat ~/results/profile/vmstat.pid) $(cat ~/results/profile/mem.pid)
+```
+
+Summaries (step times and metrics; GPU, RAM and CPU every 30 s with mean and
+extreme values):
+
+```bash
+grep -E "Reserving|memory is available|\[time\]|\(post-processing|[0-9] (image|pixel)_" ~/results/profile/new/log.txt; sed -n '/ step  *seconds/,/ total /p' ~/results/profile/new/log.txt
+```
+
+```bash
+awk -F', ' '{n++; s += $2; if ($3 > m) m = $3} NR % 6 == 1 {split($1, t, " "); print t[2], $2 "%", $3 "MiB"} END {printf "mean utilization %.0f%%, max memory %d MiB\n", s / n, m}' ~/results/profile/new/gpu.csv
+```
+
+```bash
+awk '{split($2, a, "="); split($3, w, "="); split($4, h, "="); if (NR == 1) {w0 = w[2]; mw = w[2]} if (NR == 1 || a[2] < mn) {mn = a[2]; mt = $1} if (w[2] > mw) mw = w[2]; if (h[2] > mh) mh = h[2]} NR % 6 == 1 {print} END {print "min available", mn, "MB at", mt, "| swap used: start", w0, "max", mw, "MB | max shmem", mh, "MB"}' ~/results/profile/new/mem.log
+```
+
+```bash
+awk '$1 ~ /^[0-9]+$/ {n++; s += $13 + $14; if (n % 6 == 1) print $NF, "cpu=" $13 + $14 "%", "iowait=" $16 "%", "si=" $7, "so=" $8} END {printf "mean cpu %.0f%%\n", s / n}' ~/results/profile/new/vmstat.log
+```
+
+The before run used the same `nvidia-smi` and `vmstat` monitoring (no
+`mem.log`), and the same `docker run` without `--shm-size 2g -e
+PYTHONUNBUFFERED=1`.
+
 ### Scope
 
 The goal is to use anomalib's SuperADD on its own. Included is what anomalib's
@@ -316,8 +429,9 @@ Runs of `example.py` on one machine, made before the paper settings were
 added: everything below uses anomalib's behavior (today `--preset anomalib
 --val-dir .../validation/good` plus the options named). These are not the
 paper's numbers: the paper also uses the mask post-processing and the other
-settings of [Paper settings](#paper-settings), which have not been run on
-MVTec AD 2 here.
+settings of [Paper settings](#paper-settings); runs with those are in
+[Paper settings](#paper-settings) and
+[Speed and memory](#measured-on-mvtec-ad-2-walnuts).
 
 **Setup:** NVIDIA GeForce RTX 5070 Ti 16 GB (one of two used), 30 GB RAM +
 15 GB swap, driver 620.70.06, Docker image from this folder (`python:3.12-slim`,
